@@ -247,11 +247,6 @@ public actor SessionStore {
     }
 
     public func state(of ref: SessionRef) throws -> SessionState {
-        try state(of: ref, lockHeld: CaptureLease.isHeld(ref.folder.lock))
-    }
-
-    /// `lockHeld` is passed by a caller that holds the lease itself, to classify the folder as if it were free
-    private func state(of ref: SessionRef, lockHeld: Bool) throws -> SessionState {
         let result: Result<SessionMeta, InventoryProblem>
         do { result = .success(try meta(of: ref)) }
         catch SessionMetaError.newerThanSupported(let found, _) { result = .failure(.newerSchema(found)) }
@@ -261,7 +256,7 @@ public actor SessionStore {
         }
         func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
         return SessionClassifier.classify(.init(
-            meta: result, lockHeld: lockHeld,
+            meta: result, lockHeld: CaptureLease.isHeld(ref.folder.lock),
             spoolExists: .init(me: exists(ref.folder.spool(.me)), remote: exists(ref.folder.spool(.remote))),
             finalAudioExists: .init(me: exists(ref.folder.audio(.me)), remote: exists(ref.folder.audio(.remote))),
             segmentsDecodes: (try? segments(of: ref)) != nil))
@@ -369,16 +364,15 @@ public actor SessionStore {
     }
 
     /// Moves the session folder to the Trash, after `confirmedNote` when it is still `exportedNote(of:)`: the note goes only
-    /// if the user was told it would. Refuses a session that is capturing or waiting to be finalized, and a meta.json from
-    /// a newer app. When the note cannot be moved, the folder stays.
+    /// if the user was told it would. Refuses a session that is capturing or being finalized, and a meta.json from a newer
+    /// app. A session left waiting for finalize can go: recovery would need the same lease. When the note cannot be moved,
+    /// the folder stays.
     public func trash(_ ref: SessionRef, confirmedNote: URL?) throws {
-        if case .capturing = try state(of: ref) { throw SessionTrashError.inUse }
-        // Recovery and capture take this lease too, so neither can start on the folder while it is being moved
+        // Capture, finalize and recovery hold this lease, so none of them can start on the folder while it is being moved
         guard let lease = CaptureLease.acquire(ref.folder.lock) else { throw SessionTrashError.inUse }
         defer { lease.release() }
         // The folder may have been replaced since the user chose it, so check what is there now, under the lease
         guard try meta(of: ref).id == ref.id else { throw SessionTrashError.replaced }
-        if case .needsFinalize = try state(of: ref, lockHeld: false) { throw SessionTrashError.inUse }
         let note = try confirmedNote.flatMap { confirmed in try exportedNote(of: ref) == confirmed ? confirmed : nil }
         if let note { try moveToTrash(note) }
         do { try moveToTrash(ref.folder.url) }

@@ -459,10 +459,6 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     let (capturing, lease) = try await create(store); defer { lease.release() }
     await #expect(throws: SessionTrashError.inUse) { try await store.trash(capturing, confirmedNote: nil) }
 
-    let interrupted = try await create(store, company: "Interrupted")
-    interrupted.lease.release()
-    await #expect(throws: SessionTrashError.inUse) { try await store.trash(interrupted.ref, confirmedNote: nil) }
-
     let newer = try await transcribedSession(store)
     try Data(#"{"schemaVersion":2}"#.utf8).write(to: newer.folder.meta)
     await #expect(throws: SessionMetaError.self) { try await store.trash(newer, confirmedNote: nil) }

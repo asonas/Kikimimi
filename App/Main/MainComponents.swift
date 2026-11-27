@@ -82,7 +82,6 @@ extension AppEnvironment {
     /// Whether to offer deleting the session. `SessionStore.trash` checks the folder again and may still refuse.
     func canTrash(_ session: SessionListing) -> Bool {
         if case .capturing = session.state { return false }
-        if case .needsFinalize = session.state { return false }
         // A queued or waiting transcription is withdrawn by `trash`; one that is running would write into the moved folder
         let job = transcription.jobs.first { $0.id == session.id }?.state
         if case .running? = job { return false }
