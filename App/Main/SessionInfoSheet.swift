@@ -8,6 +8,7 @@ struct SessionInfoSheet: View {
     let state: SessionDetailState
     let job: TranscriptionJobState?
     @Environment(\.dismiss) private var dismiss
+    @State private var confirmingTrash = false
     var body: some View {
         MainSheet {
             Text("録音の情報").kikimimiText(.heading)
@@ -25,9 +26,18 @@ struct SessionInfoSheet: View {
                     // A new transcript arriving while the automatic run summarizes the old one would mix the two in one note.
                     .disabled((session.state != .readyToTranscribe && session.state != .transcribed) || job?.isBusy == true
                               || env.termination.requested || env.autoFollowUp.isRunning(session.ref))
+                Spacer()
+                Button("録音を削除…") { confirmingTrash = true }.buttonStyle(KikimimiButtonStyle.dangerText)
+                    .disabled(!env.canTrash(session))
             }
             .buttonStyle(KikimimiButtonStyle.secondary)
             Button("閉じる") { dismiss() }.buttonStyle(KikimimiButtonStyle.text)
+        }
+        .sheet(isPresented: $confirmingTrash) {
+            DeleteRecordingSheet(env: env, session: session, close: { confirmingTrash = false }) {
+                confirmingTrash = false
+                dismiss()
+            }
         }
     }
     private func row(_ label: String, _ value: String) -> some View {

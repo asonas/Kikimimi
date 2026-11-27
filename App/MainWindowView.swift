@@ -7,6 +7,7 @@ struct MainWindowView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var sessions: [SessionListing] = []
     @State private var listError: String?
+    @State private var trashing: SessionListing?
 
     var body: some View {
         @Bindable var navigation = env.navigation
@@ -53,6 +54,12 @@ struct MainWindowView: View {
                     .buttonStyle(KikimimiButtonStyle.text)
             }
             .withoutGlassBackground()
+        }
+        .sheet(item: $trashing) { session in
+            DeleteRecordingSheet(env: env, session: session, close: { trashing = nil }) {
+                trashing = nil
+                Task { await refresh() }
+            }
         }
         .toolbarBackground(KikimimiColor.paper, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
@@ -111,6 +118,9 @@ struct MainWindowView: View {
                     ForEach(sessions) { session in
                         RecordingListRow(session: session, job: job(for: session), localCapture: env.localCapture(for: session.ref)) {
                             env.navigation.showSession(session.ref)
+                        }
+                        .contextMenu {
+                            Button("録音を削除…") { trashing = session }.disabled(!env.canTrash(session))
                         }
                         MainDivider()
                     }
