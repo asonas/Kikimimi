@@ -90,6 +90,9 @@ extension AppEnvironment {
     }
 
     func trash(_ ref: SessionRef, confirmedNote: URL?) async throws {
+        // The sheet's button may have been enabled before a summary or the automatic run started
+        guard localCapture(for: ref) == .none, summaryJobs.jobs[ref] != .running, !autoFollowUp.isRunning(ref),
+              !termination.requested else { throw SessionTrashError.inUse }
         let pending = transcription.jobs.first { $0.id == ref.id && $0.state.isBusy }
         if let pending {
             if case .running = pending.state { throw SessionTrashError.inUse }
