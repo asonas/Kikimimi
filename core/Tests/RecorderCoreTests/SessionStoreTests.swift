@@ -394,3 +394,82 @@ private func segments(version: Int = 1) -> SegmentsFile {
     }
     #expect(try await store.list().first?.durationSeconds == 3.5)
 }
+
+private final class TrashRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+    var moved: [URL] { lock.withLock { urls } }
+    func move(_ url: URL) { lock.withLock { urls.append(url) } }
+}
+
+private func transcribedSession(_ store: SessionStore) async throws -> SessionRef {
+    let (ref, lease) = try await create(store)
+    lease.release()
+    try await store.update(ref) { $0.capture = .finished(endedAt: start, reason: .user) }
+    try Data().write(to: ref.folder.audio(.remote))
+    try await store.saveTranscription(ref, segments())
+    return ref
+}
+
+@Test func sessionStoreTrashMovesTheExportedNoteThenTheFolder() async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let trash = TrashRecorder()
+    let store = SessionStore(root: root, now: { start }, timeZone: { tokyo }, atomicWrite: { try $0.write(to: $1, options: .atomic) },
+                             moveToTrash: { trash.move($0) })
+    let ref = try await transcribedSession(store)
+    let note = try await store.exportNote(ref, to: destination)
+    try await store.trash(ref, confirmedNote: URL(fileURLWithPath: note.path))
+    #expect(trash.moved.map(\.standardizedFileURL) == [URL(fileURLWithPath: note.path), ref.folder.url].map(\.standardizedFileURL))
+}
+
+@Test func sessionStoreTrashLeavesFilesThatAreNotThisSessionsNote() async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let trash = TrashRecorder()
+    let store = SessionStore(root: root, now: { start }, timeZone: { tokyo }, atomicWrite: { try $0.write(to: $1, options: .atomic) },
+                             moveToTrash: { trash.move($0) })
+    // A file of the note's name that another session (or the user) wrote in its place
+    let replaced = try await transcribedSession(store)
+    let replacedNote = URL(fileURLWithPath: try await store.exportNote(replaced, to: destination).path)
+    try Data("---\nsession: \(UUID().uuidString)\n---\n".utf8).write(to: replacedNote)
+    try await store.trash(replaced, confirmedNote: replacedNote)
+
+    // This session's id, under a name exportNote would not give it
+    let renamed = try await transcribedSession(store)
+    let other = destination.appendingPathComponent("someone-else.md")
+    try Data("---\nsession: \(renamed.id.uuidString)\n---\n".utf8).write(to: other)
+    try await store.update(renamed) { $0.export = SessionExport(path: other.path, at: start) }
+    try await store.trash(renamed, confirmedNote: other)
+
+    // This session's own note, which the confirmation did not mention
+    let unconfirmed = try await transcribedSession(store)
+    _ = try await store.exportNote(unconfirmed, to: destination)
+    try await store.trash(unconfirmed, confirmedNote: nil)
+
+    #expect(trash.moved.map(\.standardizedFileURL)
+            == [replaced.folder.url, renamed.folder.url, unconfirmed.folder.url].map(\.standardizedFileURL))
+}
+
+@Test func sessionStoreTrashRefusesACapturingOrNewerSession() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let trash = TrashRecorder()
+    let store = SessionStore(root: root, now: { start }, timeZone: { tokyo }, atomicWrite: { try $0.write(to: $1, options: .atomic) },
+                             moveToTrash: { trash.move($0) })
+    let (capturing, lease) = try await create(store); defer { lease.release() }
+    await #expect(throws: SessionTrashError.inUse) { try await store.trash(capturing, confirmedNote: nil) }
+
+    let interrupted = try await create(store, company: "Interrupted")
+    interrupted.lease.release()
+    await #expect(throws: SessionTrashError.inUse) { try await store.trash(interrupted.ref, confirmedNote: nil) }
+
+    let newer = try await transcribedSession(store)
+    try Data(#"{"schemaVersion":2}"#.utf8).write(to: newer.folder.meta)
+    await #expect(throws: SessionMetaError.self) { try await store.trash(newer, confirmedNote: nil) }
+
+    // The folder the user chose now holds another session's meta.json
+    let chosen = try await transcribedSession(store), other = try await transcribedSession(store)
+    try Data(contentsOf: other.folder.meta).write(to: chosen.folder.meta)
+    await #expect(throws: SessionTrashError.replaced) { try await store.trash(chosen, confirmedNote: nil) }
+    #expect(trash.moved.isEmpty)
+}

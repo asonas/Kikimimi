@@ -159,15 +159,17 @@ public actor SessionStore {
     private let now: @Sendable () -> Date
     private let timeZone: @Sendable () -> TimeZone
     private let atomicWrite: @Sendable (Data, URL) throws -> Void
+    private let moveToTrash: @Sendable (URL) throws -> Void
     public let root: URL
     public init(root: URL, now: @escaping @Sendable () -> Date = { Date() }, timeZone: @escaping @Sendable () -> TimeZone = { .current }) {
         self.init(root: root, now: now, timeZone: timeZone, atomicWrite: { try $0.write(to: $1, options: .atomic) })
     }
 
     init(root: URL, now: @escaping @Sendable () -> Date = { Date() }, timeZone: @escaping @Sendable () -> TimeZone = { .current },
-         atomicWrite: @escaping @Sendable (Data, URL) throws -> Void) {
+         atomicWrite: @escaping @Sendable (Data, URL) throws -> Void,
+         moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.root = root; self.now = now; self.timeZone = timeZone
-        self.atomicWrite = atomicWrite
+        self.atomicWrite = atomicWrite; self.moveToTrash = moveToTrash
     }
 
     /// Allocates the folder (FolderNamer + collision handling), writes the initial meta.json
@@ -245,6 +247,11 @@ public actor SessionStore {
     }
 
     public func state(of ref: SessionRef) throws -> SessionState {
+        try state(of: ref, lockHeld: CaptureLease.isHeld(ref.folder.lock))
+    }
+
+    /// `lockHeld` is passed by a caller that holds the lease itself, to classify the folder as if it were free
+    private func state(of ref: SessionRef, lockHeld: Bool) throws -> SessionState {
         let result: Result<SessionMeta, InventoryProblem>
         do { result = .success(try meta(of: ref)) }
         catch SessionMetaError.newerThanSupported(let found, _) { result = .failure(.newerSchema(found)) }
@@ -254,7 +261,7 @@ public actor SessionStore {
         }
         func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
         return SessionClassifier.classify(.init(
-            meta: result, lockHeld: CaptureLease.isHeld(ref.folder.lock),
+            meta: result, lockHeld: lockHeld,
             spoolExists: .init(me: exists(ref.folder.spool(.me)), remote: exists(ref.folder.spool(.remote))),
             finalAudioExists: .init(me: exists(ref.folder.audio(.me)), remote: exists(ref.folder.audio(.remote))),
             segmentsDecodes: (try? segments(of: ref)) != nil))
@@ -359,6 +366,37 @@ public actor SessionStore {
         }
         guard !hasAudio else { throw CocoaError(.fileWriteNoPermission) }
         try FileManager.default.removeItem(at: ref.folder.url)
+    }
+
+    /// Moves the session folder to the Trash, after `confirmedNote` when it is still `exportedNote(of:)`: the note goes only
+    /// if the user was told it would. Refuses a session that is capturing or waiting to be finalized, and a meta.json from
+    /// a newer app. When the note cannot be moved, the folder stays.
+    public func trash(_ ref: SessionRef, confirmedNote: URL?) throws {
+        if case .capturing = try state(of: ref) { throw SessionTrashError.inUse }
+        // Recovery and capture take this lease too, so neither can start on the folder while it is being moved
+        guard let lease = CaptureLease.acquire(ref.folder.lock) else { throw SessionTrashError.inUse }
+        defer { lease.release() }
+        // The folder may have been replaced since the user chose it, so check what is there now, under the lease
+        guard try meta(of: ref).id == ref.id else { throw SessionTrashError.replaced }
+        if case .needsFinalize = try state(of: ref, lockHeld: false) { throw SessionTrashError.inUse }
+        let note = try confirmedNote.flatMap { confirmed in try exportedNote(of: ref) == confirmed ? confirmed : nil }
+        if let note { try moveToTrash(note) }
+        do { try moveToTrash(ref.folder.url) }
+        catch { throw SessionTrashError.recordingNotMoved(noteMoved: note != nil, reason: error.localizedDescription) }
+    }
+
+    /// The note `exportNote` last wrote for this session, if it is still there. meta.json and the note are only files on
+    /// disk, so a file counts only with the name `exportNote` gives and this session's id in its front matter.
+    public func exportedNote(of ref: SessionRef) throws -> URL? {
+        guard let path = try meta(of: ref).export?.path else { return nil }
+        let note = URL(fileURLWithPath: path)
+        guard note.lastPathComponent == ref.folder.url.lastPathComponent + ".md",
+              (try? note.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let text = try? String(contentsOf: note, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---"),
+              lines[1..<end].contains("session: \(ref.id.uuidString)") else { return nil }
+        return note
     }
 
     private func decoder() -> JSONDecoder {
