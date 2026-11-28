@@ -6,8 +6,8 @@ import RecorderCore
 /// What the session screen shows about the automatic run. A run that finished leaves no state: the export line says it.
 enum AutoFollowUpState: Equatable {
     case running
-    /// The summary failed, so nothing was exported.
-    case summaryFailed
+    /// The summary failed, so nothing was exported. Carries why, as `SummaryJob.failed` worded it.
+    case summaryFailed(String?)
     case exportFailed
     /// The switch was on, but a setting had been undone by the time the transcript was ready.
     case skipped([AutoFollowUpRequirement])
@@ -84,7 +84,8 @@ final class AutoFollowUp {
             case .finished: break
             // Cancelled: by the user, by turning the switch off, or because the credentials went away.
             case nil: states[ref] = env.summaryProviderReady ? nil : .skipped([.summaryProvider]); return
-            default: states[ref] = .summaryFailed; return
+            case .failed(let message)?: states[ref] = .summaryFailed(message); return
+            case .running?: states[ref] = .summaryFailed(nil); return
             }
             if env.termination.requested { states[ref] = nil; return }
             // The summary is saved by now, so a folder lost from here on is a failed export, not a skipped run:
@@ -110,14 +111,11 @@ final class AutoFollowUp {
 }
 
 extension AutoFollowUpRequirement {
-    /// Names the missing setting in the session screen's notice.
-    var shortLabel: String {
-        switch self {
-        case .transcriptionModel: "文字起こしモデル"
-        case .summaryProvider: "要約のサインインまたはAPIキー"
-        case .summaryModel: "要約に使うモデル"
-        case .exportFolder: "ノートの保存先"
-        }
+    /// The settings panes that finish these requirements, each once: 「要約」, 「要約と書き出し」, 「文字起こし、要約、書き出し」
+    static func paneNames(_ requirements: [Self]) -> String {
+        var titles: [String] = []
+        for title in requirements.map(\.settingsPane.title) where !titles.contains(title) { titles.append(title) }
+        return titles.joined(separator: titles.count == 2 ? "と" : "、")
     }
     /// Tells where to finish the setting, in the export settings.
     var instruction: String {

@@ -78,4 +78,36 @@ extension AppEnvironment {
         default: .none
         }
     }
+
+    /// Whether to offer deleting the session. `SessionStore.trash` checks the folder again and may still refuse.
+    func canTrash(_ session: SessionListing) -> Bool {
+        if case .capturing = session.state { return false }
+        // A queued or waiting transcription is withdrawn by `trash`; one that is running would write into the moved folder
+        let job = transcription.jobs.first { $0.id == session.id }?.state
+        if case .running? = job { return false }
+        return localCapture(for: session.ref) == .none && summaryJobs.jobs[session.ref] != .running
+            && !autoFollowUp.isRunning(session.ref) && !termination.requested
+    }
+
+    func trash(_ ref: SessionRef, confirmedNote: URL?) async throws {
+        // The sheet's button may have been enabled before a summary or the automatic run started
+        guard localCapture(for: ref) == .none, summaryJobs.jobs[ref] != .running, !autoFollowUp.isRunning(ref),
+              !termination.requested else { throw SessionTrashError.inUse }
+        let pending = transcription.jobs.first { $0.id == ref.id && $0.state.isBusy }
+        if let pending {
+            if case .running = pending.state { throw SessionTrashError.inUse }
+            transcription.cancel(ref)
+        }
+        do { try await store.trash(ref, confirmedNote: confirmedNote) }
+        catch {
+            // Only while the folder still holds this session: the job carries a path, not an id check
+            if let pending, (try? await store.meta(of: ref).id) == ref.id { transcription.enqueue(ref, origin: pending.origin) }
+            throw error
+        }
+        // A failed job of a deleted session would keep the menu bar saying the transcription failed
+        if transcription.jobs.contains(where: { $0.id == ref.id && !$0.state.isBusy }) { transcription.cancel(ref) }
+        autoFollowUp.clear(ref)
+        recoveredSessions.removeAll { $0 == ref }
+        if navigation.path.last == .session(ref) { navigation.showList() }
+    }
 }

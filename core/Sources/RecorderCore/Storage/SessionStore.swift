@@ -159,15 +159,17 @@ public actor SessionStore {
     private let now: @Sendable () -> Date
     private let timeZone: @Sendable () -> TimeZone
     private let atomicWrite: @Sendable (Data, URL) throws -> Void
+    private let moveToTrash: @Sendable (URL) throws -> Void
     public let root: URL
     public init(root: URL, now: @escaping @Sendable () -> Date = { Date() }, timeZone: @escaping @Sendable () -> TimeZone = { .current }) {
         self.init(root: root, now: now, timeZone: timeZone, atomicWrite: { try $0.write(to: $1, options: .atomic) })
     }
 
     init(root: URL, now: @escaping @Sendable () -> Date = { Date() }, timeZone: @escaping @Sendable () -> TimeZone = { .current },
-         atomicWrite: @escaping @Sendable (Data, URL) throws -> Void) {
+         atomicWrite: @escaping @Sendable (Data, URL) throws -> Void,
+         moveToTrash: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.root = root; self.now = now; self.timeZone = timeZone
-        self.atomicWrite = atomicWrite
+        self.atomicWrite = atomicWrite; self.moveToTrash = moveToTrash
     }
 
     /// Allocates the folder (FolderNamer + collision handling), writes the initial meta.json
@@ -359,6 +361,39 @@ public actor SessionStore {
         }
         guard !hasAudio else { throw CocoaError(.fileWriteNoPermission) }
         try FileManager.default.removeItem(at: ref.folder.url)
+    }
+
+    /// Moves `confirmedNote`, then the session folder, to the Trash. `confirmedNote` is the `exportedNote(of:)` the user was
+    /// shown; when the note is no longer that, nothing moves, so what goes is always what the user confirmed. Refuses a
+    /// session that is capturing or being finalized, and a meta.json from a newer app. A session left waiting for finalize
+    /// can go: recovery would need the same lease. When the note cannot be moved, the folder stays.
+    public func trash(_ ref: SessionRef, confirmedNote: URL?) throws {
+        // Capture, finalize and recovery hold this lease, so none of them can start on the folder while it is being moved
+        guard let lease = CaptureLease.acquire(ref.folder.lock) else {
+            // acquire also fails when the folder is gone, which waiting does not fix
+            throw FileManager.default.fileExists(atPath: ref.folder.url.path) ? SessionTrashError.inUse : SessionTrashError.missing
+        }
+        defer { lease.release() }
+        // The folder may have been replaced since the user chose it, so check what is there now, under the lease
+        guard try meta(of: ref).id == ref.id else { throw SessionTrashError.replaced }
+        guard try exportedNote(of: ref) == confirmedNote else { throw SessionTrashError.noteChanged }
+        if let confirmedNote { try moveToTrash(confirmedNote) }
+        do { try moveToTrash(ref.folder.url) }
+        catch { throw SessionTrashError.recordingNotMoved(noteMoved: confirmedNote != nil, reason: error.localizedDescription) }
+    }
+
+    /// The note `exportNote` last wrote for this session, if it is still there. meta.json and the note are only files on
+    /// disk, so a file counts only with the name `exportNote` gives and this session's id in its front matter.
+    public func exportedNote(of ref: SessionRef) throws -> URL? {
+        guard let path = try meta(of: ref).export?.path else { return nil }
+        let note = URL(fileURLWithPath: path)
+        guard note.lastPathComponent == ref.folder.url.lastPathComponent + ".md",
+              (try? note.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let text = try? String(contentsOf: note, encoding: .utf8) else { return nil }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---"),
+              lines[1..<end].contains("session: \(ref.id.uuidString)") else { return nil }
+        return note
     }
 
     private func decoder() -> JSONDecoder {

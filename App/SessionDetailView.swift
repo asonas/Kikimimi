@@ -137,17 +137,23 @@ struct SessionDetailView: View {
     private var autoState: AutoFollowUpState? { env.autoFollowUp.states[session.ref] }
     @ViewBuilder private var autoFollowUpNotice: some View {
         switch autoState {
-        case .summaryFailed:
+        case .summaryFailed(let reason):
             Notice(tone: .danger, title: "要約できなかったため、ノートを書き出していません",
-                   message: "もう一度試すと、要約してからノートを書き出します。",
+                   message: Self.sentence(reason) + "もう一度試すと、要約してからノートを書き出します。",
                    action: .init(label: "もう一度試す", isEnabled: !env.termination.requested) { env.autoFollowUp.retry(session.ref) })
         case .skipped(let missing):
             Notice(tone: .warning, title: "自動の要約と書き出しをしませんでした",
-                   message: "\(missing.map(\.shortLabel).joined(separator: "、"))が設定されていませんでした。設定を済ませてから、要約とノートの書き出しをしてください。",
+                   message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定を済ませてから、要約とノートの書き出しをしてください。",
                    action: .init(label: "設定を開く") { showSettings(missing.first?.settingsPane ?? .export) })
         case .running, .exportFailed, nil:
             EmptyView()
         }
+    }
+    /// "接続が終了しました" becomes "接続が終了しました。" and "Timed out." becomes "Timed out. ", ready to lead the next sentence
+    private static func sentence(_ text: String?) -> String {
+        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return "" }
+        if text.hasSuffix("。") { return text }
+        return text.hasSuffix(".") ? text + " " : text + "。"
     }
     private var isExporting: Bool { if case .exporting = exportStep { true } else { false } }
     private func requestExport() {

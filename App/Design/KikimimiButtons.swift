@@ -1,12 +1,13 @@
 import SwiftUI
 
 struct KikimimiButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, danger, text }
+    enum Kind { case primary, secondary, danger, text, dangerText }
     let kind: Kind
     static let primary = Self(kind: .primary)
     static let secondary = Self(kind: .secondary)
     static let danger = Self(kind: .danger)
     static let text = Self(kind: .text)
+    static let dangerText = Self(kind: .dangerText)
 
     func makeBody(configuration: Configuration) -> some View {
         StyledButtonLabel(configuration: configuration, kind: kind)
@@ -22,12 +23,20 @@ struct KikimimiButtonStyle: ButtonStyle {
             case .primary: KikimimiColor.ink
             case .secondary: KikimimiColor.surface
             case .danger: KikimimiColor.dangerFill
-            case .text: .clear
+            case .text, .dangerText: .clear
+            }
+        }
+        private var foreground: Color {
+            switch kind {
+            case .primary: KikimimiColor.surface
+            case .danger: .white
+            case .dangerText: KikimimiColor.danger
+            case .secondary, .text: KikimimiColor.ink
             }
         }
         var body: some View {
             configuration.label.font(KikimimiFont.label.font)
-                .foregroundStyle(kind == .danger ? Color.white : (kind == .primary ? KikimimiColor.surface : KikimimiColor.ink))
+                .foregroundStyle(foreground)
                 .padding(.horizontal, 16).frame(minHeight: 40)
                 .background(fill, in: RoundedRectangle(cornerRadius: 8))
                 .overlay { if kind == .secondary { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.control, lineWidth: 1) } }

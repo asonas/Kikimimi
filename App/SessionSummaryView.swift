@@ -27,7 +27,10 @@ struct SessionSummaryView: View {
             }
             if let reason = unavailableReason { Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
             if let error { Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
-            if case .failed(let message) = job { Text(message).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
+            // The automatic run's notice below the tabs already leads with this reason
+            if case .failed(let message) = job, !noticeShows(message) {
+                Text(message).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
+            }
             if let summary {
                 SummaryMarkdownView(markdown: summary).frame(maxWidth: 888, alignment: .leading)
                 MainDivider()
@@ -69,6 +72,10 @@ struct SessionSummaryView: View {
 
     private var job: SummaryJob? { env.summaryJobs.jobs[ref] }
     private var isRunning: Bool { job == .running }
+    /// A later manual run that fails for another reason still shows its own text here
+    private func noticeShows(_ message: String) -> Bool {
+        if case .summaryFailed(let reason)? = env.autoFollowUp.states[ref] { reason == message } else { false }
+    }
     private var unavailableReason: String? {
         if !transcriptAvailable { return "要約には文字起こしが必要です" }
         if !env.summaryProviderReady { return "要約には設定でChatGPTにサインインするか、APIキーを保存してください" }

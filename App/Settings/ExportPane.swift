@@ -77,8 +77,9 @@ struct ExportPane: View {
             return autoEnabled ? "新しい録音が対象です。文字起こしを、設定しているモデルプロバイダーに送信します。"
                 : "オンにすると、新しい録音の文字起こしを、設定しているモデルプロバイダーに送信します。"
         }
-        let steps = missing.map(\.instruction).joined(separator: "\n")
-        return (autoEnabled ? "次の設定が済むまで、自動では行いません。\n" : "次の設定が済むと使えます。\n") + steps
+        let panes = AutoFollowUpRequirement.paneNames(missing)
+        return (autoEnabled ? "\(panes)の設定がまだのため、自動では行いません。" : "\(panes)の設定がまだのため使えません。")
+            + missing.map(\.instruction).joined()
     }
     private func chooseFolder() {
         let panel = NSOpenPanel()
