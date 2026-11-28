@@ -370,8 +370,8 @@ public actor SessionStore {
     public func trash(_ ref: SessionRef, confirmedNote: URL?) throws {
         // Capture, finalize and recovery hold this lease, so none of them can start on the folder while it is being moved
         guard let lease = CaptureLease.acquire(ref.folder.lock) else {
-            // acquire also fails when the lock file cannot be opened, which waiting does not fix
-            throw CaptureLease.isHeld(ref.folder.lock) ? SessionTrashError.inUse : SessionTrashError.unreadable
+            // acquire also fails when the folder is gone, which waiting does not fix
+            throw FileManager.default.fileExists(atPath: ref.folder.url.path) ? SessionTrashError.inUse : SessionTrashError.missing
         }
         defer { lease.release() }
         // The folder may have been replaced since the user chose it, so check what is there now, under the lease
