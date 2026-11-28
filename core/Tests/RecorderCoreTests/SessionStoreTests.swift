@@ -433,22 +433,34 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     let replaced = try await transcribedSession(store)
     let replacedNote = URL(fileURLWithPath: try await store.exportNote(replaced, to: destination).path)
     try Data("---\nsession: \(UUID().uuidString)\n---\n".utf8).write(to: replacedNote)
-    try await store.trash(replaced, confirmedNote: replacedNote)
+    // The confirmation showed it before it was replaced
+    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(replaced, confirmedNote: replacedNote) }
+    #expect(try await store.exportedNote(of: replaced) == nil)
+    try await store.trash(replaced, confirmedNote: nil)
 
     // This session's id, under a name exportNote would not give it
     let renamed = try await transcribedSession(store)
     let other = destination.appendingPathComponent("someone-else.md")
     try Data("---\nsession: \(renamed.id.uuidString)\n---\n".utf8).write(to: other)
     try await store.update(renamed) { $0.export = SessionExport(path: other.path, at: start) }
-    try await store.trash(renamed, confirmedNote: other)
+    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(renamed, confirmedNote: other) }
+    #expect(try await store.exportedNote(of: renamed) == nil)
+    try await store.trash(renamed, confirmedNote: nil)
 
-    // This session's own note, which the confirmation did not mention
-    let unconfirmed = try await transcribedSession(store)
-    _ = try await store.exportNote(unconfirmed, to: destination)
-    try await store.trash(unconfirmed, confirmedNote: nil)
+    #expect(trash.moved.map(\.standardizedFileURL) == [replaced.folder.url, renamed.folder.url].map(\.standardizedFileURL))
+}
 
-    #expect(trash.moved.map(\.standardizedFileURL)
-            == [replaced.folder.url, renamed.folder.url, unconfirmed.folder.url].map(\.standardizedFileURL))
+@Test func sessionStoreTrashMovesNothingWhenTheNoteIsNotTheConfirmedOne() async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let trash = TrashRecorder()
+    let store = SessionStore(root: root, now: { start }, timeZone: { tokyo }, atomicWrite: { try $0.write(to: $1, options: .atomic) },
+                             moveToTrash: { trash.move($0) })
+    // Exported after the confirmation said there was no note
+    let ref = try await transcribedSession(store)
+    _ = try await store.exportNote(ref, to: destination)
+    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(ref, confirmedNote: nil) }
+    #expect(trash.moved.isEmpty)
 }
 
 @Test func sessionStoreTrashRefusesACapturingOrNewerSession() async throws {

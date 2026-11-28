@@ -363,20 +363,23 @@ public actor SessionStore {
         try FileManager.default.removeItem(at: ref.folder.url)
     }
 
-    /// Moves the session folder to the Trash, after `confirmedNote` when it is still `exportedNote(of:)`: the note goes only
-    /// if the user was told it would. Refuses a session that is capturing or being finalized, and a meta.json from a newer
-    /// app. A session left waiting for finalize can go: recovery would need the same lease. When the note cannot be moved,
-    /// the folder stays.
+    /// Moves `confirmedNote`, then the session folder, to the Trash. `confirmedNote` is the `exportedNote(of:)` the user was
+    /// shown; when the note is no longer that, nothing moves, so what goes is always what the user confirmed. Refuses a
+    /// session that is capturing or being finalized, and a meta.json from a newer app. A session left waiting for finalize
+    /// can go: recovery would need the same lease. When the note cannot be moved, the folder stays.
     public func trash(_ ref: SessionRef, confirmedNote: URL?) throws {
         // Capture, finalize and recovery hold this lease, so none of them can start on the folder while it is being moved
-        guard let lease = CaptureLease.acquire(ref.folder.lock) else { throw SessionTrashError.inUse }
+        guard let lease = CaptureLease.acquire(ref.folder.lock) else {
+            // acquire also fails when the lock file cannot be opened, which waiting does not fix
+            throw CaptureLease.isHeld(ref.folder.lock) ? SessionTrashError.inUse : SessionTrashError.unreadable
+        }
         defer { lease.release() }
         // The folder may have been replaced since the user chose it, so check what is there now, under the lease
         guard try meta(of: ref).id == ref.id else { throw SessionTrashError.replaced }
-        let note = try confirmedNote.flatMap { confirmed in try exportedNote(of: ref) == confirmed ? confirmed : nil }
-        if let note { try moveToTrash(note) }
+        guard try exportedNote(of: ref) == confirmedNote else { throw SessionTrashError.noteChanged }
+        if let confirmedNote { try moveToTrash(confirmedNote) }
         do { try moveToTrash(ref.folder.url) }
-        catch { throw SessionTrashError.recordingNotMoved(noteMoved: note != nil, reason: error.localizedDescription) }
+        catch { throw SessionTrashError.recordingNotMoved(noteMoved: confirmedNote != nil, reason: error.localizedDescription) }
     }
 
     /// The note `exportNote` last wrote for this session, if it is still there. meta.json and the note are only files on
