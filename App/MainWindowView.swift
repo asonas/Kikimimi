@@ -148,8 +148,9 @@ struct MainWindowView: View {
                             .frame(width: 190, alignment: .leading)
                         Text(event.title).kikimimiText(.label).frame(maxWidth: .infinity, alignment: .leading)
                         Button("録音を準備") { env.navigation.prepare(event: event) }
-                            .buttonStyle(KikimimiButtonStyle.secondary).disabled(recordingUnavailable)
+                            .buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(recordingUnavailable)
                     }
+                    .padding(.vertical, 6)
                     if event.id != env.calendar.events.last?.id { MainDivider() }
                 }
             }

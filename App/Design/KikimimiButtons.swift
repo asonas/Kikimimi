@@ -3,19 +3,27 @@ import SwiftUI
 struct KikimimiButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, danger, text, dangerText }
     let kind: Kind
+    private let compact: Bool
     static let primary = Self(kind: .primary)
     static let secondary = Self(kind: .secondary)
+    static let compactSecondary = Self(kind: .secondary, compact: true)
     static let danger = Self(kind: .danger)
     static let text = Self(kind: .text)
     static let dangerText = Self(kind: .dangerText)
 
+    private init(kind: Kind, compact: Bool = false) {
+        self.kind = kind
+        self.compact = compact
+    }
+
     func makeBody(configuration: Configuration) -> some View {
-        StyledButtonLabel(configuration: configuration, kind: kind)
+        StyledButtonLabel(configuration: configuration, kind: kind, compact: compact)
     }
 
     private struct StyledButtonLabel: View {
         let configuration: ButtonStyleConfiguration
         let kind: Kind
+        let compact: Bool
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         private var fill: Color {
@@ -37,7 +45,7 @@ struct KikimimiButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label.font(KikimimiFont.label.font)
                 .foregroundStyle(foreground)
-                .padding(.horizontal, 16).frame(minHeight: 40)
+                .padding(.horizontal, compact ? 12 : 16).frame(minHeight: compact ? 32 : 40)
                 .background(fill, in: RoundedRectangle(cornerRadius: 8))
                 .overlay { if kind == .secondary { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.control, lineWidth: 1) } }
                 .contentShape(RoundedRectangle(cornerRadius: 8))
