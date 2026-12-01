@@ -33,7 +33,7 @@ struct DeleteRecordingSheet: View {
         .task { await lookUpNote() }
     }
 
-    private var target: String { [session.company, session.title].compactMap { $0 }.joined(separator: " / ") }
+    private var target: String { session.displayName }
     private var confirmedNote: URL? { if case .found(let url) = note { url } else { nil } }
 
     private func lookUpNote() async {

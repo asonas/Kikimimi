@@ -35,7 +35,7 @@ struct ExportPane: View {
             VStack(alignment: .leading, spacing: 24) {
                 Text("書き出す内容").kikimimiText(.heading)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("会社名・タイトル・日時").kikimimiText(.body)
+                    Text("録音名・日時").kikimimiText(.body)
                     Text("文字起こし（話者・時刻付き）").kikimimiText(.body)
                     Text("要約（作成されている場合）").kikimimiText(.body)
                 }

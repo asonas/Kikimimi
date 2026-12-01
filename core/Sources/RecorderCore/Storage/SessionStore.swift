@@ -141,8 +141,9 @@ enum SessionClassifier {
 public struct SessionListing: Sendable, Equatable, Identifiable {
     public var ref: SessionRef
     public var id: UUID { ref.id }
-    public var company: String
+    public var company: String?
     public var title: String?
+    public var displayName: String { [company, title].compactMap { $0 }.joined(separator: " / ") }
     public var startedAt: Date
     public var durationSeconds: Double?     // SessionTimeline.duration, nil until finalized
     public var state: SessionState
@@ -184,7 +185,7 @@ public actor SessionStore {
         let zone = timeZone()
         var taken = Set(try manager.contentsOfDirectory(atPath: root.path))
         while true {
-            let name = FolderNamer.name(company: draft.company, startedAt: startedAt, timeZone: zone, taken: taken)
+            let name = FolderNamer.name(company: draft.company ?? draft.title ?? "", startedAt: startedAt, timeZone: zone, taken: taken)
             let folder = SessionFolder(url: root.appendingPathComponent(name, isDirectory: true))
             // FileManager accepts an existing directory; mkdir reserves the name exclusively.
             guard mkdir(folder.url.path, 0o755) == 0 else {
@@ -332,11 +333,19 @@ public actor SessionStore {
         }
         let summary = FileManager.default.fileExists(atPath: ref.folder.summary.path)
             ? try String(contentsOf: ref.folder.summary, encoding: .utf8) : nil
-        let exported = SessionExport(path: destination.appendingPathComponent(ref.folder.url.lastPathComponent + ".md").path, at: now())
-        let markdown = SessionNoteRenderer.render(meta: meta, segments: segments, summary: summary, now: exported.at)
+        let date = now()
+        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, summary: summary, now: date).utf8)
         try Task.checkCancellation()
-        // The default atomic writer creates its temporary file in the destination before replacing the note.
-        try atomicWrite(Data(markdown.utf8), URL(fileURLWithPath: exported.path))
+        let base = noteBaseName(for: ref, meta: meta)
+        let note: URL
+        if let previous = exportedNote(of: ref, meta: meta),
+           previous.deletingLastPathComponent().standardizedFileURL.path == destination.standardizedFileURL.path {
+            try atomicWrite(data, previous)
+            note = previous
+        } else {
+            note = try writeNewNote(data, for: ref, base: base, to: destination)
+        }
+        let exported = SessionExport(path: note.path, at: date)
         meta.export = exported
         do { try writeMeta(meta, to: ref.folder) }
         catch { throw SessionExportError.metadataFailed(path: exported.path) }
@@ -382,18 +391,58 @@ public actor SessionStore {
         catch { throw SessionTrashError.recordingNotMoved(noteMoved: confirmedNote != nil, reason: error.localizedDescription) }
     }
 
-    /// The note `exportNote` last wrote for this session, if it is still there. meta.json and the note are only files on
-    /// disk, so a file counts only with the name `exportNote` gives and this session's id in its front matter.
+    private func noteBaseName(for ref: SessionRef, meta: SessionMeta) -> String {
+        guard let event = meta.event else { return ref.folder.url.lastPathComponent }
+        let zone = TimeZone(identifier: meta.timeZone) ?? TimeZone(secondsFromGMT: 0)!
+        return FolderNamer.name(company: event.title, startedAt: event.start, timeZone: zone, taken: [])
+    }
+
+    private func writeNewNote(_ data: Data, for ref: SessionRef, base: String, to destination: URL) throws -> URL {
+        let temporary = destination.appendingPathComponent(".kikimimi-\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try atomicWrite(data, temporary)
+
+        var number = 1
+        while true {
+            try Task.checkCancellation()
+            let name = number == 1 ? base : "\(base)-\(number)"
+            let note = destination.appendingPathComponent(name + ".md")
+            // Publish the complete file without replacing another writer's note.
+            if renamex_np(temporary.path, note.path, UInt32(RENAME_EXCL)) == 0 { return note }
+            let code = errno
+            guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+            if belongsToSession(note, id: ref.id) {
+                try atomicWrite(data, note)
+                return note
+            }
+            number += 1
+        }
+    }
+
     public func exportedNote(of ref: SessionRef) throws -> URL? {
-        guard let path = try meta(of: ref).export?.path else { return nil }
+        exportedNote(of: ref, meta: try meta(of: ref))
+    }
+
+    private func exportedNote(of ref: SessionRef, meta: SessionMeta) -> URL? {
+        guard let path = meta.export?.path else { return nil }
         let note = URL(fileURLWithPath: path)
-        guard note.lastPathComponent == ref.folder.url.lastPathComponent + ".md",
-              (try? note.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
-              let text = try? String(contentsOf: note, encoding: .utf8) else { return nil }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---"),
-              lines[1..<end].contains("session: \(ref.id.uuidString)") else { return nil }
+        guard note.pathExtension == "md" else { return nil }
+        let name = note.deletingPathExtension().lastPathComponent
+        let base = noteBaseName(for: ref, meta: meta)
+        let suffix = name.dropFirst(base.count + 1)
+        let hasSerial = name.hasPrefix(base + "-") && Int(suffix).map { $0 >= 2 && String($0) == suffix } == true
+        guard name == base || hasSerial || name == ref.folder.url.lastPathComponent,
+              belongsToSession(note, id: ref.id) else { return nil }
         return note
+    }
+
+    private func belongsToSession(_ note: URL, id: UUID) -> Bool {
+        guard let values = try? note.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let text = try? String(contentsOf: note, encoding: .utf8) else { return false }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return false }
+        return lines[1..<end].contains("session: \(id.uuidString)")
     }
 
     private func decoder() -> JSONDecoder {

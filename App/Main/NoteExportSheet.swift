@@ -29,7 +29,7 @@ struct NoteExportSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
-                Text("同じ録音のノートがあれば、内容を更新します。")
+                Text("同じ録音のノートは更新し、別のファイルと名前が重なると連番を付けます。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 HStack {
                     Button("キャンセル", action: cancel).buttonStyle(KikimimiButtonStyle.secondary).disabled(isExporting)

@@ -132,8 +132,22 @@ private actor FakeControllerAudio: AudioFinalizer {
     #expect(try await rig.store.meta(of: ref).tracks.me?.diagnostics?.gapCount == 1)
 }
 
+@Test @MainActor func controllerSavesRecordingWithOnlyATitle() async throws {
+    let rig = try ControllerRig(); defer { rig.cleanup() }
+    let controller = rig.controller()
+    try await controller.start(.init(title: " 定例ミーティング ", remote: .allSystemAudio))
+    await controller.stop()
+
+    let listing = try #require(try await rig.store.list().first)
+    #expect(listing.displayName == "定例ミーティング")
+    #expect(listing.ref.folder.url.lastPathComponent.hasSuffix("_定例ミーティング"))
+    let meta = try await rig.store.meta(of: listing.ref)
+    #expect(meta.company == nil)
+    #expect(meta.title == "定例ミーティング")
+}
+
 @Test @MainActor func controllerPreflightErrorsCreateNoFolders() async throws {
-    for scenario in ["notReady", "missing", "channel", "app", "disk", "empty", "notChosen"] {
+    for scenario in ["notReady", "missing", "channel", "app", "disk", "empty", "emptyTitle", "notChosen"] {
         let rig = try ControllerRig(); defer { rig.cleanup() }
         var readiness = ready
         var mic: MicPreference? = preference
@@ -148,6 +162,7 @@ private actor FakeControllerAudio: AudioFinalizer {
         case "app": await rig.backend.configure(missingApp: true); expected = .remoteAppNotRunning(name: "old name")
         case "disk": free = 4_000_000_000; expected = .insufficientDisk(availableGB: 4)
         case "empty": draft.company = " \n "; expected = .companyEmpty
+        case "emptyTitle": draft = .init(title: " \n ", remote: .allSystemAudio); expected = .titleEmpty
         default: mic = nil; expected = .notReady([.micNotChosen])
         }
         let controller = rig.controller(readiness: readiness, mic: mic, devices: devices, free: free)

@@ -38,8 +38,7 @@ struct RecordingListRow: View {
                 Text(SessionDate.day(session.startedAt)).kikimimiText(.label)
                     .foregroundStyle(KikimimiColor.secondary).frame(width: 88, alignment: .leading)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(session.company).kikimimiText(.heading)
-                    if let title = session.title { Text(title).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+                    Text(session.displayName).kikimimiText(.heading)
                     if page != .document { status }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

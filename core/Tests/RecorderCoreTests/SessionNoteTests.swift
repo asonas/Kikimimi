@@ -47,6 +47,20 @@ private func noteGolden(_ name: String) throws -> String {
     #expect(output == expected)
 }
 
+@Test func markdownUsesRecordingTitleWithoutCompany() {
+    var meta = noteMeta()
+    meta.company = nil
+    meta.title = "定例ミーティング"
+    let segments = noteSegments()
+    let note = SessionNoteRenderer.render(meta: meta, segments: segments, summary: nil, now: noteNow)
+    let transcript = TranscriptRenderer.render(meta: meta, segments: segments)
+    for markdown in [note, transcript] {
+        #expect(markdown.contains("title: \"定例ミーティング\"\n"))
+        #expect(markdown.contains("# 定例ミーティング（2026-11-10）\n"))
+        #expect(!markdown.contains("company:"))
+    }
+}
+
 @Test func sessionNoteDemotesHeadingsButPreservesTextAndFencedCode() {
     let input = "# A\n## B\n### C\n本文\n- **項目**\n```md\n## コード内\n```\n~~~\n### コード内\n~~~\n"
     let expected = "## A\n### B\n#### C\n本文\n- **項目**\n```md\n## コード内\n```\n~~~\n### コード内\n~~~\n"

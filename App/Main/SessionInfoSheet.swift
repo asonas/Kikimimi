@@ -13,8 +13,7 @@ struct SessionInfoSheet: View {
         MainSheet {
             Text("録音の情報").kikimimiText(.heading)
             VStack(spacing: 0) {
-                row("会社名", session.company)
-                row("タイトル", session.title ?? "—")
+                row("録音名", session.displayName)
                 row("日時", SessionDate.detail(session.startedAt, timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) }))
                 row("録音時間", session.durationSeconds.map(SessionDate.duration) ?? "—")
                 row("自分の音声", SessionTrackPresentation.text(.me, meta: state.meta))

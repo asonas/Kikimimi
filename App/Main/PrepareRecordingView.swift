@@ -7,8 +7,7 @@ struct PrepareRecordingView: View {
     let event: CalendarEvent?
     @Environment(\.openSettings) private var openSettings
     @Environment(\.scenePhase) private var scenePhase
-    @State private var company: String
-    @State private var title = ""
+    @State private var title: String
     @State private var candidates: [RemoteSource] = []
     @State private var selection = ""
     @State private var devices: [InputDeviceInfo] = []
@@ -23,7 +22,7 @@ struct PrepareRecordingView: View {
 
     init(env: AppEnvironment, event: CalendarEvent?) {
         self.env = env; self.event = event
-        _company = State(initialValue: event?.title ?? "")
+        _title = State(initialValue: event?.title ?? "")
     }
 
     var body: some View {
@@ -36,10 +35,7 @@ struct PrepareRecordingView: View {
                         .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
             }
-            HStack(alignment: .top, spacing: 24) {
-                field("会社名（必須）", text: $company)
-                field("タイトル（任意）", text: $title)
-            }
+            field("録音名（必須）", text: $title)
             VStack(alignment: .leading, spacing: 16) {
                 Text("録音する音声").kikimimiText(.heading)
                 HStack(alignment: .top, spacing: 24) { microphoneCard; remoteCard }
@@ -136,7 +132,7 @@ struct PrepareRecordingView: View {
     }
     private var selectedSource: RemoteSource? { candidates.first { $0.selectionID == selection } }
     private var startDisabled: Bool {
-        starting || company.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedSource == nil ||
+        starting || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedSource == nil ||
             !env.readiness.readiness.canRecord || env.recorder.phase.isCapturing || env.termination.requested
     }
     private var previewKey: String {
@@ -177,7 +173,7 @@ struct PrepareRecordingView: View {
             defer { starting = false }
             let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
             do {
-                try await env.recorder.start(.init(company: company, title: label.isEmpty ? nil : label,
+                try await env.recorder.start(.init(title: label,
                                                    remote: source, event: event.map(SessionEvent.init)))
                 env.settings.settings.remote = source
                 if !AppDelegate.isHeadless, case .recording(let recording) = env.recorder.phase {

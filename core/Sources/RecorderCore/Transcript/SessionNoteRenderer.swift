@@ -9,8 +9,8 @@ public enum SessionNoteRenderer {
         formatter.dateFormat = "yyyy-MM-dd"
         let date = formatter.string(from: meta.startedAt)
         formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ssxxx"
-        var lines = ["---", "type: interview-log", "source: kikimimi", "session: \(meta.id.uuidString)",
-                     "company: \(YAMLScalar.quoted(meta.company))"]
+        var lines = ["---", "type: interview-log", "source: kikimimi", "session: \(meta.id.uuidString)"]
+        if let company = meta.company { lines.append("company: \(YAMLScalar.quoted(company))") }
         if let title = meta.title { lines.append("title: \(YAMLScalar.quoted(title))") }
         lines += ["date: \(YAMLScalar.quoted(date))", "started: \(YAMLScalar.quoted(formatter.string(from: meta.startedAt)))",
                   "duration: \(YAMLScalar.quoted(TranscriptTimestamp.format(SessionTimeline.duration(of: meta))))"]
@@ -19,7 +19,7 @@ public enum SessionNoteRenderer {
             if let url = event.meetingURL { lines.append("meeting_url: \(YAMLScalar.quoted(url.absoluteString))") }
         }
         lines += ["exported: \(YAMLScalar.quoted(formatter.string(from: now)))", "---", "",
-                  "# \(TranscriptRenderer.heading(meta.company)) \(TranscriptRenderer.heading(meta.title ?? "面接"))（\(date)）", ""]
+                  "# \(TranscriptRenderer.sessionHeading(meta))（\(date)）", ""]
         if let summary {
             lines += ["## 要約", "", demoteHeadings(summary).trimmingCharacters(in: .newlines), ""]
         }

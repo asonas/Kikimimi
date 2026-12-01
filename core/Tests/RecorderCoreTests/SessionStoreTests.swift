@@ -77,6 +77,38 @@ private func segments(version: Int = 1) -> SegmentsFile {
     #expect(try Data(contentsOf: ref.folder.transcript) == originalTranscript)
 }
 
+@Test func sessionStoreNumbersSeparateRecordingsForOneCalendarEvent() async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let event = SessionEvent(title: "定例", start: start, end: start.addingTimeInterval(3600),
+                             meetingURL: nil, calendarTitle: "仕事")
+    let draft = SessionDraft(title: event.title, remote: .allSystemAudio, event: event)
+    let firstStore = store(root)
+    let secondStore = SessionStore(root: root, now: { start.addingTimeInterval(120) }, timeZone: { tokyo })
+    let (first, firstLease) = try await firstStore.create(draft, mic: mic, remote: .allSystemAudio, app: app)
+    firstLease.release()
+    let (second, secondLease) = try await secondStore.create(draft, mic: mic, remote: .allSystemAudio, app: app)
+    secondLease.release()
+
+    try await firstStore.saveTranscription(first, segments())
+    try await secondStore.saveTranscription(second, segments())
+    let existing = destination.appendingPathComponent("2026-11-09_2330_定例.md")
+    let original = Data("既存ノート".utf8)
+    try original.write(to: existing)
+    let firstExport = try await firstStore.exportNote(first, to: destination)
+    let secondExport = try await secondStore.exportNote(second, to: destination)
+    #expect(try Data(contentsOf: existing) == original)
+    #expect(URL(fileURLWithPath: firstExport.path).lastPathComponent == "2026-11-09_2330_定例-2.md")
+    #expect(URL(fileURLWithPath: secondExport.path).lastPathComponent == "2026-11-09_2330_定例-3.md")
+    #expect(try await secondStore.exportedNote(of: second)?.path == secondExport.path)
+
+    try await secondStore.saveSummary(second, markdown: "更新された要約")
+    let updated = try await secondStore.exportNote(second, to: destination)
+    #expect(updated.path == secondExport.path)
+    #expect(try String(contentsOfFile: updated.path, encoding: .utf8).contains("更新された要約"))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).count == 3)
+}
+
 @Test func sessionStoreExportDoesNotCreateMissingFolderOrRecordFailedWrites() async throws {
     let root = try temporaryRoot(), destination = try temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
@@ -246,7 +278,7 @@ private func segments(version: Int = 1) -> SegmentsFile {
     let store = store(root)
     let (ref, lease) = try await create(store); defer { lease.release() }
     try await withThrowingTaskGroup(of: Void.self) { group in
-        for _ in 0..<100 { group.addTask { try await store.update(ref) { $0.company += "x" } } }
+        for _ in 0..<100 { group.addTask { try await store.update(ref) { $0.company = $0.company.map { $0 + "x" } } } }
         try await group.waitForAll()
     }
     #expect(try await store.meta(of: ref).company == "Acme" + String(repeating: "x", count: 100))

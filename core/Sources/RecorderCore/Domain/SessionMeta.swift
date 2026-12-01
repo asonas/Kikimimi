@@ -11,7 +11,7 @@ public struct SessionMeta: Sendable, Equatable, Codable {
 
     public var schemaVersion: Int
     public var id: UUID
-    public var company: String
+    public var company: String?
     public var title: String?
     public var event: SessionEvent?
     public var export: SessionExport?
@@ -24,7 +24,7 @@ public struct SessionMeta: Sendable, Equatable, Codable {
     public var clock: String
     public var tracks: PerTrack<TrackMeta>
 
-    public init(id: UUID, company: String, title: String?, timeZone: String, startedAt: Date,
+    public init(id: UUID, company: String?, title: String?, timeZone: String, startedAt: Date,
                 app: AppInfo, tracks: PerTrack<TrackMeta>, event: SessionEvent? = nil) {
         self.schemaVersion = Self.currentSchemaVersion
         self.id = id; self.company = company; self.title = title; self.timeZone = timeZone
@@ -149,7 +149,7 @@ extension SessionMeta {
             throw SessionMetaError.newerThanSupported(found: schemaVersion, supported: Self.currentSchemaVersion)
         }
         id = try c.decode(UUID.self, forKey: .id)
-        company = try c.decode(String.self, forKey: .company)
+        company = try c.decodeIfPresent(String.self, forKey: .company)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         event = try c.decodeIfPresent(SessionEvent.self, forKey: .event)
         export = try c.decodeIfPresent(SessionExport.self, forKey: .export)
@@ -169,7 +169,7 @@ extension SessionMeta {
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)
         try c.encode(schemaVersion, forKey: .schemaVersion); try c.encode(id, forKey: .id)
-        try c.encode(company, forKey: .company); try c.encodeIfPresent(title, forKey: .title)
+        try c.encodeIfPresent(company, forKey: .company); try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(event, forKey: .event)
         try c.encodeIfPresent(export, forKey: .export)
         try c.encode(timeZone, forKey: .timeZone); try c.encode(startedAt, forKey: .startedAt)

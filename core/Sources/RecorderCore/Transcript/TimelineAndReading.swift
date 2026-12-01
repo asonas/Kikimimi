@@ -109,7 +109,6 @@ enum TranscriptRenderer {
     /// DESIGN §6 format. Front matter values are emitted as YAML double-quoted scalars with escaping
     /// (company names may contain ':' '"' '#'). Labels: self -> "自分", remote -> "相手".
     /// Timestamp is HH:MM:SS from timeline start, floor-ed, hours not capped at 24.
-    /// Heading: "# {company} {title ?? "面接"}（{yyyy-MM-dd}）", date in meta.timeZone.
     static func render(meta: SessionMeta, segments: SegmentsFile, policy: ReadingPolicy = .standard) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -117,9 +116,15 @@ enum TranscriptRenderer {
         formatter.timeZone = TimeZone(identifier: meta.timeZone) ?? TimeZone(secondsFromGMT: 0)!
         formatter.dateFormat = "yyyy-MM-dd"
         let date = formatter.string(from: meta.startedAt)
-        var lines = ["---", "type: interview-log", "company: \(YAMLScalar.quoted(meta.company))", "date: \(YAMLScalar.quoted(date))",
+        var lines = ["---", "type: interview-log"]
+        if let company = meta.company {
+            lines.append("company: \(YAMLScalar.quoted(company))")
+        } else if let title = meta.title {
+            lines.append("title: \(YAMLScalar.quoted(title))")
+        }
+        lines += ["date: \(YAMLScalar.quoted(date))",
                      "duration: \(YAMLScalar.quoted(TranscriptTimestamp.format(SessionTimeline.duration(of: meta))))", "---", "",
-                     "# \(heading(meta.company)) \(heading(meta.title ?? "面接"))（\(date)）", ""]
+                     "# \(sessionHeading(meta))（\(date)）", ""]
         if let event = meta.event {
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             lines += ["予定: \(heading(event.title))（\(formatter.string(from: event.start))〜\(formatter.string(from: event.end))）", ""]
@@ -128,6 +133,11 @@ enum TranscriptRenderer {
             "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    static func sessionHeading(_ meta: SessionMeta) -> String {
+        if let company = meta.company { return "\(heading(company)) \(heading(meta.title ?? "面接"))" }
+        return heading(meta.title ?? "録音")
     }
 
     static func heading(_ value: String) -> String { value.split(whereSeparator: \.isWhitespace).joined(separator: " ") }

@@ -22,7 +22,7 @@ struct SessionDetailView: View {
     var body: some View {
         MainPage {
             VStack(alignment: .leading, spacing: 4) {
-                Text(session.company).kikimimiText(.title).textSelection(.enabled)
+                Text(session.displayName).kikimimiText(.title).textSelection(.enabled)
                 Text(subtitle).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).monospacedDigit()
             }
             if let error = state.metadataError { Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
@@ -63,7 +63,7 @@ struct SessionDetailView: View {
         })) {
             if let exportStep {
                 NoteExportSheet(step: exportStep,
-                                target: [session.company, session.title].compactMap { $0 }.joined(separator: " / "),
+                                target: session.displayName,
                                 hasSummary: session.hasSummary,
                                 cancel: { if case .confirming = self.exportStep { self.exportStep = nil } }, confirm: exportNote,
                                 close: { self.exportStep = nil })
@@ -84,10 +84,9 @@ struct SessionDetailView: View {
     private var job: TranscriptionJobState? { env.transcription.jobs.first { $0.id == session.id }?.state }
     private var subtitle: String {
         if page == .recording {
-            return [session.title, SessionDate.formatted(session.startedAt, "yyyy年M月d日", timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) })]
-                .compactMap { $0 }.joined(separator: "  /  ")
+            return SessionDate.formatted(session.startedAt, "yyyy年M月d日", timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) })
         }
-        return [session.title, SessionDate.detail(session.startedAt, timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) }),
+        return [SessionDate.detail(session.startedAt, timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) }),
          session.durationSeconds.map(SessionDate.duration)].compactMap { $0 }.joined(separator: "  /  ")
     }
     private var documentActions: some View {

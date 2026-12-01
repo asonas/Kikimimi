@@ -2,11 +2,11 @@ import Foundation
 
 /// What the user types in the "new recording" window.
 public struct SessionDraft: Sendable, Equatable {
-    public var company: String          // required, non-empty after trimming
-    public var title: String?           // optional round label, e.g. "二次面接"
+    public var company: String?        // supplied by the legacy headless command
+    public var title: String?          // required for recordings without a company
     public var remote: RemoteSource
     public var event: SessionEvent?
-    public init(company: String, title: String? = nil, remote: RemoteSource, event: SessionEvent? = nil) {
+    public init(company: String? = nil, title: String? = nil, remote: RemoteSource, event: SessionEvent? = nil) {
         self.company = company; self.title = title; self.remote = remote
         self.event = event
     }
