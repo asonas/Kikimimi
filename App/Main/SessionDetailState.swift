@@ -16,6 +16,7 @@ final class SessionDetailState {
     private(set) var markdownAvailable = false
     private(set) var segmentsAvailable = false
     private(set) var exportOutdated = false
+    private(set) var notes: [SessionNoteRow] = []
 
     init(ref: SessionRef) {
         self.ref = ref
@@ -34,6 +35,13 @@ final class SessionDetailState {
             transcript = lines.map(SessionTranscriptDisplay.loaded) ?? .absent
             segmentsAvailable = lines != nil
         } catch { if !Task.isCancelled { transcript = .failed(error.localizedDescription); segmentsAvailable = false } }
+        if let meta {
+            // URLs and memos are an extra; a file that cannot be read leaves the tab hidden rather than failing the page.
+            let entries = (try? await store.notes(of: ref)) ?? []
+            let records = (try? await store.references(of: ref)) ?? []
+            guard !Task.isCancelled else { return }
+            notes = SessionNoteRow.rows(notes: entries, references: records, meta: meta)
+        }
         markdownAvailable = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
         if let exported = meta?.export {
             let dates = ref.folder.exportInputs.compactMap {

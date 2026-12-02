@@ -70,3 +70,29 @@ public struct NoteReferenceLine: Sendable, Equatable {
         self.url = url; self.title = title; self.oneLine = oneLine; self.timelineSeconds = timelineSeconds
     }
 }
+
+/// One URL or memo as the recording's detail page lists it, in the order it was entered.
+public struct SessionNoteRow: Sendable, Equatable, Identifiable {
+    public enum Content: Sendable, Equatable {
+        case url(URL, title: String?, oneLine: String?)
+        case memo(String)
+    }
+    public let id: UUID
+    public let timelineSeconds: Double
+    public let content: Content
+
+    /// A URL takes the title and one-line description a summary run fetched for it, when there is one.
+    public static func rows(notes: [SessionNote], references: [ReferenceRecord], meta: SessionMeta) -> [SessionNoteRow] {
+        notes.map { note in
+            let content: Content
+            switch note.kind {
+            case .memo(let text): content = .memo(text)
+            case .url(let url):
+                let record = references.first { $0.noteID == note.id }
+                    ?? references.first { $0.url.absoluteString == url.absoluteString }
+                content = .url(url, title: record?.title, oneLine: record?.oneLine)
+            }
+            return SessionNoteRow(id: note.id, timelineSeconds: note.timelineSeconds(in: meta), content: content)
+        }
+    }
+}

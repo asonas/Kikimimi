@@ -33,6 +33,7 @@ struct SessionDetailView: View {
                 switch state.tab {
                 case .transcript: SessionTranscriptView(display: state.transcript)
                 case .summary: SessionSummaryView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
+                case .notes: SessionNotesView(rows: state.notes)
                 }
                 exportStatus
                 autoFollowUpNotice
@@ -115,7 +116,7 @@ struct SessionDetailView: View {
     }
     private var documentTabs: some View {
         HStack(spacing: 24) {
-            ForEach(SessionDocumentTab.allCases, id: \.self) { tab in
+            ForEach(SessionDocumentTab.allCases.filter { $0 != .notes || !state.notes.isEmpty }, id: \.self) { tab in
                 Button(tab.rawValue) { state.tab = tab }
                     .buttonStyle(state.tab == tab ? KikimimiButtonStyle.primary : .text)
                     .accessibilityAddTraits(state.tab == tab ? .isSelected : [])

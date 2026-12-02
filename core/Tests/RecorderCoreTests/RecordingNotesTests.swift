@@ -86,3 +86,21 @@ private func recordingMeta() -> SessionMeta {
     ])
     #expect(output.hasSuffix("\n## 参照URL\n\n- [\\[Title\\]](https://example.com) — 説明 (00:01:05)\n- [https://example.org](https://example.org) (00:00:00)\n"))
 }
+
+@Test func detailRowsKeepEntryOrderAndTakeFetchedTitles() {
+    let meta = recordingMeta()
+    let url = URL(string: "https://example.com")!, other = URL(string: "https://example.org")!
+    let first = SessionNote(kind: .url(url), at: Date(timeIntervalSince1970: 105), clock: { 0 })
+    let memo = SessionNote(kind: .memo("ここ深掘り"), at: Date(timeIntervalSince1970: 110), clock: { 0 })
+    let again = SessionNote(kind: .url(url), at: Date(timeIntervalSince1970: 120), clock: { 0 })
+    let unfetched = SessionNote(kind: .url(other), at: Date(timeIntervalSince1970: 130), clock: { 0 })
+    let records = [ReferenceRecord(url: url, title: "Example", oneLine: "説明", noteID: first.id)]
+    let rows = SessionNoteRow.rows(notes: [first, memo, again, unfetched], references: records, meta: meta)
+    #expect(rows.map(\.id) == [first.id, memo.id, again.id, unfetched.id])
+    #expect(rows.map(\.timelineSeconds) == [5, 10, 20, 30])
+    #expect(rows[0].content == .url(url, title: "Example", oneLine: "説明"))
+    #expect(rows[1].content == .memo("ここ深掘り"))
+    // The same URL entered twice is fetched once; both entries show what was fetched.
+    #expect(rows[2].content == .url(url, title: "Example", oneLine: "説明"))
+    #expect(rows[3].content == .url(other, title: nil, oneLine: nil))
+}
