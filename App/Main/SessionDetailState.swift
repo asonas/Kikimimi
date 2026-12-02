@@ -36,7 +36,7 @@ final class SessionDetailState {
         } catch { if !Task.isCancelled { transcript = .failed(error.localizedDescription); segmentsAvailable = false } }
         markdownAvailable = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
         if let exported = meta?.export {
-            let dates = [ref.folder.transcript, ref.folder.summary].compactMap {
+            let dates = ref.folder.exportInputs.compactMap {
                 try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
             }
             exportOutdated = SessionExportFreshness.isOutdated(exportedAt: exported.at, modifiedAt: dates)

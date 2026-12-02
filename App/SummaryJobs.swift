@@ -27,14 +27,40 @@ final class SummaryJobs {
         let model = env.settings.settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let source = env.summaryTokenSource
         let usesChatGPT = env.settings.settings.summaryProvider == .chatGPT
+        let fetchReferenceURLs = env.settings.settings.fetchReferenceURLs
         jobs[ref] = .running
         let task = Task { () -> SummaryJob? in
             var outcome: SummaryJob?
             do {
                 let transcript = try String(contentsOf: ref.folder.transcript, encoding: .utf8)
-                let result = try await ResponsesClient().summarize(transcript: transcript, model: model, tokenSource: source)
+                let notes = try await env.store.notes(of: ref)
+                let meta = try await env.store.meta(of: ref)
+                let memos: [(time: String, text: String)] = notes.compactMap {
+                    guard case .memo(let text) = $0.kind else { return nil }
+                    return (TranscriptTimestamp.format($0.timelineSeconds(in: meta)), text)
+                }
+                var seen = Set<String>()
+                let urlNotes: [(note: SessionNote, url: URL)] = Array(notes.compactMap { note in
+                    guard case .url(let url) = note.kind, seen.insert(url.absoluteString).inserted else { return nil }
+                    return (note, url)
+                }.prefix(10))
+                let urls = urlNotes.map(\.url)
+                let pages = fetchReferenceURLs ? try await ReferenceFetcher().fetch(urls) : urls.map { ReferencePage(url: $0) }
+                let references = pages.enumerated().map { index, page in
+                    (id: "R\(index + 1)", url: page.url, title: page.title, text: page.text)
+                }
+                let input = SummaryInput(transcript: transcript, memos: memos, references: references)
+                let result = try await ResponsesClient().summarize(input: input, model: model, tokenSource: source)
+                let (summary, oneLines) = SummaryOutput.split(result)
                 try Task.checkCancellation()
-                try await env.store.saveSummary(ref, markdown: result)
+                if !urlNotes.isEmpty {
+                    let records = pages.enumerated().map { index, page in
+                        ReferenceRecord(url: page.url, title: page.title,
+                                        oneLine: page.text == nil ? nil : oneLines["R\(index + 1)"], noteID: urlNotes[index].note.id)
+                    }
+                    try await env.store.saveReferences(ref, records)
+                }
+                try await env.store.saveSummary(ref, markdown: summary)
                 outcome = .finished(Date())
             } catch {
                 outcome = error is CancellationError || Task.isCancelled ? nil : .failed(error.localizedDescription)

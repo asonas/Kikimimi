@@ -22,6 +22,7 @@ final class AppEnvironment {
     let calendar = CalendarModel(source: LiveCalendar())
     let navigation = MainNavigation()
     let recorderWindows = RecorderWindows()
+    let sessionNotes = SessionNotes()
     private let recovery: RecoveredSessions
     var recoveredSessions: [SessionRef] {
         get { recovery.refs }

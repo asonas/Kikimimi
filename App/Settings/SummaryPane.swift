@@ -17,11 +17,22 @@ struct SummaryPane: View {
             .accessibilityLabel("使う方法")
             if usesChatGPT { chatGPTSection } else { apiKeySection }
             SettingsSection("要約に使うモデル") { SummaryModelPicker(env: env) }
+            SettingsSection("参照URL") {
+                SettingsRow("要約のときにURLの内容を取得する", description: "収録中に入力したURLのページを要約の直前に取得し、参照資料として送信します。ログインが必要なページは取得できません。") {
+                    Toggle("要約のときにURLの内容を取得する", isOn: Binding(
+                        get: { env.settings.settings.fetchReferenceURLs },
+                        set: { env.settings.settings.fetchReferenceURLs = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
             VStack(alignment: .leading, spacing: 0) {
                 Text(env.settings.settings.autoSummarizeAndExport
                      ? "新しい録音の文字起こしが終わると、自動で送信します。"
                      : "「要約を作成」を押したときだけ、文字起こしを送信します。").kikimimiText(.body)
                 Text("音声ファイルは送信しません。").kikimimiText(.body)
+                if env.settings.settings.fetchReferenceURLs {
+                    Text("入力したURLのページは、要約の直前に取得します。").kikimimiText(.body)
+                }
             }.foregroundStyle(KikimimiColor.secondary)
             Text(usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。")
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)

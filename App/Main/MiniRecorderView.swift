@@ -32,6 +32,11 @@ struct MiniRecorderView: View {
                         Text("\(label)の音声が途切れました").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                     }
                 }
+                SessionNoteField(env: env, ref: recording.ref)
+                if let last = env.sessionNotes.entries[recording.ref]?.last {
+                    SessionNoteEntry(note: last).kikimimiText(.small)
+                        .foregroundStyle(KikimimiColor.secondary).lineLimit(1)
+                }
             } else {
                 Text("録音を保存しています").kikimimiText(.label)
             }
