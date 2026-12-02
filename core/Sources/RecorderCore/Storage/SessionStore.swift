@@ -214,6 +214,50 @@ public actor SessionStore {
         try decoder().decode(SessionMeta.self, from: Data(contentsOf: ref.folder.meta))
     }
 
+    public func appendNote(_ ref: SessionRef, _ note: SessionNote) throws {
+        let url = ref.folder.notes
+        if !FileManager.default.fileExists(atPath: url.path) {
+            guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        }
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        let end = try handle.seekToEnd()
+        if end > 0 {
+            try handle.seek(toOffset: end - 1)
+            let last = try handle.read(upToCount: 1)
+            try handle.seekToEnd()
+            if last != Data([10]) { try handle.write(contentsOf: Data([10])) }
+        }
+        var data = try JSONEncoder().encode(note)
+        data.append(10)
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+    }
+
+    public func notes(of ref: SessionRef) throws -> [SessionNote] {
+        guard FileManager.default.fileExists(atPath: ref.folder.notes.path) else { return [] }
+        return try Data(contentsOf: ref.folder.notes).split(separator: 10).compactMap {
+            try? JSONDecoder().decode(SessionNote.self, from: Data($0))
+        }
+    }
+
+    private struct ReferencesFile: Codable {
+        var schemaVersion = 1
+        let references: [ReferenceRecord]
+    }
+
+    public func saveReferences(_ ref: SessionRef, _ refs: [ReferenceRecord]) throws {
+        _ = try writableMeta(ref)
+        try atomicWrite(JSONEncoder().encode(ReferencesFile(references: refs)), ref.folder.references)
+    }
+
+    public func references(of ref: SessionRef) throws -> [ReferenceRecord] {
+        guard FileManager.default.fileExists(atPath: ref.folder.references.path) else { return [] }
+        let file = try JSONDecoder().decode(ReferencesFile.self, from: Data(contentsOf: ref.folder.references))
+        guard file.schemaVersion == 1 else { throw CocoaError(.fileReadCorruptFile) }
+        return file.references
+    }
+
     /// Read-modify-write of meta.json inside the actor => no lost updates between the controller, finalize and recovery.
     /// Refuses to write a file whose schemaVersion is newer than the app supports.
     @discardableResult
@@ -334,7 +378,15 @@ public actor SessionStore {
         let summary = FileManager.default.fileExists(atPath: ref.folder.summary.path)
             ? try String(contentsOf: ref.folder.summary, encoding: .utf8) : nil
         let date = now()
-        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, summary: summary, now: date).utf8)
+        let records = try references(of: ref)
+        var seen = Set<String>()
+        let lines: [NoteReferenceLine] = try notes(of: ref).compactMap { note in
+            guard case .url(let url) = note.kind, seen.insert(url.absoluteString).inserted else { return nil }
+            let record = records.first { $0.url.absoluteString == url.absoluteString }
+            return NoteReferenceLine(url: url, title: record?.title, oneLine: record?.oneLine,
+                                     timelineSeconds: note.timelineSeconds(in: meta))
+        }
+        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, summary: summary, now: date, references: lines).utf8)
         try Task.checkCancellation()
         let base = noteBaseName(for: ref, meta: meta)
         let note: URL

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SessionNoteRenderer {
-    public static func render(meta: SessionMeta, segments: SegmentsFile, summary: String?, now: Date) -> String {
+    public static func render(meta: SessionMeta, segments: SegmentsFile, summary: String?, now: Date, references: [NoteReferenceLine] = []) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -26,6 +26,14 @@ public enum SessionNoteRenderer {
         lines += ["## 書き起こし", ""]
         lines += TranscriptReader.lines(from: segments.segments).map {
             "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
+        }
+        if !references.isEmpty {
+            lines += ["", "## 参照URL", ""]
+            lines += references.map {
+                let title = ($0.title ?? $0.url.absoluteString).replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+                return "- [\(title)](\($0.url.absoluteString))" + ($0.oneLine.map { " — \($0)" } ?? "")
+                    + " (\(TranscriptTimestamp.format($0.timelineSeconds)))"
+            }
         }
         return lines.joined(separator: "\n") + "\n"
     }

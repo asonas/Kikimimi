@@ -26,10 +26,11 @@ public struct Settings: Sendable, Equatable, Codable {
     public var exportFolder: String?
     /// After a new recording is transcribed, summarize it and export the note. Turning it on is the consent to send.
     public var autoSummarizeAndExport = false
+    public var fetchReferenceURLs = true
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport
+        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -46,6 +47,7 @@ public struct Settings: Sendable, Equatable, Codable {
         summaryProvider = try c.decodeIfPresent(SummaryProvider.self, forKey: .summaryProvider) ?? .apiKey
         exportFolder = try c.decodeIfPresent(String.self, forKey: .exportFolder)
         autoSummarizeAndExport = try c.decodeIfPresent(Bool.self, forKey: .autoSummarizeAndExport) ?? false
+        fetchReferenceURLs = try c.decodeIfPresent(Bool.self, forKey: .fetchReferenceURLs) ?? true
     }
 }
 

@@ -161,8 +161,8 @@ enum YAMLScalar {
     }
 }
 
-enum TranscriptTimestamp {
-    static func format(_ seconds: Double) -> String {
+public enum TranscriptTimestamp {
+    public static func format(_ seconds: Double) -> String {
         let whole = seconds.isFinite ? max(0, seconds.rounded(.down)) : 0
         return String(format: "%02.0f:%02.0f:%02.0f", (whole / 3600).rounded(.down),
             (whole.truncatingRemainder(dividingBy: 3600) / 60).rounded(.down), whole.truncatingRemainder(dividingBy: 60))

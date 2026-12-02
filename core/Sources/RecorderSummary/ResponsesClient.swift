@@ -124,6 +124,10 @@ public struct ResponsesClient: Sendable {
             throw SummaryError.incompleteStream
         } onCancel: { response.cancel() }
     }
+
+    public func summarize(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> String {
+        try await summarize(transcript: input.userContent, model: model, tokenSource: tokenSource)
+    }
 }
 
 private struct APIError: Decodable {

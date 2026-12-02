@@ -54,6 +54,24 @@ private func segments(version: Int = 1) -> SegmentsFile {
                  tracks: .init(remote: .transcribed), segments: [])
 }
 
+@Test func sessionStoreExportMergesReferencesAndKeepsFirstURLTime() async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let store = store(root), (ref, lease) = try await create(store)
+    let url = URL(string: "https://example.com")!, other = URL(string: "https://example.org")!
+    let first = SessionNote(kind: .url(url), at: start.addingTimeInterval(5), clock: { 10 })
+    try await store.appendNote(ref, first)
+    try await store.appendNote(ref, .init(kind: .memo("memo"), clock: { 11 }))
+    try await store.appendNote(ref, .init(kind: .url(other), at: start.addingTimeInterval(7), clock: { 12 }))
+    try await store.appendNote(ref, .init(kind: .url(url), at: start.addingTimeInterval(9), clock: { 14 }))
+    lease.release()
+    try await store.saveReferences(ref, [.init(url: url, title: "Example", oneLine: "説明", noteID: first.id)])
+    try await store.saveTranscription(ref, segments())
+    let export = try await store.exportNote(ref, to: destination)
+    let markdown = try String(contentsOfFile: export.path, encoding: .utf8)
+    #expect(markdown.hasSuffix("\n## 参照URL\n\n- [Example](https://example.com) — 説明 (00:00:05)\n- [https://example.org](https://example.org) (00:00:07)\n"))
+}
+
 @Test func sessionStoreExportsManuallyOverwritesSameNoteAndRecordsHistory() async throws {
     let root = try temporaryRoot(), destination = try temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
