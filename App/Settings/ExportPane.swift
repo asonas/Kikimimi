@@ -51,7 +51,7 @@ struct ExportPane: View {
         .sheet(isPresented: $confirmingAuto) {
             MainSheet {
                 Text("文字起こしが終わるたびに送信します").kikimimiText(.heading)
-                Text("新しい録音の文字起こしが終わると、設定しているモデルプロバイダーへ送信して要約し、ノートに書き出します。\n音声ファイルは送信しません。")
+                Text("新しい録音の文字起こしが終わると、\(sendContents)を設定しているモデルプロバイダーへ送信して要約し、ノートに書き出します。\n音声ファイルは送信しません。")
                     .kikimimiText(.body)
                 Text("あとから設定でオフにできます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 HStack {
@@ -70,12 +70,13 @@ struct ExportPane: View {
             }
         }
     }
+    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var autoEnabled: Bool { env.settings.settings.autoSummarizeAndExport }
     private var missing: [AutoFollowUpRequirement] { env.autoFollowUp.missingRequirements }
     private var autoDescription: String {
         guard !missing.isEmpty else {
-            return autoEnabled ? "新しい録音が対象です。文字起こしを、設定しているモデルプロバイダーに送信します。"
-                : "オンにすると、新しい録音の文字起こしを、設定しているモデルプロバイダーに送信します。"
+            return autoEnabled ? "新しい録音が対象です。\(sendContents)を、設定しているモデルプロバイダーに送信します。"
+                : "オンにすると、新しい録音の\(sendContents)を、設定しているモデルプロバイダーに送信します。"
         }
         let panes = AutoFollowUpRequirement.paneNames(missing)
         return (autoEnabled ? "\(panes)の設定がまだのため、自動では行いません。" : "\(panes)の設定がまだのため使えません。")

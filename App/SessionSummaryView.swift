@@ -22,7 +22,7 @@ struct SessionSummaryView: View {
                 }
             } else if summary == nil {
                 Button("要約を作成", action: requestSummary).buttonStyle(KikimimiButtonStyle.primary).disabled(unavailableReason != nil)
-                Text("作成するときに、文字起こしをOpenAIへ送信します。")
+                Text("作成するときに、\(sendContents)をOpenAIへ送信します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             if let reason = unavailableReason { Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
@@ -45,8 +45,8 @@ struct SessionSummaryView: View {
         }
         .sheet(isPresented: $confirming) {
             MainSheet {
-                Text("文字起こしを送信して要約します").kikimimiText(.heading)
-                Text("この録音の文字起こしをOpenAIへ送信します。\n音声ファイルは送信しません。").kikimimiText(.body)
+                Text("録音の内容を送信して要約します").kikimimiText(.heading)
+                Text("この録音の\(sendContents)をOpenAIへ送信します。\n音声ファイルは送信しません。").kikimimiText(.body)
                 Text("次回からは「要約を作成」を押すと送信します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 HStack {
@@ -70,6 +70,7 @@ struct SessionSummaryView: View {
         }
     }
 
+    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var job: SummaryJob? { env.summaryJobs.jobs[ref] }
     private var isRunning: Bool { job == .running }
     /// A later manual run that fails for another reason still shows its own text here

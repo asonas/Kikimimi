@@ -4,11 +4,12 @@ import SwiftUI
 struct SummaryPane: View {
     let env: AppEnvironment
     @State private var key = ""
+    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {
         SettingsPage(usesChatGPT ? "要約" : "APIキーで要約する",
-                     description: usesChatGPT ? "文字起こしをOpenAIへ送り、面接の要点をまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
+                     description: usesChatGPT ? "\(sendContents)をOpenAIへ送り、面接の要点をまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""
@@ -27,8 +28,8 @@ struct SummaryPane: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(env.settings.settings.autoSummarizeAndExport
-                     ? "新しい録音の文字起こしが終わると、自動で送信します。"
-                     : "「要約を作成」を押したときだけ、文字起こしを送信します。").kikimimiText(.body)
+                     ? "新しい録音の文字起こしが終わると、\(sendContents)を自動で送信します。"
+                     : "「要約を作成」を押したときだけ、\(sendContents)を送信します。").kikimimiText(.body)
                 Text("音声ファイルは送信しません。").kikimimiText(.body)
                 if env.settings.settings.fetchReferenceURLs {
                     Text("入力したURLのページは、要約の直前に取得します。").kikimimiText(.body)
