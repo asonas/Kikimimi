@@ -50,8 +50,38 @@ private func referenceTransport(status: Int = 200, type: String = "text/html", t
     let output = SummaryOutput.split("## 概要\n本文\n\n## 参照資料の1行要約\n- [R1] 説明\n- [R2] 取得できませんでした\n")
     #expect(output.summary == "## 概要\n本文")
     #expect(output.oneLines == ["R1": "説明", "R2": "取得できませんでした"])
-    for text in ["本文", "本文\n## 参照資料の1行要約\ninvalid", "本文\n## 参照資料の1行要約\n", "本文\n## 参照資料の1行要約\n- [R1] A\n- [R1] B"] {
+    for text in ["本文", "本文\n## 参照資料の1行要約\n- [R1] A\n## 次の節\n本文"] {
         #expect(SummaryOutput.split(text).summary == text)
         #expect(SummaryOutput.split(text).oneLines.isEmpty)
     }
+}
+
+@Test func referenceOutputIgnoresMalformedLines() {
+    let output = SummaryOutput.split("\n本文\n\n## 参照資料の1行要約\n- [R1] A\ninvalid\n- [R2] B\n")
+    #expect(output.summary == "\n本文")
+    #expect(output.oneLines == ["R1": "A", "R2": "B"])
+}
+
+@Test func referenceOutputKeepsFirstDuplicate() {
+    let output = SummaryOutput.split("本文\n## 参照資料の1行要約\n- [R1] A\n- [R1] B\n- [R2] C")
+    #expect(output.summary == "本文")
+    #expect(output.oneLines == ["R1": "A", "R2": "C"])
+}
+
+@Test func referenceOutputStripsEmptyBlock() {
+    for text in ["本文\n\n## 参照資料の1行要約", "本文\n\n## 参照資料の1行要約\n"] {
+        let output = SummaryOutput.split(text)
+        #expect(output.summary == "本文")
+        #expect(output.oneLines.isEmpty)
+    }
+    let output = SummaryOutput.split("## 参照資料の1行要約")
+    #expect(output.summary.isEmpty)
+    #expect(output.oneLines.isEmpty)
+}
+
+@Test func referenceOutputUsesLastHeading() {
+    let body = "本文\n## 参照資料の1行要約\n本文中の節\n## 次の節\n本文"
+    let output = SummaryOutput.split(body + "\n\n## 参照資料の1行要約\n- [R1] A")
+    #expect(output.summary == body)
+    #expect(output.oneLines == ["R1": "A"])
 }

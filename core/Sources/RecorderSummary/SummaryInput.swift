@@ -28,18 +28,18 @@ public enum SummaryOutput {
     public static func split(_ output: String) -> (summary: String, oneLines: [String: String]) {
         let heading = "## 参照資料の1行要約"
         let lines = output.components(separatedBy: "\n")
-        guard let index = lines.lastIndex(of: heading), index > 0 else { return (output, [:]) }
+        guard let index = lines.lastIndex(of: heading) else { return (output, [:]) }
         let tail = lines[(index + 1)...].filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard !tail.isEmpty else { return (output, [:]) }
+        guard !tail.contains(where: { $0.range(of: #"^#{1,6}(?:[ \t]|$)"#, options: .regularExpression) != nil }) else { return (output, [:]) }
         var result: [String: String] = [:]
         let regex = try! NSRegularExpression(pattern: #"^- \[(R[1-9][0-9]*)\] (\S.*)$"#)
         for line in tail {
             guard let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-                  let idRange = Range(match.range(at: 1), in: line), let textRange = Range(match.range(at: 2), in: line) else { return (output, [:]) }
+                  let idRange = Range(match.range(at: 1), in: line), let textRange = Range(match.range(at: 2), in: line) else { continue }
             let id = String(line[idRange])
-            guard result[id] == nil else { return (output, [:]) }
+            guard result[id] == nil else { continue }
             result[id] = String(line[textRange])
         }
-        return (lines[..<index].joined(separator: "\n").trimmingCharacters(in: .newlines), result)
+        return (lines[..<index].joined(separator: "\n").replacingOccurrences(of: #"\n+$"#, with: "", options: .regularExpression), result)
     }
 }
