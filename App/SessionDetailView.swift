@@ -97,8 +97,16 @@ struct SessionDetailView: View {
                 Button("Markdownをコピー", action: copyMarkdown).buttonStyle(KikimimiButtonStyle.secondary)
                     .disabled(!state.markdownAvailable)
             }
+            let hasExport = state.meta?.export != nil
+            if env.autoFollowUp.isRunning(session.ref) {
+                Text("要約・書き出し中")
+                    .kikimimiText(.label).foregroundStyle(KikimimiColor.secondary)
+            } else if hasExport && !state.exportOutdated {
+                SettingsStatus(text: "ノートを書き出し済み", showsDot: true)
+            }
             if env.settings.settings.exportFolder != nil {
-                Button("ノートを書き出す", action: requestExport).buttonStyle(KikimimiButtonStyle.primary)
+                Button(hasExport ? "もう一度書き出す" : "ノートを書き出す", action: requestExport)
+                    .buttonStyle(hasExport && !state.exportOutdated ? KikimimiButtonStyle.secondary : .primary)
                     .disabled(!state.segmentsAvailable || isExporting || env.termination.requested || env.autoFollowUp.isRunning(session.ref))
             } else {
                 Button("書き出し先を設定") { openSettings() }.buttonStyle(KikimimiButtonStyle.secondary)
