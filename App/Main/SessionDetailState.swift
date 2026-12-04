@@ -23,6 +23,40 @@ final class SessionDetailState {
         tab = FileManager.default.fileExists(atPath: ref.folder.summary.path) ? .summary : .transcript
     }
 
+    /// True when an edit is saved but transcript.md, which the copy button and the summary read, still has the older text.
+    /// Read from the files on every refresh, so it holds after the page is opened again.
+    private(set) var markdownBehindEdits = false
+    /// The files show the failure only through their modification times; a failure seen here is kept until a write succeeds.
+    private var markdownWriteFailed = false
+
+    /// Returns the message to show when the edit was not saved.
+    func saveEdit(_ line: TranscriptLine, text: String, store: SessionStore) async -> String? {
+        await change(store: store, failure: "修正を保存できませんでした") { try await store.saveEdit(self.ref, replacing: line, text: text) }
+    }
+
+    func revertEdit(_ id: UUID, store: SessionStore) async -> String? {
+        await change(store: store, failure: "文字起こしに戻せませんでした") { try await store.revertEdit(self.ref, id) }
+    }
+
+    private func change(store: SessionStore, failure: String, _ write: () async throws -> Void) async -> String? {
+        do { try await write(); markdownWriteFailed = false }
+        catch TranscriptEditError.lineChanged {
+            await refresh(store: store)
+            return "この行の文字起こしが変わったため、修正を保存できませんでした。もう一度「修正」から直してください。"
+        }
+        // The edit itself is saved, so the row shows it; only the Markdown copy is behind
+        catch TranscriptEditError.markdownNotUpdated { markdownWriteFailed = true }
+        catch { return "\(failure): \(error.localizedDescription)" }
+        await refresh(store: store)
+        return nil
+    }
+
+    /// Writes transcript.md again from the saved edits.
+    func repairMarkdown(store: SessionStore) async {
+        do { try await store.rerenderTranscript(ref); markdownWriteFailed = false } catch {}
+        await refresh(store: store)
+    }
+
     func refresh(store: SessionStore) async {
         do {
             let value = try await store.meta(of: ref)
@@ -43,6 +77,7 @@ final class SessionDetailState {
             notes = SessionNoteRow.rows(notes: entries, references: records, meta: meta)
         }
         markdownAvailable = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
+        markdownBehindEdits = await store.transcriptIsBehindEdits(ref) || markdownWriteFailed
         if let exported = meta?.export {
             let dates = ref.folder.exportInputs.compactMap {
                 try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
