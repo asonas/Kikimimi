@@ -28,6 +28,7 @@ public enum LiveWhisper {
 actor ModelSlot {
     private var held = false
     private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
+    var waiting: Int { waiters.count }
 
     func acquire() async throws {
         try Task.checkCancellation()

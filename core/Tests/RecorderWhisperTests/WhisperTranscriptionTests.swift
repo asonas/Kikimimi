@@ -96,7 +96,7 @@ private actor FakeUtteranceSession: UtteranceSession {
     let transcription = Task { try await engine.transcribe(bothTracks, progress: { _, _ in }) }
     await eventually { await gate.entered }
     let loading = Task { try await live.load() }
-    for _ in 0..<1000 { await Task.yield() }
+    await eventually { await engine.slot.waiting == 1 }
     #expect(await engine.isModelLoaded)
     #expect(await (try? live.transcribe([0], language: "ja")) == nil)
     await gate.release()
@@ -136,7 +136,7 @@ private actor LoaderGate {
     await eventually { await gate.entered == 1 }
     firstWork.cancel()
     let secondLoad = Task { try await second.load() }
-    for _ in 0..<1000 { await Task.yield() }
+    await eventually { await slot.waiting == 1 }
     #expect(await (try? second.transcribe([0], language: "ja")) == nil)
     await gate.release()
     await firstWork.value
@@ -154,7 +154,7 @@ private actor LoaderGate {
     let live = WhisperKitLiveTranscriber(slot: slot, folders: { (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t")) },
                                          loader: { _, _ in FakeUtteranceSession() })
     let loading = Task { try await live.load() }
-    for _ in 0..<1000 { await Task.yield() }
+    await eventually { await slot.waiting == 1 }
     loading.cancel()
     await #expect(throws: CancellationError.self) { try await loading.value }
     await slot.release()
