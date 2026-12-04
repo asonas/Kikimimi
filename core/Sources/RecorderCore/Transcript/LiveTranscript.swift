@@ -233,6 +233,9 @@ public final class LiveTranscription {
     public private(set) var lines: [LiveLine] = []
     /// What is being said, transcribed so far. Not saved; replaced by its line (same id) when the utterance closes.
     public private(set) var provisional: [Track: LiveLine] = [:]
+    /// The recording `lines` belong to. Lines stay after `end()`, and a later recording without live transcription
+    /// does not call `begin`.
+    public private(set) var session: SessionRef?
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
     @ObservationIgnored private let store: SessionStore
@@ -262,7 +265,7 @@ public final class LiveTranscription {
         generation += 1
         let current = generation
         self.input = continuation; self.pipeline = pipeline
-        lines = []; provisional = [:]; dropped = 0; state = .loading
+        lines = []; provisional = [:]; dropped = 0; state = .loading; session = ref
         let language = language(), store = store, transcriber = makeTranscriber()
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
@@ -303,6 +306,7 @@ public final class LiveTranscription {
                     if !Task.isCancelled {
                         self?.update(current) { live in
                             live.state = .failed(String(describing: error))
+                            live.provisional = [:]
                             live.input?.finish()
                         }
                     }
@@ -322,6 +326,7 @@ public final class LiveTranscription {
         for task in tasks { task.cancel() }
         ending = tasks
         tasks = []
+        provisional = [:]
         state = .off
     }
 

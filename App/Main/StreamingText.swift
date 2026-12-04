@@ -36,14 +36,14 @@ struct StreamingText: View {
     let reveal: StreamingReveal
     var color: Color = KikimimiColor.ink
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Redraws once the reveal is over, to drop the timeline.
-    @State private var finished = 0
+    /// The text whose reveal is over. Read by `body`, so setting it drops the timeline.
+    @State private var revealed: String?
 
     var body: some View {
         let now = ProcessInfo.processInfo.systemUptime
         let (stable, start) = reveal.reveal(id, text, now: now)
         let end = start + Double(max(0, text.count - stable)) * StreamingReveal.interval + StreamingReveal.fade
-        if reduceMotion || now >= end {
+        if reduceMotion || revealed == text || now >= end {
             Text(text).foregroundStyle(color)
         } else {
             TimelineView(.animation) { context in
@@ -52,8 +52,8 @@ struct StreamingText: View {
             }
             .accessibilityLabel(text)
             .task(id: text) {
-                try? await Task.sleep(for: .seconds(max(0, end - now)))
-                finished += 1
+                do { try await Task.sleep(for: .seconds(max(0, end - now))) } catch { return }
+                revealed = text
             }
         }
     }
