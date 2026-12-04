@@ -109,6 +109,45 @@ private actor FakeUtteranceSession: UtteranceSession {
     await live.unload()
 }
 
+private actor LoaderGate {
+    var entered = 0
+    private var continuation: CheckedContinuation<Void, Never>?
+    func wait() async { entered += 1; await withCheckedContinuation { continuation = $0 } }
+    func release() { continuation?.resume(); continuation = nil }
+}
+
+// A recording stopped while its live model was still loading, followed at once by the next recording: the next one
+// waits for the first to finish loading and let go, and then works.
+@Test func theNextRecordingsLiveModelWaitsForTheStoppedOne() async throws {
+    let slot = ModelSlot(), gate = LoaderGate()
+    let folders: @Sendable () async throws -> (folder: URL, tokenizerFolder: URL) = {
+        (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t"))
+    }
+    let first = WhisperKitLiveTranscriber(slot: slot, folders: folders, loader: { _, _ in
+        await gate.wait()
+        try Task.checkCancellation()
+        return FakeUtteranceSession()
+    })
+    let second = WhisperKitLiveTranscriber(slot: slot, folders: folders, loader: { _, _ in FakeUtteranceSession() })
+    let firstWork = Task {
+        do { try await first.load() } catch {}
+        await first.unload()
+    }
+    await eventually { await gate.entered == 1 }
+    firstWork.cancel()
+    let secondLoad = Task { try await second.load() }
+    for _ in 0..<1000 { await Task.yield() }
+    #expect(await (try? second.transcribe([0], language: "ja")) == nil)
+    await gate.release()
+    await firstWork.value
+    try await secondLoad.value
+    #expect(try await second.transcribe([0], language: "ja") == [testSegment])
+    await second.unload()
+    // Both let go: the slot is free.
+    try await slot.acquire()
+    await slot.release()
+}
+
 @Test func aCancelledLiveLoadLeavesTheLineWithoutTakingTheModel() async throws {
     let slot = ModelSlot()
     try await slot.acquire()

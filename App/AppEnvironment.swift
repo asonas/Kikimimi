@@ -100,7 +100,7 @@ final class AppEnvironment {
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
             mic: { settings.settings.mic }, model: { transcription.model },
             requestedScreenBefore: settings.settings.screenCaptureRequested, relaunch: { Self.relaunch() })
-        let live = LiveTranscription(store: store, transcriber: LiveWhisper.liveTranscriber(engine: whisper),
+        let live = LiveTranscription(store: store, transcriber: { LiveWhisper.liveTranscriber(engine: whisper) },
             language: { settings.settings.language })
         let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
             enabled: { settings.settings.liveTranscription && transcription.model == .ready })

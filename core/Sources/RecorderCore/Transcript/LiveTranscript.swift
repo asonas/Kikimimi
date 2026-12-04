@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// Live transcription port: one model held for the length of a recording, fed one utterance at a time.
-/// `transcribe` takes 16 kHz mono samples; segment times are relative to the first sample.
+/// `transcribe` takes 16 kHz mono samples; segment times are relative to the first sample. One instance serves one
+/// recording: its `load` and `unload` run in turn on one task, which may still be finishing when the next recording starts.
 public protocol LiveTranscriber: Sendable {
     func load() async throws
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO]
@@ -189,8 +190,8 @@ public enum LiveState: Sendable, Equatable {
 }
 
 /// Transcribes while recording, for display. Never reports back to the recording: any failure ends only this.
-/// `end()` returns at once; the model is released by the work it started, and `LiveTranscriber` implementations make
-/// a later model wait for that release.
+/// `end()` returns at once; the model is released by the work it started. Each recording gets its own transcriber, and
+/// implementations make a later model wait for that release.
 @MainActor @Observable
 public final class LiveTranscription {
     public private(set) var state: LiveState = .off
@@ -198,7 +199,7 @@ public final class LiveTranscription {
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
     @ObservationIgnored private let store: SessionStore
-    @ObservationIgnored private let transcriber: any LiveTranscriber
+    @ObservationIgnored private let makeTranscriber: @MainActor () -> any LiveTranscriber
     @ObservationIgnored private let language: @MainActor () -> String
     @ObservationIgnored private var input: AsyncStream<LiveAudioFrames>.Continuation?
     @ObservationIgnored private var pipeline: LivePipeline?
@@ -210,8 +211,9 @@ public final class LiveTranscription {
     static let bufferedChunks = 2_000
     static let idleClose = Duration.milliseconds(800)
 
-    public init(store: SessionStore, transcriber: any LiveTranscriber, language: @escaping @MainActor () -> String) {
-        self.store = store; self.transcriber = transcriber; self.language = language
+    public init(store: SessionStore, transcriber: @escaping @MainActor () -> any LiveTranscriber,
+                language: @escaping @MainActor () -> String) {
+        self.store = store; self.makeTranscriber = transcriber; self.language = language
     }
 
     /// Starts loading the model and returns where capture hands audio. Audio is cut into utterances while the model loads.
@@ -224,7 +226,7 @@ public final class LiveTranscription {
         let current = generation
         self.input = continuation; self.pipeline = pipeline
         lines = []; dropped = 0; state = .loading
-        let language = language(), store = store, transcriber = transcriber
+        let language = language(), store = store, transcriber = makeTranscriber()
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
             Task.detached {
@@ -267,12 +269,12 @@ public final class LiveTranscription {
         input?.finish(); input = nil
         await pipeline?.close(); pipeline = nil
         for task in tasks { task.cancel() }
-        ending += tasks
+        ending = tasks
         tasks = []
         state = .off
     }
 
-    /// Waits for the work of ended recordings, model release included. For tests.
+    /// Waits for the work of the last ended recording, model release included. For tests.
     func settle() async {
         let waiting = ending
         ending = []

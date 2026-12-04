@@ -17,6 +17,7 @@ public enum LiveWhisper {
     /// One object, two ports: Transcriber (run) and ModelProvider (install/status). `base` = .../Kikimimi/Models.
     public static func engine(base: URL, variant: String) -> WhisperKitEngine { WhisperKitEngine(base: base, variant: variant) }
     /// Uses the model `engine` installed and shares its `ModelSlot`: the two never hold a model at the same time.
+    /// Make one per recording.
     public static func liveTranscriber(engine: WhisperKitEngine) -> WhisperKitLiveTranscriber {
         WhisperKitLiveTranscriber(slot: engine.slot, folders: { try await engine.installedFolders() })
     }
@@ -65,13 +66,14 @@ public actor WhisperKitLiveTranscriber: LiveTranscriber {
         self.slot = slot; self.folders = folders; self.loader = loader
     }
 
-    /// Waits while another model is loaded (a transcription still finishing). `load` and `unload` are called by one
-    /// task in turn, never concurrently.
+    /// Waits while another model is loaded (a transcription, or the previous recording's live model, still finishing).
+    /// `load` and `unload` are called by one task in turn, never concurrently.
     public func load() async throws {
         guard !holding else { return }
         try await slot.acquire()
         holding = true
         do {
+            try Task.checkCancellation()
             let found = try await folders()
             session = try await loader(found.folder, found.tokenizerFolder)
         } catch {
@@ -148,6 +150,7 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
             try Task.checkCancellation()
             try await slot.acquire()
             holding = true
+            try Task.checkCancellation()
             let loaded = try await load()
             session = loaded
             isModelLoaded = true
