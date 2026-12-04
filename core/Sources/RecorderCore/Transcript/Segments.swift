@@ -57,6 +57,8 @@ public enum EngineOutput {
 /// This is the element type of segments.json's `segments` array. Engine confidence fields are kept so that
 /// filtering (hallucination policy) and coalescing happen at read time and can improve without re-transcribing.
 public struct TimelineSegment: Sendable, Equatable, Codable {
+    /// Unique within one segments.json. A new transcription assigns new ids, because its segment boundaries differ.
+    public var id: String
     public var start: Double
     public var end: Double
     /// DESIGN §6 calls this `speaker`. In Phase 1 it is exactly the track the audio came from.
@@ -86,11 +88,45 @@ public enum TrackTranscriptionStatus: String, Sendable, Equatable, Codable {
 }
 
 public struct SegmentsFile: Sendable, Equatable, Codable {
-    public static let currentSchemaVersion = 1
+    /// 2 added `id` to each segment.
+    public static let currentSchemaVersion = 2
     public var schemaVersion: Int
     public var createdAt: Date
     public var transcriber: TranscriberIdentity
     public var tracks: PerTrack<TrackTranscriptionStatus>
     /// Sorted by `TimelineBuilder`'s total order. Unfiltered engine output.
     public var segments: [TimelineSegment]
+}
+
+extension SegmentsFile {
+    public init(from decoder: Decoder) throws {
+        struct Stored: Decodable {
+            var id: String?
+            var start: Double, end: Double
+            var speaker: Track
+            var text: String
+            var avgLogprob: Double, noSpeechProb: Double, compressionRatio: Double
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        createdAt = try container.decode(Date.self, forKey: .createdAt)
+        transcriber = try container.decode(TranscriberIdentity.self, forKey: .transcriber)
+        tracks = try container.decode(PerTrack<TrackTranscriptionStatus>.self, forKey: .tracks)
+        let version = schemaVersion
+        // Schema 1 has no ids. Its files are never rewritten in place, so the array index is stable; the time of the
+        // transcription keeps the ids of two transcriptions apart, which an edit relies on.
+        let legacy = "v1-\(Int(createdAt.timeIntervalSince1970))"
+        segments = try container.decode([Stored].self, forKey: .segments).enumerated().map { index, value in
+            guard let id = value.id ?? (version < 2 ? "\(legacy)-\(index)" : nil) else {
+                throw DecodingError.dataCorruptedError(forKey: .segments, in: container, debugDescription: "segment \(index) has no id")
+            }
+            return TimelineSegment(id: id, start: value.start, end: value.end, speaker: value.speaker,
+                                   text: value.text, avgLogprob: value.avgLogprob, noSpeechProb: value.noSpeechProb,
+                                   compressionRatio: value.compressionRatio)
+        }
+        // Lines and edits tell segments apart by id.
+        guard Set(segments.map(\.id)).count == segments.count else {
+            throw DecodingError.dataCorruptedError(forKey: .segments, in: container, debugDescription: "duplicate segment id")
+        }
+    }
 }

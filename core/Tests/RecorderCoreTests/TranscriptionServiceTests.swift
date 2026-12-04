@@ -10,7 +10,7 @@ private let defaultOutput = PerTrack<[EngineSegmentDTO]>(
 
 private func savedSegments(_ text: String) -> SegmentsFile {
     .init(schemaVersion: 1, createdAt: transcriptDate, transcriber: identity, tracks: .init(me: .transcribed),
-          segments: [.init(start: 0, end: 1, speaker: .me, text: text, avgLogprob: -0.2, noSpeechProb: 0, compressionRatio: 1)])
+          segments: [.init(id: "id", start: 0, end: 1, speaker: .me, text: text, avgLogprob: -0.2, noSpeechProb: 0, compressionRatio: 1)])
 }
 
 private func transcriptionRoot() throws -> URL {
@@ -377,7 +377,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     try await store.saveTranscription(ref, savedSegments("previous"))
     let markdown = try Data(contentsOf: ref.folder.transcript)
-    let future = Data(#"{"schemaVersion":2,"future":"keep"}"#.utf8)
+    let future = Data(#"{"schemaVersion":3,"future":"keep"}"#.utf8)
     try future.write(to: ref.folder.segments)
     await #expect(throws: CocoaError.self) { try await store.saveTranscription(ref, savedSegments("new")) }
     await #expect(throws: (any Error).self) { try await store.rerenderTranscript(ref) }

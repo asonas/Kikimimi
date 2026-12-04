@@ -72,7 +72,7 @@ private func recordingMeta() -> SessionMeta {
     let record = ReferenceRecord(url: url, title: "title", oneLine: "line", noteID: first.id)
     try await store.saveReferences(ref, [record])
     #expect(try await store.references(of: ref) == [record])
-    #expect(ref.folder.exportInputs == [ref.folder.transcript, ref.folder.summary, ref.folder.notes, ref.folder.references])
+    #expect(ref.folder.exportInputs == [ref.folder.transcript, ref.folder.edits, ref.folder.summary, ref.folder.notes, ref.folder.references])
 }
 
 @Test func recordingReferenceMarkdown() {

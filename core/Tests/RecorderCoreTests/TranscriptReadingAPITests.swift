@@ -20,7 +20,7 @@ private func readingFile(_ segments: [TimelineSegment], schema: Int = 1) -> Segm
 
 private func readingSegment(_ start: Double, _ end: Double, _ text: String, speaker: Track = .me,
                             logprob: Double = -0.1, silence: Double = 0) -> TimelineSegment {
-    .init(start: start, end: end, speaker: speaker, text: text,
+    .init(id: "\(speaker.rawValue)-\(start)", start: start, end: end, speaker: speaker, text: text,
           avgLogprob: logprob, noSpeechProb: silence, compressionRatio: 1)
 }
 
@@ -34,7 +34,7 @@ private func readingSegment(_ start: Double, _ end: Double, _ text: String, spea
 @Test func transcriptLinesRejectsCorruptAndNewerSchemaWithoutWriting() async throws {
     let (store, ref) = try await readingSession(); defer { try? FileManager.default.removeItem(at: ref.folder.url.deletingLastPathComponent()) }
     let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-    for bytes in [Data("broken".utf8), try encoder.encode(readingFile([], schema: 2))] {
+    for bytes in [Data("broken".utf8), try encoder.encode(readingFile([], schema: SegmentsFile.currentSchemaVersion + 1))] {
         try bytes.write(to: ref.folder.segments)
         await #expect(throws: (any Error).self) { try await store.transcriptLines(of: ref) }
         #expect(try Data(contentsOf: ref.folder.segments) == bytes)

@@ -150,6 +150,13 @@ public struct SessionListing: Sendable, Equatable, Identifiable {
     public var hasSummary: Bool = false
 }
 
+public enum TranscriptEditError: Error, Sendable, Equatable {
+    /// The line to edit is not in the transcript any more. Nothing was saved.
+    case lineChanged
+    /// The edit is saved, but transcript.md still has the text from before it.
+    case markdownNotUpdated
+}
+
 // MARK: - SessionStore
 
 /// Single owner of everything in a session folder except the audio files:
@@ -215,7 +222,10 @@ public actor SessionStore {
     }
 
     public func appendNote(_ ref: SessionRef, _ note: SessionNote) throws {
-        let url = ref.folder.notes
+        try appendLine(JSONEncoder().encode(note), to: ref.folder.notes)
+    }
+
+    private func appendLine(_ line: Data, to url: URL) throws {
         if !FileManager.default.fileExists(atPath: url.path) {
             guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
         }
@@ -228,9 +238,7 @@ public actor SessionStore {
             try handle.seekToEnd()
             if last != Data([10]) { try handle.write(contentsOf: Data([10])) }
         }
-        var data = try JSONEncoder().encode(note)
-        data.append(10)
-        try handle.write(contentsOf: data)
+        try handle.write(contentsOf: line + Data([10]))
         try handle.synchronize()
     }
 
@@ -314,10 +322,61 @@ public actor SessionStore {
         return file
     }
 
-    /// Read-only presentation of segments using the same filtering/coalescing policy as Markdown.
+    /// Read-only presentation of segments and edits using the same filtering/coalescing policy as Markdown.
+    /// Unlike Markdown, a line that an edit emptied is included, with empty text, so that it can be restored.
     /// nil means no segments file; malformed or unsupported files throw. Never parses or rewrites Markdown.
     public func transcriptLines(of ref: SessionRef) throws -> [TranscriptLine]? {
-        try segments(of: ref).map { TranscriptReader.lines(from: $0.segments) }
+        guard let file = try segments(of: ref) else { return nil }
+        return TranscriptReader.lines(from: file.segments, edits: try edits(of: ref), includeHidden: true)
+    }
+
+    /// A line that does not decode is skipped: a crash can cut the last line short, and the edits before it must survive.
+    public func edits(of ref: SessionRef) throws -> [TranscriptEdit] {
+        guard FileManager.default.fileExists(atPath: ref.folder.edits.path) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try Data(contentsOf: ref.folder.edits).split(separator: 10).compactMap {
+            try? decoder.decode(TranscriptEdit.self, from: Data($0))
+        }
+    }
+
+    /// Replaces `line`, as `transcriptLines` returned it, with `text` and locks it. Empty text hides the line.
+    /// Throws `TranscriptEditError.lineChanged` when the transcript no longer has that line, as after a new transcription:
+    /// the edit would lock the range of a line the user is not looking at.
+    public func saveEdit(_ ref: SessionRef, replacing line: TranscriptLine, text: String) throws {
+        _ = try writableMeta(ref)
+        guard try transcriptLines(of: ref)?.contains(where: { $0.id == line.id && $0.segmentIDs == line.segmentIDs }) == true else {
+            throw TranscriptEditError.lineChanged
+        }
+        // transcript.md holds one line per utterance
+        let text = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        try appendEdit(ref, TranscriptEdit(id: UUID(), at: now(), replace: .init(
+            speaker: line.speaker, start: line.start, end: line.end, text: text, segmentIDs: line.segmentIDs)))
+    }
+
+    /// Withdraws an edit, so the line shows the transcription again.
+    public func revertEdit(_ ref: SessionRef, _ id: UUID) throws {
+        try appendEdit(ref, TranscriptEdit(id: UUID(), at: now(), revert: id))
+    }
+
+    private func appendEdit(_ ref: SessionRef, _ edit: TranscriptEdit) throws {
+        let meta = try writableMeta(ref)
+        guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try appendLine(encoder.encode(edit), to: ref.folder.edits)
+        // From here on the edit is saved. transcript.md is derived from it, and `rerenderTranscript` can redo this step.
+        do { try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8), ref.folder.transcript) }
+        catch { throw TranscriptEditError.markdownNotUpdated }
+    }
+
+    /// True when there are edits and transcript.md is missing or was written before them, which happens when the write of
+    /// transcript.md after an edit failed. By modification time, not by content: transcript.md may have been edited by hand.
+    public func transcriptIsBehindEdits(_ ref: SessionRef) -> Bool {
+        func modified(_ url: URL) -> Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        guard let edits = modified(ref.folder.edits) else { return false }
+        guard let transcript = modified(ref.folder.transcript) else { return true }
+        return edits > transcript
     }
 
     /// Writes segments.json, then renders and writes transcript.md (existing transcript.md moves to transcript.prev.md first).
@@ -331,7 +390,7 @@ public actor SessionStore {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let segments = try encoder.encode(file)
-        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file).utf8)
+        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8)
         let previous = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
             ? try Data(contentsOf: ref.folder.transcript) : nil
         try Task.checkCancellation()
@@ -346,7 +405,7 @@ public actor SessionStore {
     public func rerenderTranscript(_ ref: SessionRef) throws {
         let meta = try writableMeta(ref)
         guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
-        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file).utf8)
+        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8)
         try Task.checkCancellation()
         try atomicWrite(markdown, ref.folder.transcript)
     }
@@ -386,7 +445,7 @@ public actor SessionStore {
             return NoteReferenceLine(url: url, title: record?.title, oneLine: record?.oneLine,
                                      timelineSeconds: note.timelineSeconds(in: meta))
         }
-        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, summary: summary, now: date, references: lines).utf8)
+        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, edits: try edits(of: ref), summary: summary, now: date, references: lines).utf8)
         try Task.checkCancellation()
         let base = noteBaseName(for: ref, meta: meta)
         let note: URL
