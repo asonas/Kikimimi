@@ -531,3 +531,12 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     await #expect(throws: SessionTrashError.replaced) { try await store.trash(chosen, confirmedNote: nil) }
     #expect(trash.moved.isEmpty)
 }
+
+// The name and the folder must show the same minute: both come from the one start time the store took.
+@Test func anUntitledRecordingIsNamedByTheMinuteItStarted() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let (ref, lease) = try await store(root).create(.init(title: nil, remote: .allSystemAudio), mic: mic, remote: .allSystemAudio, app: app)
+    defer { lease.release() }
+    #expect(try await store(root).meta(of: ref).title == "2026-11-09-23-30")
+    #expect(ref.folder.url.lastPathComponent == "2026-11-09_2330_2026-11-09-23-30")
+}

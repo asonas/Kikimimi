@@ -37,7 +37,7 @@ struct PrepareRecordingView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("録音名").kikimimiText(.label)
-                TextField("空欄なら開始の日時（\(Self.untitled(Date()))）", text: $title)
+                TextField("空欄なら開始の日時（\(FolderNamer.untitled(startedAt: Date(), timeZone: .current))）", text: $title)
                     .labelsHidden().kikimimiField().disabled(starting)
                     .accessibilityLabel("録音名")
             }
@@ -167,14 +167,6 @@ struct PrepareRecordingView: View {
         UserDefaults.standard.set(SettingsPane.recording.rawValue, forKey: "settings.selectedPane")
         openSettings()
     }
-    /// 2026-12-05-07-25: the name of a recording started without one.
-    static func untitled(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd-HH-mm"
-        return formatter.string(from: date)
-    }
-
     private func start() {
         guard !startDisabled, let source = selectedSource else { return }
         let task = previewTask
@@ -183,8 +175,7 @@ struct PrepareRecordingView: View {
         Task {
             await task?.value
             defer { starting = false }
-            let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let label = typed.isEmpty ? Self.untitled(Date()) : typed
+            let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
             do {
                 try await env.recorder.start(.init(title: label,
                                                    remote: source, event: event.map(SessionEvent.init)))

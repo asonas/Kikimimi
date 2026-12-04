@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Folder naming (pure)
 
-enum FolderNamer {
+public enum FolderNamer {
     /// "2026-11-09_1500_Acme". Local time in `timeZone`.
     /// Sanitizing rules for the company part (all pure, all tested):
     ///  - NFC-normalize; replace `/ \ : * ? " < > |` and control chars with "-"; collapse whitespace runs to "_"
@@ -43,6 +43,16 @@ enum FolderNamer {
             candidate = base + "-\(suffix)"; suffix += 1
         }
         return candidate
+    }
+
+    /// 2026-12-05-07-25: the name of a recording started without one, from the minute it started.
+    public static func untitled(startedAt: Date, timeZone: TimeZone) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyy-MM-dd-HH-mm"
+        return formatter.string(from: startedAt)
     }
 }
 
@@ -191,6 +201,10 @@ public actor SessionStore {
         let startedAt = Date(timeIntervalSince1970: floor(now().timeIntervalSince1970))
         let zone = timeZone()
         var taken = Set(try manager.contentsOfDirectory(atPath: root.path))
+        var draft = draft
+        if draft.company == nil, (draft.title ?? "").isEmpty {
+            draft.title = FolderNamer.untitled(startedAt: startedAt, timeZone: zone)
+        }
         while true {
             let name = FolderNamer.name(company: draft.company ?? draft.title ?? "", startedAt: startedAt, timeZone: zone, taken: taken)
             let folder = SessionFolder(url: root.appendingPathComponent(name, isDirectory: true))

@@ -178,7 +178,7 @@ private actor FakeControllerAudio: AudioFinalizer {
 }
 
 @Test @MainActor func controllerPreflightErrorsCreateNoFolders() async throws {
-    for scenario in ["notReady", "missing", "channel", "app", "disk", "empty", "emptyTitle", "notChosen"] {
+    for scenario in ["notReady", "missing", "channel", "app", "disk", "empty", "notChosen"] {
         let rig = try ControllerRig(); defer { rig.cleanup() }
         var readiness = ready
         var mic: MicPreference? = preference
@@ -193,7 +193,6 @@ private actor FakeControllerAudio: AudioFinalizer {
         case "app": await rig.backend.configure(missingApp: true); expected = .remoteAppNotRunning(name: "old name")
         case "disk": free = 4_000_000_000; expected = .insufficientDisk(availableGB: 4)
         case "empty": draft.company = " \n "; expected = .companyEmpty
-        case "emptyTitle": draft = .init(title: " \n ", remote: .allSystemAudio); expected = .titleEmpty
         default: mic = nil; expected = .notReady([.micNotChosen])
         }
         let controller = rig.controller(readiness: readiness, mic: mic, devices: devices, free: free)

@@ -7,7 +7,6 @@ public enum StartError: Error, Sendable, Equatable {
     case micChannelOutOfRange(device: String, requested: Int, available: Int)
     case remoteAppNotRunning(name: String)
     case companyEmpty
-    case titleEmpty
     case alreadyActive
     case insufficientDisk(availableGB: Double)   // spool is ~0.35 GB/h/track while recording; require >= 5 GB free
     case storage(String)
@@ -135,9 +134,9 @@ public final class RecordingController {
             guard !trimmedCompany.isEmpty else { throw .companyEmpty }
             draft.company = trimmedCompany
         } else {
+            // Left empty, the store names it by the minute the recording started
             let title = draft.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !title.isEmpty else { throw .titleEmpty }
-            draft.title = title
+            draft.title = title.isEmpty ? nil : title
         }
         _ = transition(.startRequested(draft))
         var created: SessionRef?
