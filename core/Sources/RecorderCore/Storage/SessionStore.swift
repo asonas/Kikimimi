@@ -225,6 +225,13 @@ public actor SessionStore {
         try appendLine(JSONEncoder().encode(note), to: ref.folder.notes)
     }
 
+    /// Written while the capture lease is held, like `appendNote`.
+    public func appendLiveLine(_ ref: SessionRef, _ line: LiveLine) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try appendLine(encoder.encode(line), to: ref.folder.live)
+    }
+
     private func appendLine(_ line: Data, to url: URL) throws {
         if !FileManager.default.fileExists(atPath: url.path) {
             guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }

@@ -45,3 +45,43 @@ actor LiveWhisperSession: WhisperSession {
     func fractionCompleted() -> Double { kit.progress.fractionCompleted }
     func unload() async { await kit.unloadModels() }
 }
+
+/// Internal boundary of `WhisperKitLiveTranscriber`, so its lifecycle can be tested without Core ML.
+protocol UtteranceSession: Sendable {
+    func transcribe(samples: [Float], language: String) async throws -> [EngineSegmentDTO]
+    func unload() async
+}
+
+/// Same model loading as `LiveWhisperSession`, decoding one utterance from memory.
+actor WhisperKitUtteranceSession: UtteranceSession {
+    private let kit: WhisperKit
+
+    init(folder: URL, tokenizerFolder: URL) async throws {
+        let kit = try await OfflineWhisperKit(WhisperKitConfig(
+            modelFolder: folder.path, tokenizerFolder: tokenizerFolder,
+            verbose: false, prewarm: false, load: false, download: false))
+        do {
+            try await kit.loadModels()
+            try Task.checkCancellation()
+        } catch {
+            await kit.unloadModels()
+            throw error
+        }
+        self.kit = kit
+    }
+
+    func transcribe(samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
+        var options = DecodingOptions()
+        options.language = language
+        options.detectLanguage = false
+        options.skipSpecialTokens = true
+        // No chunking: the caller already cut one utterance of at most a few seconds.
+        let results = try await kit.transcribe(audioArray: samples, decodeOptions: options)
+        return results.flatMap(\.segments).map {
+            EngineSegmentDTO(start: $0.start, end: $0.end, text: $0.text,
+                avgLogprob: $0.avgLogprob, noSpeechProb: $0.noSpeechProb, compressionRatio: $0.compressionRatio)
+        }
+    }
+
+    func unload() async { await kit.unloadModels() }
+}

@@ -16,6 +16,82 @@ import WhisperKit
 public enum LiveWhisper {
     /// One object, two ports: Transcriber (run) and ModelProvider (install/status). `base` = .../Kikimimi/Models.
     public static func engine(base: URL, variant: String) -> WhisperKitEngine { WhisperKitEngine(base: base, variant: variant) }
+    /// Uses the model `engine` installed and shares its `ModelSlot`: the two never hold a model at the same time.
+    public static func liveTranscriber(engine: WhisperKitEngine) -> WhisperKitLiveTranscriber {
+        WhisperKitLiveTranscriber(slot: engine.slot, folders: { try await engine.installedFolders() })
+    }
+}
+
+/// One Whisper model in memory at a time across this app: a second large-v3-turbo doubles memory and contends for the
+/// ANE/GPU during a call. Waiters are served in order; a cancelled waiter leaves the line.
+actor ModelSlot {
+    private var held = false
+    private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
+
+    func acquire() async throws {
+        try Task.checkCancellation()
+        if !held { held = true; return }
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                waiters.append((id, continuation))
+            }
+        } onCancel: {
+            Task { await self.leave(id) }
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty { held = false } else { waiters.removeFirst().continuation.resume() }
+    }
+
+    private func leave(_ id: UUID) {
+        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
+        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
+    }
+}
+
+public actor WhisperKitLiveTranscriber: LiveTranscriber {
+    private let slot: ModelSlot
+    private let folders: @Sendable () async throws -> (folder: URL, tokenizerFolder: URL)
+    private let loader: @Sendable (URL, URL) async throws -> any UtteranceSession
+    private var session: (any UtteranceSession)?
+    private var holding = false
+
+    init(slot: ModelSlot, folders: @escaping @Sendable () async throws -> (folder: URL, tokenizerFolder: URL),
+         loader: @escaping @Sendable (URL, URL) async throws -> any UtteranceSession = {
+             try await WhisperKitUtteranceSession(folder: $0, tokenizerFolder: $1)
+         }) {
+        self.slot = slot; self.folders = folders; self.loader = loader
+    }
+
+    /// Waits while another model is loaded (a transcription still finishing). `load` and `unload` are called by one
+    /// task in turn, never concurrently.
+    public func load() async throws {
+        guard !holding else { return }
+        try await slot.acquire()
+        holding = true
+        do {
+            let found = try await folders()
+            session = try await loader(found.folder, found.tokenizerFolder)
+        } catch {
+            holding = false
+            await slot.release()
+            throw error
+        }
+    }
+
+    public func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
+        guard let session else { throw TranscriberError.modelNotInstalled }
+        return try await session.transcribe(samples: samples, language: language)
+    }
+
+    public func unload() async {
+        let loaded = session
+        session = nil
+        await loaded?.unload()
+        if holding { holding = false; await slot.release() }
+    }
 }
 
 public actor WhisperKitEngine: Transcriber, ModelProvider {
@@ -26,6 +102,8 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
     private let sessionLoader: @Sendable (URL, URL) async throws -> any WhisperSession
     private let sampleInterval: Duration
     private var installation: Task<Void, any Error>?
+    /// Shared with `WhisperKitLiveTranscriber`.
+    nonisolated let slot: ModelSlot
     private var transcribing = false
     private(set) var isModelLoaded = false
 
@@ -41,9 +119,10 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
          sampleInterval: Duration = .milliseconds(500),
          sessionLoader: @escaping @Sendable (URL, URL) async throws -> any WhisperSession = {
              try await LiveWhisperSession(folder: $0, tokenizerFolder: $1)
-         }) {
+         },
+         slot: ModelSlot = ModelSlot()) {
         self.base = base; self.variant = variant; self.download = download; self.prewarm = prewarm
-        self.sampleInterval = sampleInterval; self.sessionLoader = sessionLoader
+        self.sampleInterval = sampleInterval; self.sessionLoader = sessionLoader; self.slot = slot
     }
 
     /// Engine policy, owned here: remote then self, one at a time with one model instance (two large-v3-turbo instances
@@ -64,8 +143,11 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
         transcribing = true
         defer { transcribing = false }
         var session: (any WhisperSession)?
+        var holding = false
         do {
             try Task.checkCancellation()
+            try await slot.acquire()
+            holding = true
             let loaded = try await load()
             session = loaded
             isModelLoaded = true
@@ -73,11 +155,14 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
             let out = try await run(loaded, request, progress: progress)
             await loaded.unload()
             isModelLoaded = false
+            holding = false
+            await slot.release()
             try Task.checkCancellation()
             return out
         } catch {
             if isModelLoaded, let session { await session.unload() }
             isModelLoaded = false
+            if holding { await slot.release() }
             throw (error is CancellationError || Task.isCancelled) ? TranscriberError.cancelled : error
         }
     }
@@ -142,6 +227,12 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
         let folder: String
         let tokenizerFolder: String
         let installedAt: Date
+    }
+
+    /// The installed model's folders, validated as for a transcription. Throws `modelNotInstalled` when there is none.
+    func installedFolders() throws -> (folder: URL, tokenizerFolder: URL) {
+        guard let marker = try? installedModel() else { throw TranscriberError.modelNotInstalled }
+        return marker
     }
 
     private func installedModel() throws -> (folder: URL, tokenizerFolder: URL)? {

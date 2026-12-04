@@ -68,7 +68,18 @@ public final class RecordingController {
     public struct Hooks {
         public var phaseChanged: (RecordingPhase) -> Void = { _ in }
         public var sessionFinalized: (SessionRef) -> Void = { _ in }
+        /// Called once the session exists; a sink turns live transcription on for this recording.
+        public var liveBegin: @MainActor (SessionRef) -> LiveAudioSink? = { _ in nil }
+        /// Awaited after capture stopped and before finalize, so the live model is gone before transcription is queued.
+        public var liveEnd: @MainActor () async -> Void = {}
         public init() {}
+
+        @MainActor public func transcribingLive(with live: LiveTranscription, enabled: @escaping @MainActor () -> Bool) -> Self {
+            var hooks = self
+            hooks.liveBegin = { enabled() ? live.begin($0) : nil }
+            hooks.liveEnd = { await live.end() }
+            return hooks
+        }
 
         @MainActor public static func transcribing(with service: TranscriptionService) -> Self {
             var hooks = Self()
@@ -141,7 +152,8 @@ public final class RecordingController {
                 remote: remote, app: deps.app)
             created = allocation.ref; lease = allocation.lease
             let ref = allocation.ref, store = deps.store
-            let plan = CapturePlan(folder: ref.folder, mic: (device, channel), remote: draft.remote) { track, host in
+            let plan = CapturePlan(folder: ref.folder, mic: (device, channel), remote: draft.remote,
+                                   live: hooks.liveBegin(ref)) { track, host in
                 try await store.update(ref) { $0.tracks[track]?.firstSampleHostSeconds = host }
             }
             let capture: any RunningCapture
@@ -157,6 +169,7 @@ public final class RecordingController {
             }
         } catch {
             if let running { _ = await running.stop(); self.running = nil }
+            if created != nil { await hooks.liveEnd() }
             if let created { try? await deps.store.discardIfEmpty(created) }
             lease?.release(); lease = nil; levels = nil; clearMeterDisplay()
             _ = transition(.prepareFailed)
@@ -194,6 +207,7 @@ public final class RecordingController {
         let diagnostics = await running?.stop() ?? .init()
         await eventTask?.value
         eventTask = nil; running = nil
+        await hooks.liveEnd()
         defer { lease?.release(); lease = nil; levels = nil; clearMeterDisplay() }
         do {
             let endedAt = deps.now()

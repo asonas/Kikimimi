@@ -46,6 +46,24 @@ public enum MicResolution: Sendable, Equatable {
     }
 }
 
+/// Audio as the spool received it, resampled to 16 kHz mono for live transcription.
+public struct LiveAudioFrames: Sendable, Equatable {
+    public var track: Track
+    /// Position of the first sample in the track's spool, in seconds (gap padding included).
+    public var trackSeconds: Double
+    public var samples: [Float]
+    public static let sampleRate = 16_000.0
+    public init(track: Track, trackSeconds: Double, samples: [Float]) {
+        self.track = track; self.trackSeconds = trackSeconds; self.samples = samples
+    }
+}
+
+/// Where the backend hands live audio. `deliver` must return at once: the capture loop calls it between spool writes.
+public struct LiveAudioSink: Sendable {
+    public let deliver: @Sendable (LiveAudioFrames) -> Void
+    public init(deliver: @escaping @Sendable (LiveAudioFrames) -> Void) { self.deliver = deliver }
+}
+
 /// Everything the backend needs to run both tracks. Built by the controller after readiness + resolution succeeded.
 public struct CapturePlan: Sendable {
     public var folder: SessionFolder
@@ -54,9 +72,13 @@ public struct CapturePlan: Sendable {
     /// Write-ahead hook. The backend MUST `await` this before appending the first spool chunk of a track.
     /// The controller implements it as `store.update { meta.tracks[t].firstSampleHostSeconds = host }`.
     public var willWriteFirstSample: @Sendable (Track, _ hostSeconds: Double) async throws -> Void
+    /// nil when live transcription is off. A failure on this path never fails the track.
+    public var live: LiveAudioSink?
     public init(folder: SessionFolder, mic: (device: InputDeviceInfo, channel: Int?), remote: RemoteSource,
+                live: LiveAudioSink? = nil,
                 willWriteFirstSample: @escaping @Sendable (Track, Double) async throws -> Void) {
-        self.folder = folder; self.mic = mic; self.remote = remote; self.willWriteFirstSample = willWriteFirstSample
+        self.folder = folder; self.mic = mic; self.remote = remote; self.live = live
+        self.willWriteFirstSample = willWriteFirstSample
     }
 }
 

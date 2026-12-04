@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-11-09
+Accepted — 2026-11-09。録音中に表示用の書き起こしを動かす事は [ADR-0005](0005-live-transcription-during-capture.md) が置き換えた。
 
 ## Context
 

@@ -89,10 +89,12 @@ private actor FakeControllerAudio: AudioFinalizer {
         store = SessionStore(root: root, now: { controllerNow })
     }
     func controller(readiness: Readiness = ready, mic: MicPreference? = preference,
-                    devices: [InputDeviceInfo] = [selectedMic], free: Int64 = 5_000_000_000) -> RecordingController {
+                    devices: [InputDeviceInfo] = [selectedMic], free: Int64 = 5_000_000_000,
+                    configure: (inout RecordingController.Hooks) -> Void = { _ in }) -> RecordingController {
         var hooks = RecordingController.Hooks()
         hooks.phaseChanged = { [weak self] in self?.phases.append($0) }
         hooks.sessionFinalized = { [weak self] in self?.finalized.append($0) }
+        configure(&hooks)
         return RecordingController(.init(store: store, backend: backend, devices: FakeControllerDevices(devices: devices),
             finalizer: .init(store: store, audio: audio), app: .init(version: "1", build: "1", os: "test"),
             now: { controllerNow.addingTimeInterval(10) }, availableDiskBytes: { _ in free }),
@@ -130,6 +132,35 @@ private actor FakeControllerAudio: AudioFinalizer {
     #expect(!CaptureLease.isHeld(ref.folder.lock))
     #expect(try await rig.store.meta(of: ref).capture == .finished(endedAt: controllerNow.addingTimeInterval(10), reason: .user))
     #expect(try await rig.store.meta(of: ref).tracks.me?.diagnostics?.gapCount == 1)
+}
+
+// Two large-v3-turbo instances must never be loaded at once: the live model goes before transcription is queued.
+@Test @MainActor func controllerEndsLiveTranscriptionBeforeQueueingTranscription() async throws {
+    let rig = try ControllerRig(); defer { rig.cleanup() }
+    var order: [String] = []
+    let controller = rig.controller { hooks in
+        let enqueue = hooks.sessionFinalized
+        hooks.liveBegin = { _ in order.append("begin"); return LiveAudioSink { _ in } }
+        hooks.liveEnd = { order.append("end") }
+        hooks.sessionFinalized = { order.append("finalized"); enqueue($0) }
+    }
+    try await controller.start(controllerDraft)
+    #expect(await rig.backend.plan?.live != nil)
+    await controller.stop()
+    #expect(order == ["begin", "end", "finalized"])
+}
+
+@Test @MainActor func controllerEndsLiveTranscriptionWhenCaptureCannotStart() async throws {
+    let rig = try ControllerRig(); defer { rig.cleanup() }
+    await rig.backend.configure(fail: true)
+    var order: [String] = []
+    let controller = rig.controller { hooks in
+        hooks.liveBegin = { _ in order.append("begin"); return LiveAudioSink { _ in } }
+        hooks.liveEnd = { order.append("end") }
+    }
+    await #expect(throws: StartError.self) { try await controller.start(controllerDraft) }
+    #expect(order == ["begin", "end"])
+    #expect(controller.phase == .idle)
 }
 
 @Test @MainActor func controllerSavesRecordingWithOnlyATitle() async throws {

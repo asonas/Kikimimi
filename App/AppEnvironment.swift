@@ -16,6 +16,7 @@ final class AppEnvironment {
     let readiness: ReadinessModel
     let recorder: RecordingController
     let transcription: TranscriptionService
+    let live: LiveTranscription
     let modelVariant: String
     let modelVariantOverridden: Bool
     let termination = TerminationCoordinator()
@@ -99,7 +100,10 @@ final class AppEnvironment {
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
             mic: { settings.settings.mic }, model: { transcription.model },
             requestedScreenBefore: settings.settings.screenCaptureRequested, relaunch: { Self.relaunch() })
-        let hooks = RecordingController.Hooks.transcribing(with: transcription)
+        let live = LiveTranscription(store: store, transcriber: LiveWhisper.liveTranscriber(engine: whisper),
+            language: { settings.settings.language })
+        let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
+            enabled: { settings.settings.liveTranscription && transcription.model == .ready })
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
             os: ProcessInfo.processInfo.operatingSystemVersionString)
@@ -117,15 +121,16 @@ final class AppEnvironment {
             recovery.refs = refs
         }
         return AppEnvironment(settings: settings, store: store, readiness: readiness,
-            recorder: recorder, transcription: transcription, launched: launched,
+            recorder: recorder, transcription: transcription, live: live, launched: launched,
             modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
     }
 
     private init(settings: SettingsStore, store: SessionStore, readiness: ReadinessModel,
-                 recorder: RecordingController, transcription: TranscriptionService, launched: Task<Void, Never>,
+                 recorder: RecordingController, transcription: TranscriptionService, live: LiveTranscription,
+                 launched: Task<Void, Never>,
                  modelVariant: String, modelVariantOverridden: Bool, recovery: RecoveredSessions) {
         self.settings = settings; self.store = store; self.readiness = readiness
-        self.recorder = recorder; self.transcription = transcription; self.launched = launched
+        self.recorder = recorder; self.transcription = transcription; self.live = live; self.launched = launched
         self.modelVariant = modelVariant; self.modelVariantOverridden = modelVariantOverridden
         self.recovery = recovery
         transcription.onTranscribed = { [weak self] ref, origin in self?.autoFollowUp.transcribed(ref, origin: origin) }

@@ -215,6 +215,52 @@ private func recordedPCM(_ url: URL) throws -> [Float] {
     #expect(!FileManager.default.fileExists(atPath: folder.spool(.me).path))
 }
 
+private final class LiveFrames: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [LiveAudioFrames] = []
+    var sink: LiveAudioSink { LiveAudioSink { frames in self.lock.withLock { self.values.append(frames) } } }
+    var frames: [LiveAudioFrames] { lock.withLock { values } }
+}
+
+// Live transcription rides on the capture loop. The spool must come out the same with it as without it.
+@Test func liveFeedLeavesTheSpoolUnchangedAndFollowsItsTimeline() async throws {
+    let source = 48_000.0
+    let speech = [Float](repeating: 0.25, count: 48_000)
+    // The second chunk arrives 0.5 s late: TrackClock pads it with silence.
+    let script = [chunk(100, speech, sampleRate: source), chunk(101.5, speech, sampleRate: source)]
+    var spools: [[Float]] = []
+    let live = LiveFrames()
+    for sink in [nil, live.sink] {
+        let folder = try recorderFolder(); defer { try? FileManager.default.removeItem(at: folder.url) }
+        let recorder = TrackRecorder(track: .remote, source: ScriptedSource(script), folder: folder,
+            willWriteFirstSample: { _, _ in }, live: sink, emit: { _ in })
+        await recorder.run()
+        _ = await recorder.stop()
+        spools.append(try recordedPCM(folder.spool(.remote)))
+    }
+    #expect(spools[0].count == 2 * 48_000 + 24_000)
+    #expect(spools[0] == spools[1])
+    // Conversion runs off the capture loop; wait for it. The converter may hold back a few frames per run.
+    let deadline = ContinuousClock.now + .seconds(5)
+    while live.frames.reduce(0, { $0 + $1.samples.count }) < 31_800, ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    let frames = live.frames
+    #expect(frames.allSatisfy { $0.track == .remote })
+    // Within a run, each delivery starts where the previous ended. After the padding, the run restarts at its spool position.
+    let restart = try #require(frames.firstIndex { $0.trackSeconds > 0.5 })
+    #expect(frames[0].trackSeconds == 0)
+    #expect(abs(frames[restart].trackSeconds - 1.5) < 1e-9)
+    for run in [frames[..<restart], frames[restart...]] {
+        var position = run.first!.trackSeconds
+        for frame in run {
+            #expect(abs(frame.trackSeconds - position) < 1e-9)
+            position += Double(frame.samples.count) / LiveAudioFrames.sampleRate
+        }
+        #expect(position - run.first!.trackSeconds > 0.99)
+    }
+}
+
 @Test func trackRecorderStopDrainsBufferedSourceAndClosesSpool() async throws {
     let folder = try recorderFolder(); defer { try? FileManager.default.removeItem(at: folder.url) }
     let events = CaptureEvents()

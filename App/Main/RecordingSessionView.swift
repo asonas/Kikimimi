@@ -20,6 +20,9 @@ struct RecordingSessionView: View {
                 track(.me)
                 track(.remote)
             }
+            if env.live.state != .off {
+                LiveTranscriptPane(live: env.live, meta: meta)
+            }
             SessionNoteField(env: env, ref: recording.ref)
             RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
                                meta: meta, maxHeight: 180)
