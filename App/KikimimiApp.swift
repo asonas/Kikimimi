@@ -34,7 +34,8 @@ struct KikimimiApp: App {
             .defaultSize(width: 1040, height: 720)
         Window("録音中", id: "mini-recorder") { MiniRecorderView(env: env) }
             .windowStyle(.hiddenTitleBar)
-            .windowResizability(.contentSize)
+            .defaultSize(width: 420, height: 680)
+            .windowResizability(.contentMinSize)
     }
 }
 
