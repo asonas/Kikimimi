@@ -27,10 +27,12 @@ public struct Settings: Sendable, Equatable, Codable {
     /// After a new recording is transcribed, summarize it and export the note. Turning it on is the consent to send.
     public var autoSummarizeAndExport = false
     public var fetchReferenceURLs = true
+    /// Transcribe while recording, for display only. Off by default: it holds a second model during the call.
+    public var liveTranscription = false
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs
+        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveTranscription
     }
 
     public init(from decoder: any Decoder) throws {
@@ -48,6 +50,7 @@ public struct Settings: Sendable, Equatable, Codable {
         exportFolder = try c.decodeIfPresent(String.self, forKey: .exportFolder)
         autoSummarizeAndExport = try c.decodeIfPresent(Bool.self, forKey: .autoSummarizeAndExport) ?? false
         fetchReferenceURLs = try c.decodeIfPresent(Bool.self, forKey: .fetchReferenceURLs) ?? true
+        liveTranscription = try c.decodeIfPresent(Bool.self, forKey: .liveTranscription) ?? false
     }
 }
 

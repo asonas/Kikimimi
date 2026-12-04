@@ -236,13 +236,14 @@ actor TrackRecorder {
     private let folder: SessionFolder
     private let willWriteFirstSample: @Sendable (Track, Double) async throws -> Void
     private let emit: @Sendable (CaptureEvent) -> Void
+    private let live: LiveAudioSink?
     private var task: Task<ClockDiagnostics?, Never>?
     private var stopped = false
 
     init(track: Track, source: any AudioSource, folder: SessionFolder, willWriteFirstSample: @escaping @Sendable (Track, Double) async throws -> Void,
-         emit: @escaping @Sendable (CaptureEvent) -> Void) {
+         live: LiveAudioSink? = nil, emit: @escaping @Sendable (CaptureEvent) -> Void) {
         self.track = track; self.source = source; self.folder = folder
-        self.willWriteFirstSample = willWriteFirstSample; self.emit = emit
+        self.willWriteFirstSample = willWriteFirstSample; self.live = live; self.emit = emit
     }
 
     func run() async {
@@ -276,6 +277,7 @@ actor TrackRecorder {
         var levelFrames = 0
         var peak: Float = 0
         var meter: SamplePeakWindow?
+        var feed: LiveFeed?
         do {
             let stream = try await source.start()
             for try await chunk in stream {
@@ -292,9 +294,11 @@ actor TrackRecorder {
                     clock = TrackClock(sampleRate: chunk.sampleRate, firstHostSeconds: chunk.hostSeconds)
                     digital = DigitalSilenceDetector.forTrack(track, sampleRate: chunk.sampleRate)
                     meter = SamplePeakWindow(sampleRate: chunk.sampleRate)
+                    feed = live.map { LiveFeed(track: track, sink: $0, sourceRate: chunk.sampleRate) }
                 }
                 if let active = digital?.ingest(chunk.samples) { emit(.digitalSilence(track, active: active)) }
                 let placement = clock!.placement(chunkHostSeconds: chunk.hostSeconds, frameCount: chunk.samples.count)
+                let position = Int(clock!.framesPlaced)
                 failureCode = .writeFailed
                 switch placement {
                 case .append: try spool?.append(chunk.samples)
@@ -304,6 +308,11 @@ actor TrackRecorder {
                 case .dropLeading(let frames): try spool?.append(Array(chunk.samples.dropFirst(frames)))
                 }
                 clock!.commit(placement, chunkHostSeconds: chunk.hostSeconds, frameCount: chunk.samples.count)
+                switch placement {
+                case .append: feed?.push(chunk.samples, at: position)
+                case .padSilence(let frames): feed?.push(chunk.samples, at: position + frames)
+                case .dropLeading(let frames): feed?.push(Array(chunk.samples.dropFirst(frames)), at: position)
+                }
                 for sample in chunk.samples {
                     if sample.isFinite { peak = max(peak, abs(sample)) }
                     levelFrames += 1
@@ -321,6 +330,7 @@ actor TrackRecorder {
                                    atSeconds: clock.map { Double($0.framesPlaced) / $0.sampleRate })
         }
         if let writer = consume spool { writer.close() }
+        feed?.finish()
         if let failure { emit(.trackFailed(track, failure)) }
         return clock?.diagnostics
     }
@@ -631,9 +641,11 @@ struct TwoTrackCapture: CaptureBackend {
             let remoteStream = try await remote.start()
             let pair = AsyncStream<CaptureEvent>.makeStream()
             let me = TrackRecorder(track: .me, source: StartedSource(source: mic, stream: micStream), folder: plan.folder,
-                                   willWriteFirstSample: plan.willWriteFirstSample, emit: { pair.continuation.yield($0) })
+                                   willWriteFirstSample: plan.willWriteFirstSample, live: plan.live,
+                                   emit: { pair.continuation.yield($0) })
             let other = TrackRecorder(track: .remote, source: StartedSource(source: remote, stream: remoteStream), folder: plan.folder,
-                                      willWriteFirstSample: plan.willWriteFirstSample, emit: { pair.continuation.yield($0) })
+                                      willWriteFirstSample: plan.willWriteFirstSample, live: plan.live,
+                                      emit: { pair.continuation.yield($0) })
             await me.begin(); await other.begin()
             return TwoTrackRunning(events: pair.stream, continuation: pair.continuation, me: me, remote: other)
         } catch {

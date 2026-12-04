@@ -79,6 +79,90 @@ private func testEngine(_ root: URL, _ session: ScriptedWhisperSession) -> Whisp
     }, sampleInterval: .milliseconds(1), sessionLoader: { _, _ in await session.loaded(); return session })
 }
 
+private actor FakeUtteranceSession: UtteranceSession {
+    var unloads = 0
+    func transcribe(samples: [Float], language: String) async throws -> [EngineSegmentDTO] { [testSegment] }
+    func unload() { unloads += 1 }
+}
+
+// Two large-v3-turbo instances must never be in memory together: a recording started while the previous one is still
+// being transcribed loads its live model only after that transcription released its own.
+@Test func liveModelWaitsUntilTheTranscriptionReleasedItsModel() async throws {
+    let root = try installedTestModel(); defer { try? FileManager.default.removeItem(at: root) }
+    let gate = TranscriptionGate()
+    let session = ScriptedWhisperSession(gate: gate), engine = testEngine(root, session)
+    let live = WhisperKitLiveTranscriber(slot: engine.slot, folders: { try await engine.installedFolders() },
+                                         loader: { _, _ in FakeUtteranceSession() })
+    let transcription = Task { try await engine.transcribe(bothTracks, progress: { _, _ in }) }
+    await eventually { await gate.entered }
+    let loading = Task { try await live.load() }
+    await eventually { await engine.slot.waiting == 1 }
+    #expect(await engine.isModelLoaded)
+    #expect(await (try? live.transcribe([0], language: "ja")) == nil)
+    await gate.release()
+    await eventually { await session.urls.count == 2 }
+    await gate.release()
+    _ = try await transcription.value
+    try await loading.value
+    #expect(await session.unloads == 1)
+    #expect(try await live.transcribe([0], language: "ja") == [testSegment])
+    await live.unload()
+}
+
+private actor LoaderGate {
+    var entered = 0
+    private var continuation: CheckedContinuation<Void, Never>?
+    func wait() async { entered += 1; await withCheckedContinuation { continuation = $0 } }
+    func release() { continuation?.resume(); continuation = nil }
+}
+
+// A recording stopped while its live model was still loading, followed at once by the next recording: the next one
+// waits for the first to finish loading and let go, and then works.
+@Test func theNextRecordingsLiveModelWaitsForTheStoppedOne() async throws {
+    let slot = ModelSlot(), gate = LoaderGate()
+    let folders: @Sendable () async throws -> (folder: URL, tokenizerFolder: URL) = {
+        (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t"))
+    }
+    let first = WhisperKitLiveTranscriber(slot: slot, folders: folders, loader: { _, _ in
+        await gate.wait()
+        try Task.checkCancellation()
+        return FakeUtteranceSession()
+    })
+    let second = WhisperKitLiveTranscriber(slot: slot, folders: folders, loader: { _, _ in FakeUtteranceSession() })
+    let firstWork = Task {
+        do { try await first.load() } catch {}
+        await first.unload()
+    }
+    await eventually { await gate.entered == 1 }
+    firstWork.cancel()
+    let secondLoad = Task { try await second.load() }
+    await eventually { await slot.waiting == 1 }
+    #expect(await (try? second.transcribe([0], language: "ja")) == nil)
+    await gate.release()
+    await firstWork.value
+    try await secondLoad.value
+    #expect(try await second.transcribe([0], language: "ja") == [testSegment])
+    await second.unload()
+    // Both let go: the slot is free.
+    try await slot.acquire()
+    await slot.release()
+}
+
+@Test func aCancelledLiveLoadLeavesTheLineWithoutTakingTheModel() async throws {
+    let slot = ModelSlot()
+    try await slot.acquire()
+    let live = WhisperKitLiveTranscriber(slot: slot, folders: { (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t")) },
+                                         loader: { _, _ in FakeUtteranceSession() })
+    let loading = Task { try await live.load() }
+    await eventually { await slot.waiting == 1 }
+    loading.cancel()
+    await #expect(throws: CancellationError.self) { try await loading.value }
+    await slot.release()
+    // The slot is free again: nobody is left holding it.
+    try await slot.acquire()
+    await slot.release()
+}
+
 private let remoteURL = URL(fileURLWithPath: "/tmp/remote.m4a")
 private let selfURL = URL(fileURLWithPath: "/tmp/self.m4a")
 private let bothTracks = TranscribeRequest(audio: .init(me: selfURL, remote: remoteURL), language: "ja")
