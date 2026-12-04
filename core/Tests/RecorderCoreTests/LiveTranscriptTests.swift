@@ -68,6 +68,46 @@ private func utterance(_ track: Track, _ start: Double, seconds: Double = 5) -> 
     #expect(queue.items.map(\.start) == [2, 4, 5, 6])
 }
 
+// MARK: Text while speaking
+
+private func kind(_ work: LiveWork?) -> String {
+    switch work {
+    case .final(let u): "final \(u.track.rawValue)"
+    case .interim(let u): "interim \(u.track.rawValue)"
+    case nil: "none"
+    }
+}
+
+@Test func closedUtterancesGoBeforeTextWhileSpeaking() async {
+    let pipeline = LivePipeline()
+    await pipeline.ingest(frames(.remote, at: 0, loud(3)))
+    await pipeline.ingest(frames(.me, at: 0, loud(1) + quiet(1)))
+    do { let got = kind(await pipeline.take()); #expect(got == "final self") }
+    do { let got = kind(await pipeline.take()); #expect(got == "interim remote") }
+}
+
+@Test func anUtteranceIsTranscribedAgainOnlyOnceItGrew() async {
+    let pipeline = LivePipeline()
+    await pipeline.ingest(frames(.remote, at: 0, loud(1.5)))
+    do { let got = kind(await pipeline.take()); #expect(got == "interim remote") }
+    await pipeline.ingest(frames(.remote, at: 1.5, loud(0.5)))
+    do { let got = kind(await pipeline.take()); #expect(got == "none") }
+    await pipeline.ingest(frames(.remote, at: 2, loud(0.6)))
+    do { let got = kind(await pipeline.take()); #expect(got == "interim remote") }
+}
+
+@Test func bothSidesSpeakingTakeTurns() async {
+    let pipeline = LivePipeline()
+    await pipeline.ingest(frames(.remote, at: 0, loud(1.5)))
+    await pipeline.ingest(frames(.me, at: 0, loud(1.5)))
+    do { let got = kind(await pipeline.take()); #expect(got == "interim remote") }
+    do { let got = kind(await pipeline.take()); #expect(got == "interim self") }
+    await pipeline.ingest(frames(.remote, at: 1.5, loud(1.2)))
+    await pipeline.ingest(frames(.me, at: 1.5, loud(1.2)))
+    do { let got = kind(await pipeline.take()); #expect(got == "interim remote") }
+    do { let got = kind(await pipeline.take()); #expect(got == "interim self") }
+}
+
 // MARK: The recording's live transcription
 
 private actor FakeLiveTranscriber: LiveTranscriber {
@@ -120,6 +160,25 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     await live.settle()
     #expect(await engine.loads == 1)
     #expect(await engine.unloads == 1)
+}
+
+// The text shown while speaking is not kept; the closed utterance's line takes its place under the same id, so the
+// view does not fade the whole utterance in again.
+@Test @MainActor func textWhileSpeakingBecomesTheLineUnderTheSameID() async throws {
+    let (store, ref, lease, root) = try await liveSession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let live = LiveTranscription(store: store, transcriber: { FakeLiveTranscriber() }, language: { "ja" })
+    let sink = live.begin(ref)
+    sink.deliver(frames(at: 0, loud(1.5)))
+    await waitUntil { live.provisional[.remote] != nil }
+    let shown = try #require(live.provisional[.remote])
+    #expect(live.lines.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: ref.folder.live.path))
+    sink.deliver(frames(at: 1.5, quiet(1)))
+    await waitUntil { live.lines.count == 1 }
+    #expect(live.lines.first?.id == shown.id)
+    #expect(live.provisional[.remote] == nil)
+    await live.end()
 }
 
 // Capture may stop delivering audio while nobody speaks. The last thing said must still appear.

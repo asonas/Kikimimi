@@ -81,6 +81,25 @@ public final class RecordingController {
             return hooks
         }
 
+        /// Summarizes `live`'s lines while recording, when the live transcription runs and `enabled` holds.
+        @MainActor public func summarizingLive(with summary: LiveSummary, of live: LiveTranscription,
+                                               enabled: @escaping @MainActor () -> Bool) -> Self {
+            var hooks = self
+            let begin = liveBegin, end = liveEnd, changed = phaseChanged
+            hooks.liveBegin = { ref in
+                let sink = begin(ref)
+                if sink != nil, enabled() { summary.begin(ref, allowed: enabled) { live.lines } }
+                return sink
+            }
+            hooks.liveEnd = { summary.end(); await end() }
+            // Nothing new is sent once stopping was asked for; the capture may take a while to wind down
+            hooks.phaseChanged = { phase in
+                changed(phase)
+                if case .stopping = phase { summary.end() }
+            }
+            return hooks
+        }
+
         @MainActor public static func transcribing(with service: TranscriptionService) -> Self {
             var hooks = Self()
             hooks.phaseChanged = { service.setRecordingActive($0.isCapturing) }

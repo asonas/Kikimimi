@@ -232,6 +232,11 @@ public actor SessionStore {
         try appendLine(encoder.encode(line), to: ref.folder.live)
     }
 
+    /// Like `appendLiveLine`, writable while the capture lease is held.
+    public func saveLiveSummary(_ ref: SessionRef, markdown: String) throws {
+        try atomicWrite(Data(markdown.utf8), ref.folder.liveSummary)
+    }
+
     private func appendLine(_ line: Data, to url: URL) throws {
         if !FileManager.default.fileExists(atPath: url.path) {
             guard FileManager.default.createFile(atPath: url.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }

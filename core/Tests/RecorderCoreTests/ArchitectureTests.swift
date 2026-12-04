@@ -63,7 +63,7 @@ private func architectureViolations(_ source: String, pureCore: Bool) -> [String
     let tokens = sourceTokens(source)
     let banned = Set(["AVFoundation", "CoreAudio", "ScreenCaptureKit", "AppKit", "SwiftUI", "WhisperKit"])
     let importKinds = Set(["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"])
-    let filenames = ["meta.json", "segments.json", "transcript.md", "transcript.prev.md", "capture.lock", ".spool.caf", ".m4a", "notes.jsonl", "references.json", "edits.jsonl", "live.jsonl"]
+    let filenames = ["meta.json", "segments.json", "transcript.md", "transcript.prev.md", "capture.lock", ".spool.caf", ".m4a", "notes.jsonl", "references.json", "edits.jsonl", "live.jsonl", "live-summary.md"]
     var violations: [String] = []
     var depth = 0
     var folderDepth: Int?

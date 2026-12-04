@@ -29,10 +29,11 @@ public struct Settings: Sendable, Equatable, Codable {
     public var fetchReferenceURLs = true
     /// Transcribe while recording, for display only. Off by default: it holds a second model during the call.
     public var liveTranscription = false
+    public var liveSummary = false
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveTranscription
+        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveTranscription, liveSummary
     }
 
     public init(from decoder: any Decoder) throws {
@@ -51,6 +52,7 @@ public struct Settings: Sendable, Equatable, Codable {
         autoSummarizeAndExport = try c.decodeIfPresent(Bool.self, forKey: .autoSummarizeAndExport) ?? false
         fetchReferenceURLs = try c.decodeIfPresent(Bool.self, forKey: .fetchReferenceURLs) ?? true
         liveTranscription = try c.decodeIfPresent(Bool.self, forKey: .liveTranscription) ?? false
+        liveSummary = try c.decodeIfPresent(Bool.self, forKey: .liveSummary) ?? false
     }
 }
 

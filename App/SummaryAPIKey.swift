@@ -5,9 +5,13 @@ import RecorderSummary
 import Security
 
 struct SummaryAPIKey: BearerTokenSource {
+    /// The OpenAI key keeps this account: a different one would lose keys already saved.
+    var account = "openai-api-key"
+    static let jev = SummaryAPIKey(account: "typesafe-api-key")
+
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "as.ason.Kikimimi", kSecAttrAccount as String: "openai-api-key"]
+         kSecAttrService as String: "as.ason.Kikimimi", kSecAttrAccount as String: account]
     }
 
     struct KeychainError: Error, LocalizedError {
@@ -60,7 +64,8 @@ struct SummaryAPIKey: BearerTokenSource {
 
 @MainActor @Observable
 final class SummaryCredentials {
-    let source = SummaryAPIKey()
+    let source: SummaryAPIKey
+    init(source: SummaryAPIKey = SummaryAPIKey()) { self.source = source }
     @ObservationIgnored var onUnavailable: () -> Void = {}
     private(set) var hasKey = false {
         didSet { if !hasKey { onUnavailable() } }

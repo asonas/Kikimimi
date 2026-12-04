@@ -90,24 +90,26 @@ public struct ResponsesClient: Sendable {
         }
     }
 
-    func request(transcript: String, model: String, token: String) throws -> URLRequest {
+    func request(transcript: String, model: String, token: String,
+                 instructions: String = SummaryPrompt.instructions) throws -> URLRequest {
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": model, "instructions": SummaryPrompt.instructions,
+            "model": model, "instructions": instructions,
             "input": [["role": "user", "content": [["type": "input_text", "text": transcript]]]],
             "store": false, "stream": true
         ])
         return request
     }
 
-    public func summarize(transcript: String, model: String, tokenSource: any BearerTokenSource) async throws -> String {
+    public func summarize(transcript: String, model: String, tokenSource: any BearerTokenSource,
+                          instructions: String = SummaryPrompt.instructions) async throws -> String {
         try Task.checkCancellation()
         let token = try await tokenSource.bearerToken()
         try Task.checkCancellation()
-        let response = try await transport(request(transcript: transcript, model: model, token: token))
+        let response = try await transport(request(transcript: transcript, model: model, token: token, instructions: instructions))
         defer { response.cancel() }
         return try await withTaskCancellationHandler {
             guard (200..<300).contains(response.status) else {

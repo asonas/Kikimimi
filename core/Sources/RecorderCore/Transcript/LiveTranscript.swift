@@ -53,6 +53,12 @@ struct UtteranceCutter {
 
     private var frameSeconds: Double { Double(frameLength) / LiveAudioFrames.sampleRate }
 
+    /// The utterance still being spoken, once it holds `minSpeech` of loud frames.
+    var current: Utterance? {
+        guard let open, Double(loudFrames) * frameSeconds >= minSpeech else { return nil }
+        return open
+    }
+
     mutating func ingest(_ frames: LiveAudioFrames) -> [Utterance] {
         var out: [Utterance] = []
         if let start = pendingStart {
@@ -136,13 +142,26 @@ struct LiveQueue {
     }
 }
 
-/// Cuts both tracks and hands utterances to one consumer.
+enum LiveWork: Sendable, Equatable {
+    /// A closed utterance: its text is kept.
+    case final(Utterance)
+    /// The utterance still being spoken, so far: its text is shown until the utterance closes.
+    case interim(Utterance)
+}
+
+/// Cuts both tracks and hands work to one consumer: closed utterances first; with none waiting, an utterance still
+/// being spoken once it has grown by `interimStep` since it was last handed, taking turns between the tracks.
 actor LivePipeline {
     private var cutters: [Track: UtteranceCutter] = [:]
     private var lastAudio: [Track: ContinuousClock.Instant] = [:]
     private var queue = LiveQueue()
-    private var waiter: CheckedContinuation<Utterance?, Never>?
+    private var waiter: CheckedContinuation<LiveWork?, Never>?
     private var closed = false
+    private let interimStep: Double
+    private var handedInterim: [Track: (start: Double, samples: Int)] = [:]
+    private var lastInterimTrack: Track?
+
+    init(interimStep: Double = 1.0) { self.interimStep = interimStep }
 
     var dropped: Int { queue.dropped }
 
@@ -165,16 +184,32 @@ actor LivePipeline {
         }
     }
 
+    /// Also wakes the consumer when nothing closed: an utterance being spoken may have grown enough.
     private func hand(_ utterances: [Utterance]) {
-        for utterance in utterances {
-            if let waiter { self.waiter = nil; waiter.resume(returning: utterance) } else { queue.push(utterance) }
+        for utterance in utterances { queue.push(utterance) }
+        guard let waiter, let work = take() else { return }
+        self.waiter = nil
+        waiter.resume(returning: work)
+    }
+
+    func take() -> LiveWork? {
+        if let utterance = queue.pop() { return .final(utterance) }
+        let grown = [Track.remote, .me].compactMap { track -> Utterance? in
+            guard let current = cutters[track]?.current else { return nil }
+            let since = handedInterim[track].flatMap { $0.start == current.start ? $0.samples : nil } ?? 0
+            return Double(current.samples.count - since) / LiveAudioFrames.sampleRate >= interimStep ? current : nil
         }
+        guard let first = grown.first else { return nil }
+        let pick = grown.count > 1 && lastInterimTrack == first.track ? grown[1] : first
+        handedInterim[pick.track] = (pick.start, pick.samples.count)
+        lastInterimTrack = pick.track
+        return .interim(pick)
     }
 
     /// nil once closed.
-    func next() async -> Utterance? {
+    func next() async -> LiveWork? {
         if closed { return nil }
-        if let utterance = queue.pop() { return utterance }
+        if let work = take() { return work }
         return await withCheckedContinuation { waiter = $0 }
     }
 
@@ -196,6 +231,11 @@ public enum LiveState: Sendable, Equatable {
 public final class LiveTranscription {
     public private(set) var state: LiveState = .off
     public private(set) var lines: [LiveLine] = []
+    /// What is being said, transcribed so far. Not saved; replaced by its line (same id) when the utterance closes.
+    public private(set) var provisional: [Track: LiveLine] = [:]
+    /// The recording `lines` belong to. Lines stay after `end()`, and a later recording without live transcription
+    /// does not call `begin`.
+    public private(set) var session: SessionRef?
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
     @ObservationIgnored private let store: SessionStore
@@ -225,7 +265,7 @@ public final class LiveTranscription {
         generation += 1
         let current = generation
         self.input = continuation; self.pipeline = pipeline
-        lines = []; dropped = 0; state = .loading
+        lines = []; provisional = [:]; dropped = 0; state = .loading; session = ref
         let language = language(), store = store, transcriber = makeTranscriber()
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
@@ -239,19 +279,34 @@ public final class LiveTranscription {
                 do {
                     try await transcriber.load()
                     self?.update(current) { $0.state = .running }
-                    while let utterance = await pipeline.next() {
+                    while let work = await pipeline.next() {
+                        let utterance = switch work { case .final(let u), .interim(let u): u }
                         let segments = try await transcriber.transcribe(utterance.samples, language: language)
                         try Task.checkCancellation()
                         let dropped = await pipeline.dropped
                         self?.update(current) { $0.dropped = dropped }
-                        guard let line = Self.line(utterance, segments) else { continue }
-                        try await store.appendLiveLine(ref, line)
-                        self?.update(current) { $0.lines.append(line) }
+                        let shown = self?.provisional[utterance.track].flatMap { $0.start == utterance.start ? $0 : nil }
+                        let line = Self.line(utterance, segments, id: shown?.id ?? UUID())
+                        switch work {
+                        case .interim:
+                            guard let line else { continue }
+                            self?.update(current) { $0.provisional[utterance.track] = line }
+                        case .final:
+                            if let line { try await store.appendLiveLine(ref, line) }
+                            self?.update(current) { live in
+                                // Also an earlier utterance's text whose closing was dropped
+                                if let text = live.provisional[utterance.track], text.start <= utterance.start {
+                                    live.provisional[utterance.track] = nil
+                                }
+                                if let line { live.lines.append(line) }
+                            }
+                        }
                     }
                 } catch {
                     if !Task.isCancelled {
                         self?.update(current) { live in
                             live.state = .failed(String(describing: error))
+                            live.provisional = [:]
                             live.input?.finish()
                         }
                     }
@@ -271,6 +326,7 @@ public final class LiveTranscription {
         for task in tasks { task.cancel() }
         ending = tasks
         tasks = []
+        provisional = [:]
         state = .off
     }
 
@@ -286,13 +342,13 @@ public final class LiveTranscription {
         change(self)
     }
 
-    static func line(_ utterance: Utterance, _ segments: [EngineSegmentDTO]) -> LiveLine? {
+    static func line(_ utterance: Utterance, _ segments: [EngineSegmentDTO], id: UUID = UUID()) -> LiveLine? {
         let kept = EngineOutput.normalize(segments, audioDuration: utterance.duration).filter {
             !ReadingPolicy.standard.excludes(TimelineSegment(id: "", start: $0.start, end: $0.end, speaker: utterance.track,
                 text: $0.text, avgLogprob: $0.avgLogprob, noSpeechProb: $0.noSpeechProb, compressionRatio: $0.compressionRatio))
         }
         guard !kept.isEmpty else { return nil }
-        return LiveLine(track: utterance.track, start: utterance.start, end: utterance.start + utterance.duration,
+        return LiveLine(id: id, track: utterance.track, start: utterance.start, end: utterance.start + utterance.duration,
                         text: kept.map(\.text).joined(separator: " "))
     }
 }

@@ -1,3 +1,4 @@
+import RecorderCore
 import SwiftUI
 
 enum KikimimiColor {
@@ -21,6 +22,9 @@ enum KikimimiColor {
     static let meterGreen = Color("Kikimimi/meterGreen")
     static let meterAmber = Color("Kikimimi/meterAmber")
     static let meterRed = Color("Kikimimi/meterRed")
+    static let speakerRemote = Color("Kikimimi/speakerRemote")
+    static let speakerMe = Color("Kikimimi/speakerMe")
+    static func speaker(_ track: Track) -> Color { track == .me ? speakerMe : speakerRemote }
 }
 
 enum KikimimiFont {
