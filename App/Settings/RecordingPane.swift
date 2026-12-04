@@ -63,13 +63,15 @@ struct RecordingPane: View {
         .task(id: previewKey) {
             peak = nil
             previewFailed = false
+            previewing = false
             guard scenePhase == .active, !env.recorder.phase.isCapturing,
                 env.readiness.readiness.mic == .authorized,
                 let choice = env.settings.settings.mic,
                 let device = devices.first(where: { $0.uid == choice.deviceUID })
             else { return }
             previewing = true
-            defer { previewing = false }
+            // A cancelled preview ends after its successor started; only the current one may clear this
+            defer { if !Task.isCancelled { previewing = false } }
             do {
                 let levels = try await env.microphoneLevels(device: device, channel: choice.channel)
                 for try await value in levels { peak = value }
@@ -98,33 +100,12 @@ struct RecordingPane: View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSection("自分の音声") {
                 SettingsRow("マイク") {
-                    Picker("デバイス", selection: Binding(get: { env.settings.settings.mic?.deviceUID ?? "" }, set: { uid in
-                        inputError = nil
-                        env.settings.settings.mic = devices.first(where: { $0.uid == uid }).map {
-                            MicPreference(deviceUID: $0.uid, deviceName: $0.name, channel: nil)
-                        }
-                        Task { await env.readiness.refresh() }
-                    })) {
-                        Text("選択してください").tag("")
-                        if let choice = env.settings.settings.mic, !devices.contains(where: { $0.uid == choice.deviceUID }) {
-                            Text("\(choice.deviceName)（未接続）").tag(choice.deviceUID)
-                        }
-                        ForEach(devices, id: \.uid) { Text($0.name).tag($0.uid) }
-                    }
-                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40)
+                    MicrophoneDevicePicker(env: env, devices: devices, changed: { inputError = nil }).frame(minHeight: 40)
                 }
                 SettingsDivider()
                 SettingsRow("入力チャンネル") {
                     if let choice = env.settings.settings.mic, let device = devices.first(where: { $0.uid == choice.deviceUID }) {
-                        Picker("チャンネル", selection: Binding(get: { choice.channel ?? 0 }, set: { value in
-                            inputError = nil
-                            env.settings.settings.mic?.channel = value == 0 ? nil : value
-                            Task { await env.readiness.refresh() }
-                        })) {
-                            Text("全チャンネル（ミックス）").tag(0)
-                            ForEach(1...device.inputChannels, id: \.self) { Text("INPUT \($0)").tag($0) }
-                        }
-                        .pickerStyle(.menu).labelsHidden().frame(minHeight: 40)
+                        MicrophoneChannelPicker(env: env, device: device, changed: { inputError = nil }).frame(minHeight: 40)
                     } else {
                         Text("マイクを選択してください").foregroundStyle(KikimimiColor.secondary)
                     }
