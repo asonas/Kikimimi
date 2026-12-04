@@ -95,11 +95,14 @@ struct PrepareRecordingView: View {
     private var microphoneCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("自分").kikimimiText(.heading)
-            HStack(spacing: 8) {
-                Text(microphoneLabel).kikimimiText(.label)
-                Spacer()
-                Button("変更", action: showRecordingSettings).buttonStyle(KikimimiButtonStyle.text).disabled(starting)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("マイク").kikimimiText(.label)
+                MicrophoneDevicePicker(env: env, devices: devices, changed: { previewError = nil }).kikimimiField()
+                if let device = selectedDevice, device.inputChannels > 1 {
+                    MicrophoneChannelPicker(env: env, device: device, changed: { previewError = nil }).kikimimiField()
+                }
             }
+            .disabled(starting)
             LiveLevelMeter(channel: "マイクの入力", sample: level, expectedLive: previewing, failed: previewFailed)
             if let previewError { Text(previewError).kikimimiText(.small).foregroundStyle(KikimimiColor.warning) }
         }
@@ -126,9 +129,8 @@ struct PrepareRecordingView: View {
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
     }
-    private var microphoneLabel: String {
-        guard let mic = env.settings.settings.mic else { return "マイクを選択してください" }
-        return "\(mic.deviceName) / \(mic.channel.map { "INPUT \($0)" } ?? "全チャンネル")"
+    private var selectedDevice: InputDeviceInfo? {
+        devices.first { $0.uid == env.settings.settings.mic?.deviceUID }
     }
     private var selectedSource: RemoteSource? { candidates.first { $0.selectionID == selection } }
     private var startDisabled: Bool {
