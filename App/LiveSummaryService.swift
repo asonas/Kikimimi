@@ -22,19 +22,31 @@ struct LiveSummaryService: LiveSummarizer {
     }
 }
 
+extension AppEnvironment {
+    /// The first thing keeping the live summary from running, and where to set it; nil when nothing is.
+    var liveSummaryBlocker: (reason: String, pane: SettingsPane)? {
+        let settings = settings.settings
+        if !settings.liveSummary { return ("「その場で要約する」が切になっています", .summary) }
+        if !settings.liveTranscription { return ("「その場で文字起こしする」が切になっています", .transcription) }
+        if transcription.model != .ready { return ("文字起こしのモデルの準備ができていません", .transcription) }
+        if !settings.summaryConsent { return ("要約の送信に同意していません", .summary) }
+        if settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("要約のモデルが決まっていません", .summary) }
+        if !summaryProviderReady { return ("OpenAIの認証がありません", .summary) }
+        if !jevCredentials.hasKey { return ("JevのAPIキーがありません", .summary) }
+        return nil
+    }
+}
+
 /// The recording hooks are built before the environment exists; this reaches it once it does.
 @MainActor final class LiveSummaryBridge {
     weak var environment: AppEnvironment?
 
     /// Everything the live summary sends with must be in place, and the user must have agreed to send for summaries.
     func enabled() -> Bool {
-        guard let env = environment else { return false }
-        let settings = env.settings.settings
-        guard settings.liveSummary, settings.liveTranscription, settings.summaryConsent,
-              !settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
-        if settings.summaryProvider == .apiKey { env.summaryCredentials.refresh() }
+        guard let env = environment, env.settings.settings.liveSummary else { return false }
+        if env.settings.settings.summaryProvider == .apiKey { env.summaryCredentials.refresh() }
         env.jevCredentials.refresh()
-        return env.summaryProviderReady && env.jevCredentials.hasKey
+        return env.liveSummaryBlocker == nil
     }
 
     func make() -> any LiveSummarizer {

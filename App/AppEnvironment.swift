@@ -140,6 +140,8 @@ final class AppEnvironment {
         self.modelVariant = modelVariant; self.modelVariantOverridden = modelVariantOverridden
         self.recovery = recovery
         bridge.environment = self
+        // The live summary decides at the start of a recording; a saved ChatGPT sign-in must be known by then
+        Task { [chatGPT] in await chatGPT.refresh() }
         transcription.onTranscribed = { [weak self] ref, origin in self?.autoFollowUp.transcribed(ref, origin: origin) }
         summaryCredentials.onUnavailable = { [weak self] in
             guard let self, self.settings.settings.summaryProvider == .apiKey else { return }

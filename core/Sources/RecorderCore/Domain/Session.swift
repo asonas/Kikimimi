@@ -3,7 +3,7 @@ import Foundation
 /// What the user types in the "new recording" window.
 public struct SessionDraft: Sendable, Equatable {
     public var company: String?        // supplied by the legacy headless command
-    public var title: String?          // required for recordings without a company
+    public var title: String?          // nil or empty: named by the minute the recording started
     public var remote: RemoteSource
     public var event: SessionEvent?
     public init(company: String? = nil, title: String? = nil, remote: RemoteSource, event: SessionEvent? = nil) {
