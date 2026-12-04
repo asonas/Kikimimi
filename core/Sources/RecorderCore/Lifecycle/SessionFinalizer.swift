@@ -57,16 +57,19 @@ public enum LaunchRecovery {
     /// For each listing in state .needsFinalize (lock free AND unfinished) -> take the CaptureLease for the duration, then
     /// SessionFinalizer.run(reason: .recovered). `.capturing` (lock held by any process, including a second app instance
     /// or an Xcode Debug run) is NEVER touched. Folders with no audio at all and a free lock are removed (nothing to lose).
-    /// `.transcribed` folders whose transcript.md is missing are re-rendered (no engine). `.unusable` folders are left
+    /// `.transcribed` folders whose transcript.md is missing or older than the edits are re-rendered (no engine). `.unusable` folders are left
     /// untouched and reported. Returns the sessions recovered, for a one-time "前回の録音を回復しました" notice.
     /// Correctness does not depend on single-instance enforcement.
     public static func run(store: SessionStore, finalizer: SessionFinalizer) async throws -> [SessionRef] {
         var recovered: [SessionRef] = []
         for listing in try await store.list() {
-            if listing.state == .transcribed, !FileManager.default.fileExists(atPath: listing.ref.folder.transcript.path) {
-                do { try await store.rerenderTranscript(listing.ref) }
-                catch { logFailure() }
-                continue
+            if listing.state == .transcribed {
+                let missing = !FileManager.default.fileExists(atPath: listing.ref.folder.transcript.path)
+                if await store.transcriptIsBehindEdits(listing.ref) || missing {
+                    do { try await store.repairTranscript(listing.ref) }
+                    catch { logFailure() }
+                    continue
+                }
             }
             guard listing.state == .needsFinalize,
                   let lease = CaptureLease.acquire(listing.ref.folder.lock) else { continue }

@@ -343,7 +343,7 @@ private func segments(version: Int = 1) -> SegmentsFile {
     try write(segments(), to: ref.folder.segments)
     #expect(try await store.state(of: ref) == .transcribed)
     #expect(try await store.segments(of: ref) == segments())
-    try write(segments(version: 2), to: ref.folder.segments)
+    try write(segments(version: SegmentsFile.currentSchemaVersion + 1), to: ref.folder.segments)
     #expect(try await store.state(of: ref) == .readyToTranscribe)
     try Data("bad".utf8).write(to: ref.folder.segments)
     #expect(try await store.state(of: ref) == .readyToTranscribe)

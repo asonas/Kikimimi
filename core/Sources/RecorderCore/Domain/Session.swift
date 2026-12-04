@@ -54,8 +54,10 @@ public struct SessionFolder: Sendable, Hashable {
     public var transcriptBackup: URL { url.appendingPathComponent("transcript.prev.md") }
     public var summary: URL { url.appendingPathComponent("summary.md") }
     public var notes: URL { url.appendingPathComponent("notes.jsonl") }
+    /// Manual edits of transcript lines, appended one per line. segments.json stays what the engine produced.
+    public var edits: URL { url.appendingPathComponent("edits.jsonl") }
     public var references: URL { url.appendingPathComponent("references.json") }
-    public var exportInputs: [URL] { [transcript, summary, notes, references] }
+    public var exportInputs: [URL] { [transcript, edits, summary, notes, references] }
     public var summaryBackup: URL { url.appendingPathComponent("summary.prev.md") }
     /// Advisory flock held by the capturing process for the whole capture (see CaptureLease). Liveness is a kernel fact.
     public var lock: URL { url.appendingPathComponent("capture.lock") }

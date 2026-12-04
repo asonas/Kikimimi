@@ -30,7 +30,15 @@ struct SessionDetailView: View {
                 documentTabs
                 MainDivider()
                 switch state.tab {
-                case .transcript: SessionTranscriptView(display: state.transcript)
+                case .transcript:
+                    if state.markdownBehindEdits {
+                        Notice(tone: .warning, title: "修正は保存しましたが、Markdownを更新できませんでした",
+                               message: "Markdownのコピーには、修正前の文が使われます。",
+                               action: .init(label: "もう一度更新する") { Task { await state.repairMarkdown(store: env.store) } })
+                    }
+                    SessionTranscriptView(display: state.transcript, editable: editable,
+                                          save: { await state.saveEdit($0, text: $1, store: env.store) },
+                                          revert: { await state.revertEdit($0, store: env.store) })
                 case .summary: SessionSummaryView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
                 case .notes: SessionNotesView(rows: state.notes)
                 }
@@ -80,6 +88,11 @@ struct SessionDetailView: View {
         }
     }
 
+    /// A summary in progress has already read the transcript; an edit now would put text in the note that the summary
+    /// does not reflect. Its completion also switches the tab, which would discard a draft.
+    private var editable: Bool {
+        env.summaryJobs.jobs[session.ref] != .running && !env.autoFollowUp.isRunning(session.ref) && !env.termination.requested
+    }
     private var page: SessionPage { .resolve(state: session.state, job: job, localCapture: env.localCapture(for: session.ref)) }
     private var job: TranscriptionJobState? { env.transcription.jobs.first { $0.id == session.id }?.state }
     private var subtitle: String {

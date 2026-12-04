@@ -8,8 +8,8 @@ private func dto(_ text: String = "音声", start: Float = 0, end: Float = 1,
 }
 
 private func segment(_ text: String = "音声", start: Double = 0, end: Double = 1, speaker: Track = .me,
-                     logprob: Double = -0.2, noSpeech: Double = 0.01, compression: Double = 1) -> TimelineSegment {
-    .init(start: start, end: end, speaker: speaker, text: text, avgLogprob: logprob, noSpeechProb: noSpeech, compressionRatio: compression)
+                     logprob: Double = -0.2, noSpeech: Double = 0.01, compression: Double = 1, id: String = "id") -> TimelineSegment {
+    .init(id: id, start: start, end: end, speaker: speaker, text: text, avgLogprob: logprob, noSpeechProb: noSpeech, compressionRatio: compression)
 }
 
 private func transcriptMeta(company: String = "Acme", title: String? = "二次面接", zone: String = "Asia/Tokyo",
@@ -78,7 +78,7 @@ private func golden(_ name: String) throws -> String {
 @Test func timelineOffsetsAndMergePreserveConfidenceAndRemoteTieOrder() throws {
     let mine = EngineOutput.normalize([dto("self", start: 1, end: 2, logprob: -0.5, noSpeech: 0.25, compression: 1.5)], audioDuration: 10)
     let other = EngineOutput.normalize([dto("remote first", start: 1.5, end: 2.5), dto("remote second", start: 1.5, end: 2.5)], audioDuration: 10)
-    let result = try TimelineBuilder.build(tracks: .init(me: mine, remote: other), offsets: .init(me: 0.5, remote: 0))
+    let result = try TimelineBuilder.build(tracks: .init(me: mine, remote: other), offsets: .init(me: 0.5, remote: 0), makeID: { "id" })
     #expect(result.map(\.text) == ["remote first", "remote second", "self"])
     #expect(result.map(\.start) == [1.5, 1.5, 1.5])
     #expect(result.last == segment("self", start: 1.5, end: 2.5, logprob: -0.5, noSpeech: 0.25, compression: 1.5))
@@ -86,10 +86,10 @@ private func golden(_ name: String) throws -> String {
 
 @Test func timelineMergeIsStableAcrossShuffledDistinctSegments() throws {
     let raw = [dto("three", start: 3, end: 4), dto("one", start: 1, end: 2), dto("two", start: 2, end: 3)]
-    let expected = try TimelineBuilder.build(tracks: .init(remote: EngineOutput.normalize(raw, audioDuration: 10)), offsets: .init(remote: 2))
+    let expected = try TimelineBuilder.build(tracks: .init(remote: EngineOutput.normalize(raw, audioDuration: 10)), offsets: .init(remote: 2), makeID: { "id" })
     for input in [raw, Array(raw.reversed()), [raw[1], raw[0], raw[2]]] {
         let normalized = EngineOutput.normalize(input, audioDuration: 10)
-        #expect(try TimelineBuilder.build(tracks: .init(remote: normalized), offsets: .init(remote: 2)) == expected)
+        #expect(try TimelineBuilder.build(tracks: .init(remote: normalized), offsets: .init(remote: 2), makeID: { "id" }) == expected)
     }
     #expect(expected.map(\.start) == [3, 4, 5])
 }

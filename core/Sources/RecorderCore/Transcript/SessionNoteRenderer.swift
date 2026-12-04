@@ -1,7 +1,8 @@
 import Foundation
 
 public enum SessionNoteRenderer {
-    public static func render(meta: SessionMeta, segments: SegmentsFile, summary: String?, now: Date, references: [NoteReferenceLine] = []) -> String {
+    public static func render(meta: SessionMeta, segments: SegmentsFile, edits: [TranscriptEdit] = [], summary: String?, now: Date,
+                              references: [NoteReferenceLine] = []) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -30,7 +31,7 @@ public enum SessionNoteRenderer {
             lines += ["## 要約", "", demoteHeadings(summary).trimmingCharacters(in: .newlines), ""]
         }
         lines += ["## 書き起こし", ""]
-        lines += TranscriptReader.lines(from: segments.segments).map {
+        lines += TranscriptReader.lines(from: segments.segments, edits: edits).map {
             "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
         }
         if !references.isEmpty {

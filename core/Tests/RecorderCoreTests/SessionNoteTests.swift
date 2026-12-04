@@ -17,9 +17,9 @@ private func noteSegments() -> SegmentsFile {
     SegmentsFile(schemaVersion: 1, createdAt: noteNow,
                  transcriber: .init(engine: "test", engineVersion: nil, model: "test", language: "ja", chunking: "vad"),
                  tracks: .init(me: .transcribed, remote: .transcribed), segments: [
-                    .init(start: 12, end: 13, speaker: .remote, text: "自己紹介をお願いします。", avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1),
-                    .init(start: 14, end: 14.5, speaker: .me, text: "ご視聴ありがとうございました。", avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1),
-                    .init(start: 15, end: 16, speaker: .me, text: "よろしくお願いします。", avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1)
+                    .init(id: "a", start: 12, end: 13, speaker: .remote, text: "自己紹介をお願いします。", avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1),
+                    .init(id: "b", start: 14, end: 14.5, speaker: .me, text: "ご視聴ありがとうございました。", avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1),
+                    .init(id: "c", start: 15, end: 16, speaker: .me, text: "よろしくお願いします。", avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1)
                  ])
 }
 

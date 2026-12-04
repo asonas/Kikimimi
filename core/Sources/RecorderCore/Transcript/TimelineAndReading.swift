@@ -27,13 +27,14 @@ enum SessionTimeline {
 enum TimelineBuilder {
     enum BuildError: Error, Sendable, Equatable { case missingOffset(Track) }
 
-    static func build(tracks: PerTrack<[EngineSegment]>, offsets: PerTrack<Double>) throws -> [TimelineSegment] {
+    static func build(tracks: PerTrack<[EngineSegment]>, offsets: PerTrack<Double>,
+                      makeID: () -> String = { UUID().uuidString }) throws -> [TimelineSegment] {
         var merged: [(TimelineSegment, Int)] = []
         for (track, segments) in tracks.present {
             guard !segments.isEmpty else { continue }
             guard let offset = offsets[track] else { throw BuildError.missingOffset(track) }
             for (index, value) in segments.enumerated() {
-                merged.append((TimelineSegment(start: value.start + offset, end: value.end + offset,
+                merged.append((TimelineSegment(id: "", start: value.start + offset, end: value.end + offset,
                     speaker: track, text: value.text, avgLogprob: value.avgLogprob,
                     noSpeechProb: value.noSpeechProb, compressionRatio: value.compressionRatio), index))
             }
@@ -43,7 +44,7 @@ enum TimelineBuilder {
             if $0.0.end != $1.0.end { return $0.0.end < $1.0.end }
             if $0.0.speaker != $1.0.speaker { return $0.0.speaker.mergeRank < $1.0.speaker.mergeRank }
             return $0.1 < $1.1
-        }.map(\.0)
+        }.map { var segment = $0.0; segment.id = makeID(); return segment }
     }
 }
 
@@ -77,29 +78,91 @@ struct ReadingPolicy: Sendable, Equatable {
     }
 }
 
-public struct TranscriptLine: Sendable, Equatable {
+public struct TranscriptLine: Sendable, Equatable, Identifiable {
     public internal(set) var start: Double
+    public internal(set) var end: Double
     public internal(set) var speaker: Track
     public internal(set) var text: String
+    /// The segments this line shows. For an edited line, the ones it showed when the edit was made.
+    public internal(set) var segmentIDs: [String]
+    /// Set when the line is a manual edit. Such a line is locked: no segment replaces it.
+    public internal(set) var editID: UUID?
+    public var id: String { editID?.uuidString ?? segmentIDs.first ?? "" }
     /// Same timeline timestamp used in Markdown, including recordings longer than 24 hours.
     public var timestamp: String { TranscriptTimestamp.format(start) }
 }
 
 enum TranscriptReader {
-    /// filter -> coalesce. Pure.
-    static func lines(from segments: [TimelineSegment], policy: ReadingPolicy = .standard) -> [TranscriptLine] {
-        var result: [(line: TranscriptLine, end: Double)] = []
-        for segment in segments where !policy.excludes(segment) {
-            if let last = result.last, last.line.speaker == segment.speaker,
-               segment.start - last.end < policy.coalesceGap,
-               max(last.end, segment.end) - last.line.start < policy.maxLineSeconds {
-                result[result.count - 1].line.text += " " + segment.text
-                result[result.count - 1].end = max(last.end, segment.end)
-            } else {
-                result.append((TranscriptLine(start: segment.start, speaker: segment.speaker, text: segment.text), segment.end))
+    /// overlay edits -> filter -> coalesce. Pure.
+    /// `includeHidden` also returns the lines an edit emptied, with empty text, so that a viewer can offer to restore them.
+    static func lines(from segments: [TimelineSegment], edits: [TranscriptEdit] = [],
+                      policy: ReadingPolicy = .standard, includeHidden: Bool = false) -> [TranscriptLine] {
+        let known = Set(segments.map(\.id))
+        let locked = TranscriptEdits.active(edits).map { edit in
+            (id: edit.id, replacement: edit.replacement, ids: Set(edit.replacement.segmentIDs),
+             // False once a new transcription has replaced the segments the edit was made on.
+             current: edit.replacement.segmentIDs.contains(where: known.contains))
+        }
+        func owner(of segment: TimelineSegment) -> Int? {
+            if let exact = locked.firstIndex(where: { $0.current && $0.ids.contains(segment.id) }) { return exact }
+            // The ids are gone, so the time range decides. By midpoint: a segment that straddles the edge of the
+            // range must appear exactly once, either as itself or as part of the edit.
+            let middle = (segment.start + segment.end) / 2
+            let candidates = locked.indices.filter {
+                let edit = locked[$0]
+                return !edit.current && edit.replacement.speaker == segment.speaker
+                    && edit.replacement.start <= middle && middle <= edit.replacement.end
+            }
+            // Several ranges can hold the midpoint. The narrowest wins, by a rule that depends neither on the order of
+            // edits.jsonl nor on the id of the edit, which both change when a line is edited again: that must not move it.
+            return candidates.min { a, b in
+                let (x, y) = (locked[a].replacement, locked[b].replacement)
+                if x.end - x.start != y.end - y.start { return x.end - x.start < y.end - y.start }
+                if x.start != y.start { return x.start < y.start }
+                return x.segmentIDs.lexicographicallyPrecedes(y.segmentIDs)
             }
         }
-        return result.map(\.line)
+        func line(_ index: Int) -> TranscriptLine {
+            let edit = locked[index]
+            return TranscriptLine(start: edit.replacement.start, end: edit.replacement.end, speaker: edit.replacement.speaker,
+                                  text: edit.replacement.text, segmentIDs: edit.replacement.segmentIDs, editID: edit.id)
+        }
+        let owners = segments.map(owner(of:))
+        // An edit whose range no segment falls in any more still shows, at its time.
+        var orphans = locked.indices.filter { !owners.contains($0) }.map(line).sorted {
+            if ($0.start, $0.end, $0.speaker.mergeRank) != ($1.start, $1.end, $1.speaker.mergeRank) {
+                return ($0.start, $0.end, $0.speaker.mergeRank) < ($1.start, $1.end, $1.speaker.mergeRank)
+            }
+            return $0.segmentIDs.lexicographicallyPrecedes($1.segmentIDs)
+        }[...]
+
+        // An edit takes the place of the first segment it locks, so the order among lines that start together holds.
+        var result: [TranscriptLine] = []
+        var placed = Set<Int>()
+        for (segment, owner) in zip(segments, owners) {
+            while let next = orphans.first,
+                  (next.start, next.end, next.speaker.mergeRank) < (segment.start, segment.end, segment.speaker.mergeRank) {
+                result.append(orphans.removeFirst())
+            }
+            if let index = owner {
+                if placed.insert(index).inserted { result.append(line(index)) }
+            } else if !policy.excludes(segment) {
+                // An edited line never coalesces: joining across it would put later speech before it.
+                if let last = result.last, last.editID == nil, last.speaker == segment.speaker,
+                   segment.start - last.end < policy.coalesceGap,
+                   max(last.end, segment.end) - last.start < policy.maxLineSeconds {
+                    result[result.count - 1].text += " " + segment.text
+                    result[result.count - 1].end = max(last.end, segment.end)
+                    result[result.count - 1].segmentIDs.append(segment.id)
+                } else {
+                    result.append(TranscriptLine(start: segment.start, end: segment.end, speaker: segment.speaker,
+                                                 text: segment.text, segmentIDs: [segment.id]))
+                }
+            }
+        }
+        result += orphans
+        // Hidden lines leave only now: while coalescing they kept their neighbours apart, as they do in the viewer.
+        return includeHidden ? result : result.filter { !$0.text.isEmpty }
     }
 }
 
@@ -109,7 +172,8 @@ enum TranscriptRenderer {
     /// DESIGN §6 format. Front matter values are emitted as YAML double-quoted scalars with escaping
     /// (company names may contain ':' '"' '#'). Labels: self -> "自分", remote -> "相手".
     /// Timestamp is HH:MM:SS from timeline start, floor-ed, hours not capped at 24.
-    static func render(meta: SessionMeta, segments: SegmentsFile, policy: ReadingPolicy = .standard) -> String {
+    static func render(meta: SessionMeta, segments: SegmentsFile, edits: [TranscriptEdit] = [],
+                       policy: ReadingPolicy = .standard) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -129,7 +193,7 @@ enum TranscriptRenderer {
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             lines += ["予定: \(heading(event.title))（\(formatter.string(from: event.start))〜\(formatter.string(from: event.end))）", ""]
         }
-        lines += TranscriptReader.lines(from: segments.segments, policy: policy).map {
+        lines += TranscriptReader.lines(from: segments.segments, edits: edits, policy: policy).map {
             "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
         }
         return lines.joined(separator: "\n") + "\n"
