@@ -55,6 +55,8 @@ public final class LiveSummary {
             /// Lines up to here were already judged; with nothing new, the same question is not asked again.
             var checked = 0
             var retried = false
+            /// Jev said to rewrite, but the rewrite did not go through: retry it without asking again
+            var approved = false
             while !Task.isCancelled {
                 do { try await Task.sleep(for: interval) } catch { return }
                 guard let self, self.generation == current else { return }
@@ -72,12 +74,13 @@ public final class LiveSummary {
                 }
                 do {
                     if let previous = self.markdown {
-                        if text.count < Self.carryLimit {
+                        if text.count < Self.carryLimit, !approved {
                             guard mayStillSend() else { return }
                             let changed = try await summarizer.changed(previous: previous, newLines: text)
                             try Task.checkCancellation()
                             checked = all.count
                             guard changed >= Self.threshold else { continue }
+                            approved = true
                         }
                     } else if fresh.count < Self.firstLines {
                         continue
@@ -93,6 +96,7 @@ public final class LiveSummary {
                     self.markdown = result; self.updatedAt = Date(); self.state = .waiting
                     summarized = all.count
                     retried = false
+                    approved = false
                 } catch is CancellationError {
                     return
                 } catch LiveSummaryError.rateLimited where !retried {
