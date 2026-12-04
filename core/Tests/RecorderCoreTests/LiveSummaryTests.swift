@@ -125,6 +125,23 @@ private actor FakeSummarizer: LiveSummarizer {
     #expect(!FileManager.default.fileExists(atPath: ref.folder.liveSummary.path))
 }
 
+// Turning the summary off or deleting the Jev key mid-recording must stop anything more leaving the machine.
+@Test @MainActor func nothingIsSentOnceTheSummaryIsNoLongerAllowed() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    var allowed = true
+    let summary = LiveSummary(store: store, summarizer: { fake })
+    summary.interval = .milliseconds(10)
+    summary.begin(ref, allowed: { allowed }) { lines.all }
+    allowed = false
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.state == .off }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(await fake.written.isEmpty)
+    #expect(await fake.asked.isEmpty)
+}
+
 @Test @MainActor func aFailedSummaryStopsOnlyTheSummary() async throws {
     let (store, ref, lease, root) = try await summarySession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }

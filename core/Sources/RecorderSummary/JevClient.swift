@@ -68,7 +68,8 @@ public struct JevClient: Sendable {
         }
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
               let answers = object["answers"] as? [String: Any], let changed = answers["changed"] as? [String: Any],
-              let noul = changed["noul"] as? Double, (0...1).contains(noul) else { throw JevError.invalidResponse }
+              let number = changed["noul"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              case let noul = number.doubleValue, (0...1).contains(noul) else { throw JevError.invalidResponse }
         return noul
     }
 }

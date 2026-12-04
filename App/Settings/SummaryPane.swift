@@ -30,8 +30,11 @@ struct SummaryPane: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(env.settings.settings.autoSummarizeAndExport
-                     ? "新しい録音の文字起こしが終わると、\(sendContents)を自動で送信します。"
-                     : "「要約を作成」を押したときだけ、\(sendContents)を送信します。").kikimimiText(.body)
+                     ? "録音を止めた後、新しい録音の文字起こしが終わると、\(sendContents)を自動で送信します。"
+                     : "録音を止めた後は、「要約を作成」を押したときだけ、\(sendContents)を送信します。").kikimimiText(.body)
+                if env.settings.settings.liveSummary {
+                    Text("録音中は、「その場で要約する」により操作なしで送信します。").kikimimiText(.body)
+                }
                 Text("音声ファイルは送信しません。").kikimimiText(.body)
                 if env.settings.settings.fetchReferenceURLs {
                     Text("入力したURLのページは、要約の直前に取得します。").kikimimiText(.body)
@@ -72,13 +75,18 @@ struct SummaryPane: View {
     private var liveSummarySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSection("録音中") {
-                SettingsRow("その場で要約する", description: "その場の文字起こしの文を20秒ごとにJev（TypeSafe）へ送り、要点が変わったと判定された時だけ、OpenAIで要点を作り直します。通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。") {
+                SettingsRow("その場で要約する", description: "録音中、操作なしで送信します。その場の文字起こしで確定した文が3つたまるとOpenAIで最初の要点を作り、その後は新しい文を20秒ごとにJev（TypeSafe）へ送ります。要点が変わったと判定された時と、判定を待つ文が約8,000字を超えた時に、前の要点と新しい文をOpenAIへ送って作り直します。通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。") {
                     Toggle("その場で要約する", isOn: Binding(
                         get: { env.settings.settings.liveSummary },
                         set: { env.settings.settings.liveSummary = $0 }))
                         .labelsHidden().toggleStyle(.switch)
-                        .disabled(env.recorder.phase.isCapturing || !env.jevCredentials.hasKey)
+                        .disabled(env.recorder.phase.isCapturing || !env.jevCredentials.hasKey
+                                  || !env.settings.settings.summaryConsent)
                 }
+            }
+            if !env.settings.settings.summaryConsent {
+                Text("録音を止めた後の要約を一度作成し、送信に同意すると入れられます。")
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             if !env.settings.settings.liveTranscription {
                 Text("「その場で文字起こしする」（文字起こしの設定）を入れた録音で動きます。")

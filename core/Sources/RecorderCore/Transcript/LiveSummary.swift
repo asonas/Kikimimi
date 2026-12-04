@@ -42,20 +42,25 @@ public final class LiveSummary {
         self.store = store; self.makeSummarizer = summarizer
     }
 
-    /// `lines`: the closed lines of the recording so far, read at each check.
-    public func begin(_ ref: SessionRef, lines: @escaping @MainActor () -> [LiveLine]) {
+    /// `lines`: the closed lines of the recording so far, read at each check. `allowed` is asked before anything is
+    /// sent: turning the summary off, or losing what it sends with, ends it.
+    public func begin(_ ref: SessionRef, allowed: @escaping @MainActor () -> Bool = { true },
+                      lines: @escaping @MainActor () -> [LiveLine]) {
         precondition(task == nil, "end() the previous recording first")
         generation += 1
         let current = generation, store = store, summarizer = makeSummarizer(), interval = interval
         markdown = nil; updatedAt = nil; state = .waiting
         task = Task { [weak self] in
             var summarized = 0
+            /// Lines up to here were already judged; with nothing new, the same question is not asked again.
+            var checked = 0
             var retried = false
             while !Task.isCancelled {
                 do { try await Task.sleep(for: interval) } catch { return }
                 guard let self, self.generation == current else { return }
                 let all = lines()
-                guard all.count > summarized else { continue }
+                guard all.count > summarized, all.count > checked else { continue }
+                guard allowed() else { self.end(); return }
                 let fresh = Array(all[summarized...])
                 let meta = try? await store.meta(of: ref)
                 let text = fresh.map { Self.format($0, meta: meta) }.joined(separator: "\n")
@@ -64,11 +69,15 @@ public final class LiveSummary {
                         if text.count < Self.carryLimit {
                             let changed = try await summarizer.changed(previous: previous, newLines: text)
                             try Task.checkCancellation()
+                            checked = all.count
                             guard changed >= Self.threshold else { continue }
+                            guard allowed() else { self.end(); return }
                         }
                     } else if fresh.count < Self.firstLines {
                         continue
                     }
+                    try Task.checkCancellation()
+                    guard self.generation == current else { return }
                     self.state = .updating
                     let result = try await summarizer.summarize(previous: self.markdown, newLines: text)
                     // A result arriving after the recording stopped must not write into a folder being finalized
@@ -82,6 +91,7 @@ public final class LiveSummary {
                 } catch is CancellationError {
                     return
                 } catch LiveSummaryError.rateLimited where !retried {
+                    guard !Task.isCancelled, self.generation == current else { return }
                     retried = true
                     self.state = .waiting
                 } catch {
