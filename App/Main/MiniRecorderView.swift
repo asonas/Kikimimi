@@ -25,7 +25,11 @@ struct MiniRecorderView: View {
                                 .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                         }
                     }
-                    if env.liveSummary.state != .off { LiveSummaryCard(summary: env.liveSummary) }
+                    if env.liveSummary.state != .off {
+                        LiveSummaryCard(summary: env.liveSummary)
+                    } else {
+                        LiveSummaryOff(env: env)
+                    }
                     MiniTimeline(env: env, ref: recording.ref, startedAt: recording.startedAt, meta: meta)
                         .frame(maxHeight: .infinity)
                     SessionNoteField(env: env, ref: recording.ref)
@@ -78,6 +82,32 @@ struct MiniRecorderView: View {
 
     private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
     private func isFailed(_ health: TrackHealth) -> Bool { if case .failed = health { true } else { false } }
+}
+
+/// In place of the summary while it is not running, so it is clear why there is none and where to set it.
+private struct LiveSummaryOff: View {
+    let env: AppEnvironment
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ここまでの要点").kikimimiText(.label)
+                // The summary starts with a recording; settings made now apply from the next one
+                Text("この録音では要約していません。\(env.liveSummaryBlocker.map { "\($0.reason)。" } ?? "")設定を済ませると、次の録音から要約します。")
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button("設定を開く") {
+                // Keeps the mini window open beside the call
+                env.navigation.showSettings(env.liveSummaryBlocker?.pane ?? .summary)
+                AppDelegate.showMainWindow?()
+            }
+            .buttonStyle(KikimimiButtonStyle.text)
+        }
+        .padding(12)
+        .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+    }
 }
 
 /// The points of the conversation so far. Folds away to give the conversation the room.
