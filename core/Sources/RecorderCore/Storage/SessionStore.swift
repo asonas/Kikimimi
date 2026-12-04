@@ -363,14 +363,18 @@ public actor SessionStore {
         let meta = try writableMeta(ref)
         guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
         // transcript.md may have been edited by hand, which no edit here can bring back. When it is not what this app
-        // would have written, keep it as transcript.prev.md, as a new transcription does. A file that is merely behind
-        // the edits is this app's own and must not push out what transcript.prev.md holds. One that exists and cannot
-        // be read stops the edit: it could not be kept.
-        if FileManager.default.fileExists(atPath: ref.folder.transcript.path), !transcriptIsBehindEdits(ref) {
+        // wrote, keep it as transcript.prev.md, as a new transcription does. One that exists and cannot be read stops
+        // the edit: it could not be kept.
+        if FileManager.default.fileExists(atPath: ref.folder.transcript.path) {
             let existing = try Data(contentsOf: ref.folder.transcript)
-            if existing != Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8) {
-                try atomicWrite(existing, ref.folder.transcriptBackup)
+            let saved = try edits(of: ref)
+            // What this app wrote is the rendering of all the edits, or of all but the latest few when the writes of
+            // transcript.md after them failed. Such a file must not push out what transcript.prev.md holds. Judged by
+            // content: a hand-edited file restored from a backup can be older than the edits too.
+            let ownWork = (0...min(saved.count, 16)).contains { missed in
+                existing == Data(TranscriptRenderer.render(meta: meta, segments: file, edits: Array(saved.dropLast(missed))).utf8)
             }
+            if !ownWork { try atomicWrite(existing, ref.folder.transcriptBackup) }
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601

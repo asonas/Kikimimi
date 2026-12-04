@@ -269,4 +269,13 @@ private let conversation = [spoken("a", 0, 1, "おはよう"), spoken("b", 3.5, 
     let last = try #require(try await store.transcriptLines(of: ref)?.last)
     try await store.saveEdit(ref, replacing: last, text: "以上")
     #expect(try Data(contentsOf: ref.folder.transcriptBackup) == byHand)
+
+    // A hand-edited file put back with its old date, as a restore from a backup does, is older than the edits and
+    // must be kept all the same.
+    let restored = Data("# バックアップから戻したメモ\n".utf8)
+    try restored.write(to: ref.folder.transcript)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: ref.folder.transcript.path)
+    let first = try #require(try await store.transcriptLines(of: ref)?.first)
+    try await store.saveEdit(ref, replacing: first, text: "おはようございます")
+    #expect(try Data(contentsOf: ref.folder.transcriptBackup) == restored)
 }
