@@ -19,15 +19,20 @@ public struct SessionEvent: Sendable, Equatable, Codable {
     public let end: Date
     public let meetingURL: URL?
     public let calendarTitle: String
+    public let eventIdentifier: String?
+    public let externalIdentifier: String?
 
-    public init(title: String, start: Date, end: Date, meetingURL: URL?, calendarTitle: String) {
+    public init(title: String, start: Date, end: Date, meetingURL: URL?, calendarTitle: String,
+                eventIdentifier: String? = nil, externalIdentifier: String? = nil) {
         self.title = title; self.start = start; self.end = end
         self.meetingURL = meetingURL; self.calendarTitle = calendarTitle
+        self.eventIdentifier = eventIdentifier; self.externalIdentifier = externalIdentifier
     }
 
     public init(_ event: CalendarEvent) {
         self.init(title: event.title, start: event.start, end: event.end,
-                  meetingURL: event.meetingURL, calendarTitle: event.calendarTitle)
+                  meetingURL: event.meetingURL, calendarTitle: event.calendarTitle,
+                  eventIdentifier: event.eventIdentifier, externalIdentifier: event.externalIdentifier)
     }
 }
 

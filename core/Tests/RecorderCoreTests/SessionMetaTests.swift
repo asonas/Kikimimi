@@ -75,6 +75,38 @@ private func object(_ data: Data) throws -> [String: Any] {
     }
 }
 
+@Test func sessionCalendarIdentifiersRoundTripFromCalendarEvent() throws {
+    var meta = try decoder().decode(SessionMeta.self, from: fixture("session-in-progress"))
+    let calendarEvent = CalendarEvent(id: "UI-KEY/123", title: "EVENT-TITLE", start: meta.startedAt,
+                                      end: meta.startedAt, calendarID: "CALENDAR-ID", calendarTitle: "CALENDAR",
+                                      meetingURL: nil, eventIdentifier: "EVENT-ID-1", externalIdentifier: "external-id-1")
+    meta.event = SessionEvent(calendarEvent)
+    #expect(meta.event?.eventIdentifier == "EVENT-ID-1")
+    #expect(meta.event?.externalIdentifier == "external-id-1")
+    let data = try encoder().encode(meta)
+    let event = try #require(try object(data)["event"] as? [String: Any])
+    #expect(event["eventIdentifier"] as? String == "EVENT-ID-1")
+    #expect(event["externalIdentifier"] as? String == "external-id-1")
+    #expect(try decoder().decode(SessionMeta.self, from: data) == meta)
+}
+
+@Test func sessionEventWithoutCalendarIdentifiersStillDecodes() throws {
+    var json = try object(fixture("session-in-progress"))
+    json["event"] = ["title": "EVENT-TITLE", "start": "2026-11-10T04:00:00Z",
+                     "end": "2026-11-10T05:00:00Z", "calendarTitle": "CALENDAR"]
+    let meta = try decoder().decode(SessionMeta.self, from: JSONSerialization.data(withJSONObject: json))
+    let event = try #require(meta.event)
+    #expect(event.eventIdentifier == nil)
+    #expect(event.externalIdentifier == nil)
+    let encodedEvent = try #require(try object(encoder().encode(meta))["event"] as? [String: Any])
+    #expect(encodedEvent["eventIdentifier"] == nil)
+    #expect(encodedEvent["externalIdentifier"] == nil)
+    let calendarEvent = CalendarEvent(id: "UI-KEY/123", title: "EVENT-TITLE", start: event.start,
+                                      end: event.end, calendarID: "CALENDAR-ID", calendarTitle: "CALENDAR", meetingURL: nil)
+    #expect(SessionEvent(calendarEvent).eventIdentifier == nil)
+    #expect(SessionEvent(calendarEvent).externalIdentifier == nil)
+}
+
 @Test func sessionRejectsNewerSchemaBeforeReadingItsFields() throws {
     // A future schema need not have any of v1's other fields.
     let data = Data(#"{"schemaVersion":2}"#.utf8)

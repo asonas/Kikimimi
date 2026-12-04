@@ -44,7 +44,9 @@ final class LiveCalendar: CalendarSource {
                           title: event.title ?? "（タイトルなし）", start: event.startDate, end: event.endDate,
                           calendarID: event.calendar.calendarIdentifier, calendarTitle: event.calendar.title,
                           meetingURL: MeetingLink.find(url: event.url, location: event.location, notes: event.notes),
-                          isAllDay: event.isAllDay)
+                          isAllDay: event.isAllDay,
+                          eventIdentifier: event.eventIdentifier.flatMap { $0.isEmpty ? nil : $0 },
+                          externalIdentifier: event.calendarItemExternalIdentifier.flatMap { $0.isEmpty ? nil : $0 })
         }
     }
 }

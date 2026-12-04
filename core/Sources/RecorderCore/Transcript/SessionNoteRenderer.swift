@@ -17,6 +17,12 @@ public enum SessionNoteRenderer {
         if let event = meta.event {
             lines += ["event: \(YAMLScalar.quoted(event.title))", "event_start: \(YAMLScalar.quoted(formatter.string(from: event.start)))"]
             if let url = event.meetingURL { lines.append("meeting_url: \(YAMLScalar.quoted(url.absoluteString))") }
+            if let eventIdentifier = event.eventIdentifier, !eventIdentifier.isEmpty {
+                lines.append("calendar_event_id: \(YAMLScalar.quoted(eventIdentifier))")
+            }
+            if let externalIdentifier = event.externalIdentifier, !externalIdentifier.isEmpty {
+                lines.append("calendar_event_external_id: \(YAMLScalar.quoted(externalIdentifier))")
+            }
         }
         lines += ["exported: \(YAMLScalar.quoted(formatter.string(from: now)))", "---", "",
                   "# \(TranscriptRenderer.sessionHeading(meta))（\(date)）", ""]

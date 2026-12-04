@@ -9,12 +9,16 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public let calendarTitle: String
     public let meetingURL: URL?
     public let isAllDay: Bool
+    public let eventIdentifier: String?
+    public let externalIdentifier: String?
 
     public init(id: String, title: String, start: Date, end: Date, calendarID: String,
-                calendarTitle: String, meetingURL: URL?, isAllDay: Bool = false) {
+                calendarTitle: String, meetingURL: URL?, isAllDay: Bool = false,
+                eventIdentifier: String? = nil, externalIdentifier: String? = nil) {
         self.id = id; self.title = title; self.start = start; self.end = end
         self.calendarID = calendarID; self.calendarTitle = calendarTitle
         self.meetingURL = meetingURL; self.isAllDay = isAllDay
+        self.eventIdentifier = eventIdentifier; self.externalIdentifier = externalIdentifier
     }
 }
 
