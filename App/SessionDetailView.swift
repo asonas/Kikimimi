@@ -7,7 +7,6 @@ struct SessionDetailView: View {
     let env: AppEnvironment
     let session: SessionListing
     @State private var state: SessionDetailState
-    @Environment(\.openSettings) private var openSettings
     @State private var showingInfo = false
     @State private var copied = false
     @State private var exportStep: NoteExportStep?
@@ -110,7 +109,7 @@ struct SessionDetailView: View {
                     .buttonStyle(hasExport && !state.exportOutdated ? KikimimiButtonStyle.secondary : .primary)
                     .disabled(!state.segmentsAvailable || isExporting || env.termination.requested || env.autoFollowUp.isRunning(session.ref))
             } else {
-                Button("書き出し先を設定") { openSettings() }.buttonStyle(KikimimiButtonStyle.secondary)
+                Button("書き出し先を設定") { showSettings(.export) }.buttonStyle(KikimimiButtonStyle.secondary)
             }
         }
     }
@@ -188,8 +187,7 @@ struct SessionDetailView: View {
     }
     private func showExportSettings() { showSettings(.export) }
     private func showSettings(_ pane: SettingsPane) {
-        UserDefaults.standard.set(pane.rawValue, forKey: "settings.selectedPane")
-        openSettings()
+        env.navigation.showSettings(pane)
     }
     private func copyMarkdown() {
         actionError = nil
