@@ -75,7 +75,7 @@ struct SummaryPane: View {
     private var liveSummarySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSection("録音中") {
-                SettingsRow("その場で要約する", description: "録音中、操作なしで送信します。その場の文字起こしで確定した文が3つたまるとOpenAIで最初の要点を作り、その後は新しい文を20秒ごとにJev（TypeSafe）へ送ります。要点が変わったと判定された時と、判定を待つ文が約8,000字を超えた時に、前の要点と新しい文をOpenAIへ送って作り直します。通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。") {
+                SettingsRow("その場で要約する", description: "録音中、操作なしで送信します。その場の文字起こしで確定した文が3つたまるとOpenAIで最初の要点を作り、その後は前の要点と新しい文を20秒ごとにJev（TypeSafe）へ送ります。要点が変わったと判定された時と、判定を待つ文が約8,000字を超えた時に、前の要点と新しい文をOpenAIへ送って作り直します。通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。") {
                     Toggle("その場で要約する", isOn: Binding(
                         get: { env.settings.settings.liveSummary },
                         set: { env.settings.settings.liveSummary = $0 }))
@@ -105,6 +105,7 @@ struct SummaryPane: View {
                 Button("保存したキーを削除") {
                     env.jevCredentials.delete(); jevKey = ""
                     env.settings.settings.liveSummary = false
+                    env.liveSummary.end()
                 }
                 .disabled(!env.jevCredentials.hasKey)
             }

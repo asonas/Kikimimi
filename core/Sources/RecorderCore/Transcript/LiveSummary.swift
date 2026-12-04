@@ -60,24 +60,29 @@ public final class LiveSummary {
                 guard let self, self.generation == current else { return }
                 let all = lines()
                 guard all.count > summarized, all.count > checked else { continue }
-                guard allowed() else { self.end(); return }
                 let fresh = Array(all[summarized...])
                 let meta = try? await store.meta(of: ref)
                 let text = fresh.map { Self.format($0, meta: meta) }.joined(separator: "\n")
+                // Asked right before each call: settings may change while anything above was awaited
+                let mayStillSend = { () -> Bool in
+                    guard !Task.isCancelled, self.generation == current else { return false }
+                    if allowed() { return true }
+                    self.end()
+                    return false
+                }
                 do {
                     if let previous = self.markdown {
                         if text.count < Self.carryLimit {
+                            guard mayStillSend() else { return }
                             let changed = try await summarizer.changed(previous: previous, newLines: text)
                             try Task.checkCancellation()
                             checked = all.count
                             guard changed >= Self.threshold else { continue }
-                            guard allowed() else { self.end(); return }
                         }
                     } else if fresh.count < Self.firstLines {
                         continue
                     }
-                    try Task.checkCancellation()
-                    guard self.generation == current else { return }
+                    guard mayStillSend() else { return }
                     self.state = .updating
                     let result = try await summarizer.summarize(previous: self.markdown, newLines: text)
                     // A result arriving after the recording stopped must not write into a folder being finalized
@@ -93,6 +98,8 @@ public final class LiveSummary {
                 } catch LiveSummaryError.rateLimited where !retried {
                     guard !Task.isCancelled, self.generation == current else { return }
                     retried = true
+                    // Offer the same lines again at the next check, without waiting for new ones
+                    checked = summarized
                     self.state = .waiting
                 } catch {
                     if !Task.isCancelled, self.generation == current { self.state = .failed(error.localizedDescription) }
