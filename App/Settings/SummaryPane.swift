@@ -4,6 +4,7 @@ import SwiftUI
 struct SummaryPane: View {
     let env: AppEnvironment
     @State private var key = ""
+    @State private var jevKey = ""
     private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
@@ -18,6 +19,7 @@ struct SummaryPane: View {
             .accessibilityLabel("使う方法")
             if usesChatGPT { chatGPTSection } else { apiKeySection }
             SettingsSection("要約に使うモデル") { SummaryModelPicker(env: env) }
+            liveSummarySection
             SettingsSection("参照URL") {
                 SettingsRow("要約のときにURLの内容を取得する", description: "収録中に入力したURLのページを要約の直前に取得し、参照資料として送信します。ログインが必要なページは取得できません。") {
                     Toggle("要約のときにURLの内容を取得する", isOn: Binding(
@@ -40,8 +42,8 @@ struct SummaryPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
         }
-        .task { env.summaryCredentials.refresh(); await env.chatGPT.refresh() }
-        .onDisappear { key = "" }
+        .task { env.summaryCredentials.refresh(); env.jevCredentials.refresh(); await env.chatGPT.refresh() }
+        .onDisappear { key = ""; jevKey = "" }
     }
 
     private var chatGPTSection: some View {
@@ -64,6 +66,41 @@ struct SummaryPane: View {
             if let error = env.chatGPT.error {
                 Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).padding(16)
             }
+        }
+    }
+
+    private var liveSummarySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSection("録音中") {
+                SettingsRow("その場で要約する", description: "その場の文字起こしの文を20秒ごとにJev（TypeSafe）へ送り、要点が変わったと判定された時だけ、OpenAIで要点を作り直します。通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。") {
+                    Toggle("その場で要約する", isOn: Binding(
+                        get: { env.settings.settings.liveSummary },
+                        set: { env.settings.settings.liveSummary = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                        .disabled(env.recorder.phase.isCapturing || !env.jevCredentials.hasKey)
+                }
+            }
+            if !env.settings.settings.liveTranscription {
+                Text("「その場で文字起こしする」（文字起こしの設定）を入れた録音で動きます。")
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
+            Text("JevのAPIキー").kikimimiText(.label).padding(.top, 8)
+            SecureField("保存済みのキーは表示しません。", text: $jevKey).kikimimiField()
+                .accessibilityLabel("JevのAPIキー")
+            Text(env.jevCredentials.hasKey ? "JevのAPIキーを保存済み" : "JevのAPIキーは未保存。キーが無い間は、その場の要約を入れられません")
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            HStack(spacing: 12) {
+                Button("キーを保存") {
+                    env.jevCredentials.save(jevKey.trimmingCharacters(in: .whitespacesAndNewlines)); jevKey = ""
+                }
+                .disabled(jevKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("保存したキーを削除") {
+                    env.jevCredentials.delete(); jevKey = ""
+                    env.settings.settings.liveSummary = false
+                }
+                .disabled(!env.jevCredentials.hasKey)
+            }
+            if let error = env.jevCredentials.error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger) }
         }
     }
 

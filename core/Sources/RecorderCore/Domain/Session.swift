@@ -59,6 +59,7 @@ public struct SessionFolder: Sendable, Hashable {
     public var references: URL { url.appendingPathComponent("references.json") }
     /// Lines transcribed while recording, appended one per line. For display only: segments.json stays the transcript.
     public var live: URL { url.appendingPathComponent("live.jsonl") }
+    public var liveSummary: URL { url.appendingPathComponent("live-summary.md") }
     public var exportInputs: [URL] { [transcript, edits, summary, notes, references] }
     public var summaryBackup: URL { url.appendingPathComponent("summary.prev.md") }
     /// Advisory flock held by the capturing process for the whole capture (see CaptureLease). Liveness is a kernel fact.

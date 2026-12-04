@@ -25,6 +25,7 @@ struct MiniRecorderView: View {
                                 .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                         }
                     }
+                    if env.liveSummary.state != .off { LiveSummaryCard(summary: env.liveSummary) }
                     MiniTimeline(env: env, ref: recording.ref, startedAt: recording.startedAt, meta: meta)
                         .frame(maxHeight: .infinity)
                     SessionNoteField(env: env, ref: recording.ref)
@@ -79,6 +80,73 @@ struct MiniRecorderView: View {
     private func isFailed(_ health: TrackHealth) -> Bool { if case .failed = health { true } else { false } }
 }
 
+/// The points of the conversation so far. Folds away to give the conversation the room.
+private struct LiveSummaryCard: View {
+    let summary: LiveSummary
+    @State private var open = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { open.toggle() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption)
+                    Text("ここまでの要点").kikimimiText(.label)
+                    Spacer(minLength: 0)
+                    status
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(open ? "ここまでの要点を閉じる" : "ここまでの要点を開く")
+            if open {
+                if let markdown = summary.markdown {
+                    ScrollView { points(markdown).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+                        .frame(maxHeight: 200)
+                } else if case .failed = summary.state {
+                    EmptyView()
+                } else {
+                    Text("発言がたまると、ここに要点をまとめます").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                }
+                if case .failed(let reason) = summary.state {
+                    Text("その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+                }
+            }
+        }
+        .padding(12)
+        .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder private var status: some View {
+        if summary.state == .updating {
+            Text("更新しています").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        } else if let updatedAt = summary.updatedAt {
+            Text(updatedAt, format: .dateTime.hour().minute()).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        }
+    }
+
+    // The prompt asks for "## " headings and "- " items only
+    private func points(_ markdown: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(markdown.split(separator: "\n").enumerated()), id: \.offset) { _, raw in
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                if line.hasPrefix("#") {
+                    Text(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
+                        .kikimimiText(.small).fontWeight(.semibold).foregroundStyle(KikimimiColor.secondary).padding(.top, 4)
+                } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("・")
+                        Text((try? AttributedString(markdown: String(line.dropFirst(2)))) ?? AttributedString(String(line.dropFirst(2))))
+                    }
+                    .kikimimiText(.small)
+                } else if !line.isEmpty {
+                    Text(line).kikimimiText(.small)
+                }
+            }
+        }
+    }
+}
+
 /// Lights up in the speaker's colour while that side's input is heard. Not a meter: only whether there is sound.
 private struct InputGlow: View {
     let track: Track
@@ -107,8 +175,10 @@ private struct InputGlow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(track == .me ? "自分の音声" : "相手の音声")
-        .accessibilityValue(failed ? "途切れました" : "")
+        .accessibilityValue(failed ? "途切れました" : heard ? "音声あり" : "無音")
     }
+
+    private var heard: Bool { intensity(now: ProcessInfo.processInfo.systemUptime, tick: .now) > 0 }
 
     /// 0 for silence or a stale sample, rising to 1 at about -20 dBFS.
     private func intensity(now: TimeInterval, tick _: Date) -> Double {
@@ -135,8 +205,10 @@ private struct MiniTimeline: View {
     private var live: LiveTranscription { env.live }
 
     private var entries: [(seconds: Double, entry: Entry)] {
-        let lines = live.lines.map { (seconds(of: $0), Entry.line($0, speaking: false)) }
-        let speaking = [Track.remote, .me].compactMap { live.provisional[$0] }.map { (seconds(of: $0), Entry.line($0, speaking: true)) }
+        let ours = live.session == ref
+        let lines = (ours ? live.lines : []).map { (seconds(of: $0), Entry.line($0, speaking: false)) }
+        let speaking = (ours ? [Track.remote, .me].compactMap { live.provisional[$0] } : [])
+            .map { (seconds(of: $0), Entry.line($0, speaking: true)) }
         let notes = (env.sessionNotes.entries[ref] ?? []).map { note in
             (meta.map { note.timelineSeconds(in: $0) } ?? max(0, note.at.timeIntervalSince(startedAt)), Entry.note(note))
         }
@@ -163,6 +235,7 @@ private struct MiniTimeline: View {
                     .textSelection(.enabled)
                 }
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+                .onAppear { proxy.scrollTo(Self.end, anchor: .bottom) }
                 .onChange(of: entries.last.map { "\($0.entry.id)\(text(of: $0.entry).count)" }) { _, _ in
                     if atEnd { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.end, anchor: .bottom) } }
                 }

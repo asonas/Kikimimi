@@ -1,0 +1,113 @@
+import Foundation
+import Observation
+
+/// Live summary port. Both calls leave the machine.
+public protocol LiveSummarizer: Sendable {
+    /// Probability, 0 to 1, that `newLines` change `previous` enough to write it again.
+    func changed(previous: String, newLines: String) async throws -> Double
+    func summarize(previous: String?, newLines: String) async throws -> String
+}
+
+public enum LiveSummaryError: Error, Sendable, Equatable {
+    /// Retried once at the next check.
+    case rateLimited
+}
+
+public enum LiveSummaryState: Sendable, Equatable {
+    case off, waiting, updating
+    case failed(String)
+}
+
+/// Keeps the points of the conversation so far while recording, for display. Every `interval`, lines closed since the
+/// last summary are offered: the first summary is written once there are `firstLines`; after that, only when the
+/// summarizer judges the new lines change it (`threshold`), or when they pass `carryLimit` characters. Checks run one
+/// at a time. Never reports back to the recording: a failure ends only this.
+@MainActor @Observable
+public final class LiveSummary {
+    public private(set) var state: LiveSummaryState = .off
+    public private(set) var markdown: String?
+    public private(set) var updatedAt: Date?
+    @ObservationIgnored private let store: SessionStore
+    @ObservationIgnored private let makeSummarizer: @MainActor () -> any LiveSummarizer
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var ending: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored var interval = Duration.seconds(20)
+    static let threshold = 0.7
+    static let firstLines = 3
+    /// Lines carried over this long go straight to a new summary, keeping each check well inside Jev's request limit.
+    static let carryLimit = 8_000
+
+    public init(store: SessionStore, summarizer: @escaping @MainActor () -> any LiveSummarizer) {
+        self.store = store; self.makeSummarizer = summarizer
+    }
+
+    /// `lines`: the closed lines of the recording so far, read at each check.
+    public func begin(_ ref: SessionRef, lines: @escaping @MainActor () -> [LiveLine]) {
+        precondition(task == nil, "end() the previous recording first")
+        generation += 1
+        let current = generation, store = store, summarizer = makeSummarizer(), interval = interval
+        markdown = nil; updatedAt = nil; state = .waiting
+        task = Task { [weak self] in
+            var summarized = 0
+            var retried = false
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: interval) } catch { return }
+                guard let self, self.generation == current else { return }
+                let all = lines()
+                guard all.count > summarized else { continue }
+                let fresh = Array(all[summarized...])
+                let meta = try? await store.meta(of: ref)
+                let text = fresh.map { Self.format($0, meta: meta) }.joined(separator: "\n")
+                do {
+                    if let previous = self.markdown {
+                        if text.count < Self.carryLimit {
+                            let changed = try await summarizer.changed(previous: previous, newLines: text)
+                            try Task.checkCancellation()
+                            guard changed >= Self.threshold else { continue }
+                        }
+                    } else if fresh.count < Self.firstLines {
+                        continue
+                    }
+                    self.state = .updating
+                    let result = try await summarizer.summarize(previous: self.markdown, newLines: text)
+                    // A result arriving after the recording stopped must not write into a folder being finalized
+                    try Task.checkCancellation()
+                    guard self.generation == current else { return }
+                    try await store.saveLiveSummary(ref, markdown: result)
+                    try Task.checkCancellation()
+                    self.markdown = result; self.updatedAt = Date(); self.state = .waiting
+                    summarized = all.count
+                    retried = false
+                } catch is CancellationError {
+                    return
+                } catch LiveSummaryError.rateLimited where !retried {
+                    retried = true
+                    self.state = .waiting
+                } catch {
+                    if !Task.isCancelled, self.generation == current { self.state = .failed(error.localizedDescription) }
+                    return
+                }
+            }
+        }
+    }
+
+    /// Returns at once; a call still running is cancelled and its result dropped. The summary is cleared: a later
+    /// recording without a live summary does not call `begin`. It stays in the recording's `live-summary.md`.
+    public func end() {
+        task?.cancel()
+        ending = task
+        task = nil
+        generation += 1
+        markdown = nil; updatedAt = nil
+        state = .off
+    }
+
+    /// Waits for the work of the last ended recording. For tests.
+    func settle() async { await ending?.value; ending = nil }
+
+    static func format(_ line: LiveLine, meta: SessionMeta?) -> String {
+        let seconds = meta.map { line.timelineSeconds(in: $0) } ?? line.start
+        return "[\(TranscriptTimestamp.format(seconds))] \(line.track == .me ? "自分" : "相手"): \(line.text)"
+    }
+}

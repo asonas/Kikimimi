@@ -17,6 +17,7 @@ final class AppEnvironment {
     let recorder: RecordingController
     let transcription: TranscriptionService
     let live: LiveTranscription
+    let liveSummary: LiveSummary
     let modelVariant: String
     let modelVariantOverridden: Bool
     let termination = TerminationCoordinator()
@@ -30,6 +31,7 @@ final class AppEnvironment {
         set { recovery.refs = newValue }
     }
     let summaryCredentials = SummaryCredentials()
+    let jevCredentials = SummaryCredentials(source: .jev)
     let chatGPT = ChatGPTSignIn()
     let summaryModels = SummaryModelLists()
     @ObservationIgnored lazy var summaryJobs = SummaryJobs(environment: self)
@@ -102,8 +104,11 @@ final class AppEnvironment {
             requestedScreenBefore: settings.settings.screenCaptureRequested, relaunch: { Self.relaunch() })
         let live = LiveTranscription(store: store, transcriber: { LiveWhisper.liveTranscriber(engine: whisper) },
             language: { settings.settings.language })
+        let bridge = LiveSummaryBridge()
+        let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
         let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
             enabled: { settings.settings.liveTranscription && transcription.model == .ready })
+            .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() })
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
             os: ProcessInfo.processInfo.operatingSystemVersionString)
@@ -121,18 +126,20 @@ final class AppEnvironment {
             recovery.refs = refs
         }
         return AppEnvironment(settings: settings, store: store, readiness: readiness,
-            recorder: recorder, transcription: transcription, live: live, launched: launched,
-            modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
+            recorder: recorder, transcription: transcription, live: live, liveSummary: liveSummary, bridge: bridge,
+            launched: launched, modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
     }
 
     private init(settings: SettingsStore, store: SessionStore, readiness: ReadinessModel,
                  recorder: RecordingController, transcription: TranscriptionService, live: LiveTranscription,
-                 launched: Task<Void, Never>,
+                 liveSummary: LiveSummary, bridge: LiveSummaryBridge, launched: Task<Void, Never>,
                  modelVariant: String, modelVariantOverridden: Bool, recovery: RecoveredSessions) {
         self.settings = settings; self.store = store; self.readiness = readiness
         self.recorder = recorder; self.transcription = transcription; self.live = live; self.launched = launched
+        self.liveSummary = liveSummary
         self.modelVariant = modelVariant; self.modelVariantOverridden = modelVariantOverridden
         self.recovery = recovery
+        bridge.environment = self
         transcription.onTranscribed = { [weak self] ref, origin in self?.autoFollowUp.transcribed(ref, origin: origin) }
         summaryCredentials.onUnavailable = { [weak self] in
             guard let self, self.settings.settings.summaryProvider == .apiKey else { return }
