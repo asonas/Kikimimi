@@ -4,12 +4,13 @@ import RecorderCore
 
 enum MainRoute: Hashable {
     case session(SessionRef)
+    case event(CalendarEvent)
     case prepare(CalendarEvent?)
 
     var section: MainSection {
         switch self {
         case .session, .prepare(nil): .recordings
-        case .prepare(.some): .upcoming
+        case .event, .prepare(.some): .upcoming
         }
     }
 }
@@ -35,8 +36,9 @@ final class MainNavigation {
         detail = .prepare(event)
     }
     func showSession(_ ref: SessionRef) { section = .recordings; detail = .session(ref) }
+    func showEvent(_ event: CalendarEvent) { section = .upcoming; detail = .event(event) }
     func showList() { section = .recordings; detail = nil }
-    func cancelPrepare() { if case .prepare = detail { detail = nil } }
+    func cancelPrepare() { if case .prepare(let event) = detail { detail = event.map(MainRoute.event) } }
     func showSettings(_ pane: SettingsPane) {
         UserDefaults.standard.set(pane.rawValue, forKey: "settings.selectedPane")
         section = .settings

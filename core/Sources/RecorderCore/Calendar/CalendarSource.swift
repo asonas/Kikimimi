@@ -11,14 +11,20 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public let isAllDay: Bool
     public let eventIdentifier: String?
     public let externalIdentifier: String?
+    public let location: String?
+    public let notes: String?
+    public let attendees: [String]
+    public let links: [URL]
 
     public init(id: String, title: String, start: Date, end: Date, calendarID: String,
                 calendarTitle: String, meetingURL: URL?, isAllDay: Bool = false,
-                eventIdentifier: String? = nil, externalIdentifier: String? = nil) {
+                eventIdentifier: String? = nil, externalIdentifier: String? = nil,
+                location: String? = nil, notes: String? = nil, attendees: [String] = [], links: [URL] = []) {
         self.id = id; self.title = title; self.start = start; self.end = end
         self.calendarID = calendarID; self.calendarTitle = calendarTitle
         self.meetingURL = meetingURL; self.isAllDay = isAllDay
         self.eventIdentifier = eventIdentifier; self.externalIdentifier = externalIdentifier
+        self.location = location; self.notes = notes; self.attendees = attendees; self.links = links
     }
 }
 
@@ -58,6 +64,22 @@ public enum MeetingLink {
             }
         }
         return nil
+    }
+}
+
+public enum EventLinks {
+    public static func collect(meetingURL: URL?, url: URL?, location: String?, notes: String?) -> [URL] {
+        var candidates = [meetingURL, url].compactMap { $0 }
+        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
+            for text in [location, notes].compactMap({ $0 }) {
+                candidates += detector.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
+            }
+        }
+        var seen = Set<String>()
+        return candidates.filter {
+            guard let scheme = $0.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+            return seen.insert($0.absoluteString).inserted
+        }
     }
 }
 

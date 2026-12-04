@@ -40,13 +40,27 @@ final class LiveCalendar: CalendarSource {
         guard access() == .authorized, from < to else { return [] }
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: predicate).map { event in
-            CalendarEvent(id: "\(event.eventIdentifier ?? event.calendarItemIdentifier)/\(event.startDate.timeIntervalSinceReferenceDate)",
+            let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let meetingURL = MeetingLink.find(url: event.url, location: event.location, notes: event.notes)
+            let attendees = (event.attendees ?? []).compactMap { participant -> String? in
+                if let name = participant.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                    return name
+                }
+                guard participant.url.scheme?.lowercased() == "mailto" else { return nil }
+                return (participant.url as NSURL).resourceSpecifier
+            }
+            return CalendarEvent(id: "\(event.eventIdentifier ?? event.calendarItemIdentifier)/\(event.startDate.timeIntervalSinceReferenceDate)",
                           title: event.title ?? "（タイトルなし）", start: event.startDate, end: event.endDate,
                           calendarID: event.calendar.calendarIdentifier, calendarTitle: event.calendar.title,
-                          meetingURL: MeetingLink.find(url: event.url, location: event.location, notes: event.notes),
+                          meetingURL: meetingURL,
                           isAllDay: event.isAllDay,
                           eventIdentifier: event.eventIdentifier.flatMap { $0.isEmpty ? nil : $0 },
-                          externalIdentifier: event.calendarItemExternalIdentifier.flatMap { $0.isEmpty ? nil : $0 })
+                          externalIdentifier: event.calendarItemExternalIdentifier.flatMap { $0.isEmpty ? nil : $0 },
+                          location: location.flatMap { $0.isEmpty ? nil : $0 },
+                          notes: notes.flatMap { $0.isEmpty ? nil : $0 }, attendees: attendees,
+                          links: EventLinks.collect(meetingURL: meetingURL, url: event.url,
+                                                    location: event.location, notes: event.notes))
         }
     }
 }

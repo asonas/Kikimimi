@@ -62,8 +62,14 @@ struct MainWindowView: View {
                         .modifier(SettingsRefresh(env: env, refreshesCalendar: false))
                 } else {
                     switch navigation.detail {
+                    case .event(let event):
+                        if let current = env.calendar.events.first(where: { $0.id == event.id }) {
+                            EventDetailView(env: env, event: current).id(event.id)
+                        } else {
+                            Text("予定が見つかりません").kikimimiText(.body)
+                        }
                     case .prepare(let event):
-                        PrepareRecordingView(env: env, event: event).id(MainRoute.prepare(event))
+                        PrepareRecordingView(env: env, event: event).id(event?.id)
                     case .session(let ref):
                         if let session = sessions.first(where: { $0.ref == ref }) {
                             SessionDetailView(env: env, session: session).id(ref)
@@ -192,11 +198,21 @@ struct MainWindowView: View {
             }
             VStack(spacing: 0) {
                 ForEach(env.calendar.events) { event in
-                    let selected = if case .prepare(let e?) = env.navigation.detail, e.id == event.id { true } else { false }
+                    let selected = switch env.navigation.detail {
+                    case .event(let e), .prepare(let e?): e.id == event.id
+                    default: false
+                    }
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(SessionDate.upcoming(start: event.start, end: event.end))
-                            .kikimimiText(.number).foregroundStyle(KikimimiColor.secondary)
-                        Text(event.title).kikimimiText(.label).frame(maxWidth: .infinity, alignment: .leading)
+                        Button { env.navigation.showEvent(event) } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(SessionDate.upcoming(start: event.start, end: event.end))
+                                    .kikimimiText(.number).foregroundStyle(KikimimiColor.secondary)
+                                Text(event.title).kikimimiText(.label)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                         Button("録音を準備") { env.navigation.prepare(event: event) }
                             .buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(recordingUnavailable)
                     }
