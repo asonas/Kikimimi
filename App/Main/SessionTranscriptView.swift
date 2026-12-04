@@ -15,7 +15,8 @@ struct SessionTranscriptView: View {
     let save: (TranscriptLine, String) async -> String?
     let revert: (UUID) async -> String?
     /// The line as it was when its editor opened. Saving sends this one, so the store can refuse the edit if the row has
-    /// come to stand for other speech since, as when two rows merge.
+    /// come to stand for other speech since, as when two rows merge. It can outlive its row: a reload may drop the row,
+    /// and a saved edit gives it a new id. Only `open(in:)` says whether an editor is showing.
     @State private var editing: TranscriptLine?
     @State private var draft = ""
     @State private var hovered: TranscriptLine.ID?
@@ -50,7 +51,7 @@ struct SessionTranscriptView: View {
                         }
                         .frame(width: 88, alignment: .leading)
                         VStack(alignment: .leading, spacing: 8) {
-                            if let editing, editing.id == line.id, editable { editor(editing) } else { reading(line) }
+                            if let editing, editing.id == line.id, editable { editor(editing) } else { reading(line, locked: open(in: lines)) }
                             if let failure, failure.line == line.id {
                                 Text(failure.message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
                             }
@@ -63,16 +64,16 @@ struct SessionTranscriptView: View {
                 }
             }
             .textSelection(.enabled).frame(maxWidth: 920, alignment: .leading)
-            .onChange(of: lines.map(\.id)) { _, ids in
-                // Without its row the editor has no cancel button, and the other rows stay disabled while it is open
-                guard let editing, !ids.contains(editing.id) else { return }
-                self.editing = nil
-                failure = (editing.id, "修正していた行の文字起こしが変わったため、修正を閉じました。")
-            }
         }
     }
 
-    private func reading(_ line: TranscriptLine) -> some View {
+    private func open(in lines: [TranscriptLine]) -> Bool {
+        guard let editing else { return false }
+        return lines.contains { $0.id == editing.id }
+    }
+
+    /// `locked`: an editor is open on another row.
+    private func reading(_ line: TranscriptLine, locked: Bool) -> some View {
         HStack(alignment: .top, spacing: 16) {
             if line.text.isEmpty {
                 Text("この行は表示しないようにしています").kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
@@ -91,7 +92,7 @@ struct SessionTranscriptView: View {
                         .accessibilityLabel("\(line.timestamp)の\(speaker)の行を修正")
                 }
                 // One row at a time: a change to another row can merge or split the row whose draft is open
-                .buttonStyle(KikimimiButtonStyle.text).disabled(saving || editing != nil)
+                .buttonStyle(KikimimiButtonStyle.text).disabled(saving || locked)
                 .focused($focusedLine, equals: line.id)
                 // Hidden rather than removed, so that the buttons stay reachable from the keyboard and VoiceOver.
                 .opacity(hovered == line.id || focusedLine == line.id || line.editID != nil ? 1 : 0)

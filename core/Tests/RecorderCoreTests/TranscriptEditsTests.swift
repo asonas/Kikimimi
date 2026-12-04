@@ -235,8 +235,14 @@ private let conversation = [spoken("a", 0, 1, "おはよう"), spoken("b", 3.5, 
     #expect(await !store.transcriptIsBehindEdits(ref))
     let target = try #require(try await store.transcriptLines(of: ref)?.first { $0.text == "きょうわ" })
 
+    let earlier = Data("再書き起こしの前のMarkdown\n".utf8)
+    try earlier.write(to: ref.folder.transcriptBackup)
     try Data().write(to: blocker)
     await #expect(throws: TranscriptEditError.markdownNotUpdated) { try await store.saveEdit(ref, replacing: target, text: "今日は") }
+    // transcript.md is now behind, not edited by hand: the next edit must leave transcript.prev.md alone.
+    let last = try #require(try await store.transcriptLines(of: ref)?.last)
+    await #expect(throws: TranscriptEditError.markdownNotUpdated) { try await store.saveEdit(ref, replacing: last, text: "以上です") }
+    #expect(try Data(contentsOf: ref.folder.transcriptBackup) == earlier)
     #expect(try await store.transcriptLines(of: ref)?.map(\.text) == ["おはよう", "今日は", "はい", "以上です"])
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("きょうわ"))
     #expect(await store.transcriptIsBehindEdits(ref))

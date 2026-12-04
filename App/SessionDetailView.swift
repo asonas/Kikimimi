@@ -34,7 +34,7 @@ struct SessionDetailView: View {
                 case .transcript:
                     if state.markdownBehindEdits {
                         Notice(tone: .warning, title: "修正は保存しましたが、Markdownを更新できませんでした",
-                               message: "Markdownのコピーと要約には、修正前の文が使われます。",
+                               message: "Markdownのコピーには、修正前の文が使われます。",
                                action: .init(label: "もう一度更新する") { Task { await state.repairMarkdown(store: env.store) } })
                     }
                     SessionTranscriptView(display: state.transcript, editable: editable,
