@@ -362,26 +362,33 @@ public actor SessionStore {
     private func appendEdit(_ ref: SessionRef, _ edit: TranscriptEdit) throws {
         let meta = try writableMeta(ref)
         guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
-        // transcript.md may have been edited by hand, which no edit here can bring back. When it is not what this app
-        // wrote, keep it as transcript.prev.md, as a new transcription does. One that exists and cannot be read stops
-        // the edit: it could not be kept.
-        if FileManager.default.fileExists(atPath: ref.folder.transcript.path) {
-            let existing = try Data(contentsOf: ref.folder.transcript)
-            let saved = try edits(of: ref)
-            // What this app wrote is the rendering of all the edits, or of all but the latest few when the writes of
-            // transcript.md after them failed. Such a file must not push out what transcript.prev.md holds. Judged by
-            // content: a hand-edited file restored from a backup can be older than the edits too.
-            let ownWork = (0...min(saved.count, 16)).contains { missed in
-                existing == Data(TranscriptRenderer.render(meta: meta, segments: file, edits: Array(saved.dropLast(missed))).utf8)
-            }
-            if !ownWork { try atomicWrite(existing, ref.folder.transcriptBackup) }
-        }
+        try keepTranscriptUnlessRendered(ref, meta: meta, segments: file)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         try appendLine(encoder.encode(edit), to: ref.folder.edits)
-        // From here on the edit is saved. transcript.md is derived from it, and `rerenderTranscript` can redo this step.
+        // From here on the edit is saved. transcript.md is derived from it, and `repairTranscript` can redo this step.
         do { try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8), ref.folder.transcript) }
         catch { throw TranscriptEditError.markdownNotUpdated }
+    }
+
+    /// transcript.md may have been edited by hand, which nothing here can bring back. Before the app replaces one that is
+    /// not exactly what the saved segments and edits render to, it goes to transcript.prev.md, as a new transcription
+    /// does with the one before it. A transcript.md left behind by a failed write is kept the same way: the two cannot be
+    /// told apart, and the hand-edited one is the one that cannot be made again. A file that cannot be read throws.
+    private func keepTranscriptUnlessRendered(_ ref: SessionRef, meta: SessionMeta, segments: SegmentsFile) throws {
+        guard FileManager.default.fileExists(atPath: ref.folder.transcript.path) else { return }
+        let existing = try Data(contentsOf: ref.folder.transcript)
+        if existing != Data(TranscriptRenderer.render(meta: meta, segments: segments, edits: try edits(of: ref)).utf8) {
+            try atomicWrite(existing, ref.folder.transcriptBackup)
+        }
+    }
+
+    /// Brings a transcript.md that is behind the edits up to date, keeping the one it replaces as transcript.prev.md.
+    public func repairTranscript(_ ref: SessionRef) throws {
+        let meta = try writableMeta(ref)
+        guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
+        try keepTranscriptUnlessRendered(ref, meta: meta, segments: file)
+        try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8), ref.folder.transcript)
     }
 
     /// True when there are edits and transcript.md is missing or was written before them, which happens when the write of

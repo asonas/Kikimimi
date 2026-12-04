@@ -34,7 +34,7 @@ final class SummaryJobs {
             do {
                 // A line the user hid must not be sent because transcript.md missed the edit; if it cannot be
                 // brought up to date, the summary fails here
-                if await env.store.transcriptIsBehindEdits(ref) { try await env.store.rerenderTranscript(ref) }
+                if await env.store.transcriptIsBehindEdits(ref) { try await env.store.repairTranscript(ref) }
                 let transcript = try String(contentsOf: ref.folder.transcript, encoding: .utf8)
                 let notes = try await env.store.notes(of: ref)
                 let meta = try await env.store.meta(of: ref)

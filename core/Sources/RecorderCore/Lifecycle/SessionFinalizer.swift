@@ -66,7 +66,7 @@ public enum LaunchRecovery {
             if listing.state == .transcribed {
                 let missing = !FileManager.default.fileExists(atPath: listing.ref.folder.transcript.path)
                 if await store.transcriptIsBehindEdits(listing.ref) || missing {
-                    do { try await store.rerenderTranscript(listing.ref) }
+                    do { try await store.repairTranscript(listing.ref) }
                     catch { logFailure() }
                     continue
                 }

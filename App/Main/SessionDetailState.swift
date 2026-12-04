@@ -53,7 +53,7 @@ final class SessionDetailState {
 
     /// Writes transcript.md again from the saved edits.
     func repairMarkdown(store: SessionStore) async {
-        do { try await store.rerenderTranscript(ref); markdownWriteFailed = false } catch {}
+        do { try await store.repairTranscript(ref); markdownWriteFailed = false } catch {}
         await refresh(store: store)
     }
 
