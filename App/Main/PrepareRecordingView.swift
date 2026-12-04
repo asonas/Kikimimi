@@ -98,7 +98,8 @@ struct PrepareRecordingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("マイク").kikimimiText(.label)
                 MicrophoneDevicePicker(env: env, devices: devices, changed: { previewError = nil }).kikimimiField()
-                if let device = selectedDevice, device.inputChannels > 1 {
+                if let device = selectedDevice,
+                   device.inputChannels > 1 || (env.settings.settings.mic?.channel ?? 0) > device.inputChannels {
                     MicrophoneChannelPicker(env: env, device: device, changed: { previewError = nil }).kikimimiField()
                 }
             }
@@ -145,12 +146,14 @@ struct PrepareRecordingView: View {
     private func preview() async {
         level = nil
         previewFailed = false
+        previewing = false
         guard visible, scenePhase == .active, !starting, !env.recorder.phase.isCapturing,
               env.readiness.readiness.mic == .authorized, let choice = env.settings.settings.mic,
               let device = devices.first(where: { $0.uid == choice.deviceUID }) else { return }
         previewError = nil
         previewing = true
-        defer { previewing = false }
+        // A cancelled preview ends after its successor started; only the current one may clear this
+        defer { if !Task.isCancelled { previewing = false } }
         do {
             let values = try await env.microphoneLevels(device: device, channel: choice.channel)
             for try await value in values {

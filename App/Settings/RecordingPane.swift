@@ -63,13 +63,15 @@ struct RecordingPane: View {
         .task(id: previewKey) {
             peak = nil
             previewFailed = false
+            previewing = false
             guard scenePhase == .active, !env.recorder.phase.isCapturing,
                 env.readiness.readiness.mic == .authorized,
                 let choice = env.settings.settings.mic,
                 let device = devices.first(where: { $0.uid == choice.deviceUID })
             else { return }
             previewing = true
-            defer { previewing = false }
+            // A cancelled preview ends after its successor started; only the current one may clear this
+            defer { if !Task.isCancelled { previewing = false } }
             do {
                 let levels = try await env.microphoneLevels(device: device, channel: choice.channel)
                 for try await value in levels { peak = value }
