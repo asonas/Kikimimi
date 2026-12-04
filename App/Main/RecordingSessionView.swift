@@ -21,20 +21,8 @@ struct RecordingSessionView: View {
                 track(.remote)
             }
             SessionNoteField(env: env, ref: recording.ref)
-            if let entries = env.sessionNotes.entries[recording.ref], !entries.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(entries) { note in
-                            HStack(alignment: .top, spacing: 12) {
-                                Text(TranscriptTimestamp.format(meta.map { note.timelineSeconds(in: $0) }
-                                    ?? max(0, note.at.timeIntervalSince(recording.startedAt))))
-                                    .monospacedDigit().foregroundStyle(KikimimiColor.secondary)
-                                SessionNoteEntry(note: note).textSelection(.enabled)
-                            }.kikimimiText(.small)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 180)
-            }
+            RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
+                               meta: meta, maxHeight: 180)
             if recording.health.me == .live, recording.health.remote == .live {
                 SettingsStatus(text: "両方の音声を受信しています", showsDot: true)
             }
