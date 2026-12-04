@@ -110,8 +110,10 @@ struct MainWindowView: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
-        .onChange(of: activeSessionRef, initial: true) { _, ref in
+        .onChange(of: activeSessionRef, initial: true) { old, ref in
             guard let ref else { return }
+            // A window opened again mid-recording to show settings (from the mini window) stays there
+            if old == ref, env.navigation.section == .settings { return }
             Task { await refresh(); env.navigation.showSession(ref) }
         }
     }

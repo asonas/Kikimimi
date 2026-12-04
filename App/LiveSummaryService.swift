@@ -43,7 +43,7 @@ extension AppEnvironment {
 
     /// Everything the live summary sends with must be in place, and the user must have agreed to send for summaries.
     func enabled() -> Bool {
-        guard let env = environment else { return false }
+        guard let env = environment, env.settings.settings.liveSummary else { return false }
         if env.settings.settings.summaryProvider == .apiKey { env.summaryCredentials.refresh() }
         env.jevCredentials.refresh()
         return env.liveSummaryBlocker == nil

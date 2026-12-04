@@ -176,6 +176,7 @@ struct PrepareRecordingView: View {
             await task?.value
             defer { starting = false }
             let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if env.settings.settings.liveSummary, env.settings.settings.summaryProvider == .chatGPT { await env.chatGPT.refresh() }
             do {
                 try await env.recorder.start(.init(title: label,
                                                    remote: source, event: event.map(SessionEvent.init)))

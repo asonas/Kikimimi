@@ -93,20 +93,25 @@ private struct LiveSummaryOff: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("ここまでの要点").kikimimiText(.label)
                 // The summary starts with a recording; settings made now apply from the next one
-                Text("この録音では要約していません。\(env.liveSummaryBlocker.map { "\($0.reason)。" } ?? "")設定を済ませると、次の録音から要約します。")
+                Text(env.liveSummaryBlocker.map { "この録音では要約していません。\($0.reason)。次の録音から要約するには、設定を済ませてください。" }
+                     ?? "この録音では要約していません。設定は整っているので、次の録音から要約します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
+            if env.liveSummaryBlocker != nil { settingsButton }
+        }
+        .padding(12)
+        .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var settingsButton: some View {
             Button("設定を開く") {
                 // Keeps the mini window open beside the call
                 env.navigation.showSettings(env.liveSummaryBlocker?.pane ?? .summary)
                 AppDelegate.showMainWindow?()
             }
             .buttonStyle(KikimimiButtonStyle.text)
-        }
-        .padding(12)
-        .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
