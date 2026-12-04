@@ -35,7 +35,13 @@ struct PrepareRecordingView: View {
                         .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
             }
-            field("録音名（必須）", text: $title)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("録音名").kikimimiText(.label)
+                TextField("空欄なら開始の日時（\(Self.untitled(Date()))）", text: $title)
+                    .labelsHidden().kikimimiField().disabled(starting)
+                    .accessibilityLabel("録音名")
+            }
+            .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 16) {
                 Text("録音する音声").kikimimiText(.heading)
                 HStack(alignment: .top, spacing: 24) { microphoneCard; remoteCard }
@@ -85,13 +91,6 @@ struct PrepareRecordingView: View {
         }
     }
 
-    private func field(_ label: String, text: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(label).kikimimiText(.label)
-            TextField(label, text: text).labelsHidden().kikimimiField().disabled(starting)
-        }
-        .frame(maxWidth: .infinity)
-    }
     private var microphoneCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("自分").kikimimiText(.heading)
@@ -135,7 +134,7 @@ struct PrepareRecordingView: View {
     }
     private var selectedSource: RemoteSource? { candidates.first { $0.selectionID == selection } }
     private var startDisabled: Bool {
-        starting || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedSource == nil ||
+        starting || selectedSource == nil ||
             !env.readiness.readiness.canRecord || env.recorder.phase.isCapturing || env.termination.requested
     }
     private var previewKey: String {
@@ -168,6 +167,14 @@ struct PrepareRecordingView: View {
         UserDefaults.standard.set(SettingsPane.recording.rawValue, forKey: "settings.selectedPane")
         openSettings()
     }
+    /// 2026-12-05-07-25: the name of a recording started without one.
+    static func untitled(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-HH-mm"
+        return formatter.string(from: date)
+    }
+
     private func start() {
         guard !startDisabled, let source = selectedSource else { return }
         let task = previewTask
@@ -176,7 +183,8 @@ struct PrepareRecordingView: View {
         Task {
             await task?.value
             defer { starting = false }
-            let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let typed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = typed.isEmpty ? Self.untitled(Date()) : typed
             do {
                 try await env.recorder.start(.init(title: label,
                                                    remote: source, event: event.map(SessionEvent.init)))
