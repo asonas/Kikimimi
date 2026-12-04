@@ -249,3 +249,18 @@ private let conversation = [spoken("a", 0, 1, "おはよう"), spoken("b", 3.5, 
     try FileManager.default.removeItem(at: ref.folder.transcript)
     #expect(await store.transcriptIsBehindEdits(ref))
 }
+
+@Test func firstEditKeepsAHandEditedMarkdownAsThePreviousOne() async throws {
+    let (store, ref, lease) = try await editSession(); defer { try? FileManager.default.removeItem(at: ref.folder.url.deletingLastPathComponent()) }
+    lease.release()
+    try await store.saveTranscription(ref, editFile(conversation))
+    let target = try #require(try await store.transcriptLines(of: ref)?.first { $0.text == "きょうわ" })
+    let byHand = Data("# 手で書き足したメモ\n".utf8)
+    try byHand.write(to: ref.folder.transcript)
+    try await store.saveEdit(ref, replacing: target, text: "今日は")
+    #expect(try Data(contentsOf: ref.folder.transcriptBackup) == byHand)
+    // An edit of the transcript.md this app wrote does not push the hand-edited one out.
+    let last = try #require(try await store.transcriptLines(of: ref)?.last)
+    try await store.saveEdit(ref, replacing: last, text: "以上")
+    #expect(try Data(contentsOf: ref.folder.transcriptBackup) == byHand)
+}

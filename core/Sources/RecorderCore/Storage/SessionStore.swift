@@ -362,6 +362,12 @@ public actor SessionStore {
     private func appendEdit(_ ref: SessionRef, _ edit: TranscriptEdit) throws {
         let meta = try writableMeta(ref)
         guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
+        // transcript.md may have been edited by hand, which no edit here can bring back. When it is not what this app
+        // would have written, keep it as transcript.prev.md, as a new transcription does.
+        if let existing = try? Data(contentsOf: ref.folder.transcript),
+           existing != Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8) {
+            try atomicWrite(existing, ref.folder.transcriptBackup)
+        }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         try appendLine(encoder.encode(edit), to: ref.folder.edits)

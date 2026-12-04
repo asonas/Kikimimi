@@ -63,6 +63,12 @@ struct SessionTranscriptView: View {
                 }
             }
             .textSelection(.enabled).frame(maxWidth: 920, alignment: .leading)
+            .onChange(of: lines.map(\.id)) { _, ids in
+                // Without its row the editor has no cancel button, and the other rows stay disabled while it is open
+                guard let editing, !ids.contains(editing.id) else { return }
+                self.editing = nil
+                failure = (editing.id, "修正していた行の文字起こしが変わったため、修正を閉じました。")
+            }
         }
     }
 
