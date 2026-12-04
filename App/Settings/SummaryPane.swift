@@ -9,7 +9,7 @@ struct SummaryPane: View {
 
     var body: some View {
         SettingsPage(usesChatGPT ? "要約" : "APIキーで要約する",
-                     description: usesChatGPT ? "\(sendContents)をOpenAIへ送り、面接の要点をまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
+                     description: usesChatGPT ? "\(sendContents)をOpenAIへ送り、会話の要点をまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""

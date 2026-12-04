@@ -20,6 +20,20 @@ private func spool(_ url: URL, rate: Double = 48_000) throws {
     writer.close()
 }
 
+// verify(part) and facts(final) decode the same bytes, but decoder Float output varied by 1 ULP, wobbling peakDBFS.
+private func finalizedAudioMatches(_ lhs: FinalizedAudio, _ rhs: FinalizedAudio) -> Bool {
+    for (left, right) in [(lhs.tracks.me, rhs.tracks.me), (lhs.tracks.remote, rhs.tracks.remote)] {
+        switch (left, right) {
+        case (nil, nil): continue
+        case let (left?, right?):
+            guard left.file == right.file, left.sampleRate == right.sampleRate,
+                  left.frames == right.frames, abs(left.peakDBFS - right.peakDBFS) <= 0.001 else { return false }
+        default: return false
+        }
+    }
+    return true
+}
+
 private func readPCM(_ url: URL) throws -> [Int16] {
     let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: true)
     let buffer = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 4096))
@@ -88,7 +102,7 @@ private func readPCM(_ url: URL) throws -> [Int16] {
     #expect(!FileManager.default.fileExists(atPath: folder.spool(.me).path))
     #expect(!FileManager.default.fileExists(atPath: folder.audioPart(.me).path))
     let repeated = try await AACFinalizer().finalize(folder, clockTolerance: 0.1)
-    #expect(repeated == result)
+    #expect(finalizedAudioMatches(repeated, result))
 }
 
 @Test func aacFinalizerStateMatrixAndIdempotency() async throws {
@@ -103,7 +117,7 @@ private func readPCM(_ url: URL) throws -> [Int16] {
         let before = try? Data(contentsOf: folder.audio(.remote))
         let first = try await AACFinalizer().finalize(folder, clockTolerance: 0.1)
         let second = try await AACFinalizer().finalize(folder, clockTolerance: 0.1)
-        #expect(first == second)
+        #expect(finalizedAudioMatches(first, second))
         if scenario == "none" { #expect(first.tracks == .init()) }
         else {
             #expect(first.tracks.remote?.sampleRate == 48_000)

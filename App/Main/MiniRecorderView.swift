@@ -5,6 +5,7 @@ import RecorderCore
 struct MiniRecorderView: View {
     let env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
+    @State private var meta: SessionMeta?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if case .recording(let recording) = env.recorder.phase {
@@ -33,9 +34,18 @@ struct MiniRecorderView: View {
                     }
                 }
                 SessionNoteField(env: env, ref: recording.ref)
-                if let last = env.sessionNotes.entries[recording.ref]?.last {
-                    SessionNoteEntry(note: last).kikimimiText(.small)
-                        .foregroundStyle(KikimimiColor.secondary).lineLimit(1)
+                .task(id: recording.ref) {
+                    meta = nil
+                    while !Task.isCancelled {
+                        let value = try? await env.store.meta(of: recording.ref)
+                        guard !Task.isCancelled else { return }
+                        if let value { meta = value }
+                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                    }
+                }
+                if let meta {
+                    RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
+                                       meta: meta, maxHeight: 140)
                 }
             } else {
                 Text("録音を保存しています").kikimimiText(.label)

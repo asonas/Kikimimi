@@ -28,37 +28,13 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 struct SetupView: View {
     let env: AppEnvironment
     @AppStorage("settings.selectedPane") private var selected = SettingsPane.recording.rawValue
-    @State private var lastLoggedRows: String?
     private var pane: SettingsPane { SettingsPane(rawValue: selected) ?? .recording }
 
     var body: some View {
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 0) {
                 Text("設定").kikimimiText(.heading).padding(24)
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(SettingsPane.allCases) { item in
-                            Button { selected = item.rawValue } label: {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text(item.title).kikimimiText(.label)
-                                        Spacer()
-                                        if item == .recording, !env.readiness.readiness.canRecord {
-                                            Circle().fill(KikimimiColor.danger).frame(width: 7, height: 7)
-                                                .accessibilityLabel("録音の準備が必要です")
-                                        }
-                                    }
-                                    Text(item.description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                                .background(pane == item ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            .buttonStyle(KikimimiButtonStyle.text)
-                            .accessibilityAddTraits(pane == item ? .isSelected : [])
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                }
+                SettingsPaneList(env: env, selected: $selected)
                 Spacer(minLength: 16)
                 Text("Kikimimi").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).padding(24)
             }
@@ -66,20 +42,70 @@ struct SetupView: View {
             .background(KikimimiColor.paper)
             .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 248)
         } detail: {
-            Group {
-                switch pane {
-                case .recording: RecordingPane(env: env)
-                case .transcription: TranscriptionPane(env: env)
-                case .calendar: CalendarPane(env: env)
-                case .summary: SummaryPane(env: env)
-                case .export: ExportPane(env: env)
-                }
-            }
-            .background(KikimimiColor.surface)
+            SettingsPaneDetail(env: env, pane: pane)
+                .background(KikimimiColor.surface)
         }
         .navigationSplitViewStyle(.balanced)
         .tint(KikimimiColor.ink)
         .frame(minWidth: 880, idealWidth: 1040, minHeight: 600, idealHeight: 720)
+        .modifier(SettingsRefresh(env: env))
+    }
+}
+
+struct SettingsPaneList: View {
+    let env: AppEnvironment
+    @Binding var selected: String
+    private var pane: SettingsPane { SettingsPane(rawValue: selected) ?? .recording }
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                ForEach(SettingsPane.allCases) { item in
+                    Button { selected = item.rawValue } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(item.title).kikimimiText(.label)
+                                Spacer()
+                                if item == .recording, !env.readiness.readiness.canRecord {
+                                    Circle().fill(KikimimiColor.danger).frame(width: 7, height: 7)
+                                        .accessibilityLabel("録音の準備が必要です")
+                                }
+                            }
+                            Text(item.description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                        .background(pane == item ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(KikimimiButtonStyle.text)
+                    .accessibilityAddTraits(pane == item ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+    }
+}
+
+struct SettingsPaneDetail: View {
+    let env: AppEnvironment
+    let pane: SettingsPane
+    var body: some View {
+        Group {
+            switch pane {
+            case .recording: RecordingPane(env: env)
+            case .transcription: TranscriptionPane(env: env)
+            case .calendar: CalendarPane(env: env)
+            case .summary: SummaryPane(env: env)
+            case .export: ExportPane(env: env)
+            }
+        }
+    }
+}
+
+struct SettingsRefresh: ViewModifier {
+    let env: AppEnvironment
+    var refreshesCalendar: Bool = true
+    @State private var lastLoggedRows: String?
+    func body(content: Content) -> some View {
+        content
         .task {
             refreshCalendar()
             env.summaryCredentials.refresh()
@@ -103,6 +129,7 @@ struct SetupView: View {
         }
     }
     private func refreshCalendar() {
+        guard refreshesCalendar else { return }
         env.calendar.refresh(calendars: env.settings.settings.calendarIDs)
     }
     private func logRows() {

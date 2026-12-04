@@ -31,25 +31,26 @@ struct RecordingListRow: View {
     let session: SessionListing
     let job: TranscriptionJobState?
     let localCapture: LocalCapture
+    var selected: Bool = false
     let open: () -> Void
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 24) {
-                Text(SessionDate.day(session.startedAt)).kikimimiText(.label)
-                    .foregroundStyle(KikimimiColor.secondary).frame(width: 88, alignment: .leading)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(session.displayName).kikimimiText(.heading)
-                    if page != .document { status }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(session.displayName).kikimimiText(.heading).lineLimit(2)
+                HStack {
+                    Text(SessionDate.day(session.startedAt))
+                    Text(session.durationSeconds.map(SessionDate.duration) ?? "—")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Text(session.durationSeconds.map(SessionDate.duration) ?? "—")
-                    .kikimimiText(.number).foregroundStyle(KikimimiColor.secondary).frame(width: 100, alignment: .trailing)
-                Image(systemName: "chevron.right").font(KikimimiFont.label.font)
-                    .foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                if page != .document { status }
             }
-            .padding(.vertical, 18).contentShape(Rectangle())
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var page: SessionPage { .resolve(state: session.state, job: job, localCapture: localCapture) }
@@ -107,6 +108,6 @@ extension AppEnvironment {
         if transcription.jobs.contains(where: { $0.id == ref.id && !$0.state.isBusy }) { transcription.cancel(ref) }
         autoFollowUp.clear(ref)
         recoveredSessions.removeAll { $0 == ref }
-        if navigation.path.last == .session(ref) { navigation.showList() }
+        if navigation.detail == .session(ref) { navigation.showList() }
     }
 }

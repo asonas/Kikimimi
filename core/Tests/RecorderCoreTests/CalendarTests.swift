@@ -2,6 +2,34 @@ import Foundation
 import Testing
 @testable import RecorderCore
 
+@Test func eventLinksPreserveOrderDeduplicateAndAllowOnlyHTTP() {
+    let meeting = URL(string: "https://meeting.example/join")!
+    let page = URL(string: "https://event.example/details")!
+    let location = URL(string: "http://location.example/room")!
+    let notes = URL(string: "https://notes.example/agenda")!
+    #expect(EventLinks.collect(meetingURL: meeting, url: page,
+                               location: "\(meeting) \(location) mailto:guest@event.example",
+                               notes: "\(page) \(notes) \(location) tel:1234567890") == [meeting, page, location, notes])
+    #expect(EventLinks.collect(meetingURL: URL(string: "mailto:guest@event.example"),
+                               url: URL(string: "tel:1234567890"), location: nil, notes: nil).isEmpty)
+    #expect(EventLinks.collect(meetingURL: nil, url: nil, location: nil, notes: nil).isEmpty)
+}
+
+@Test func sessionEventDoesNotPersistDisplayOnlyCalendarDetails() throws {
+    let event = CalendarEvent(id: "event", title: "予定A", start: Date(timeIntervalSince1970: 100),
+                              end: Date(timeIntervalSince1970: 200), calendarID: "calendar", calendarTitle: "予定",
+                              meetingURL: nil, eventIdentifier: "event-id", externalIdentifier: "external-id",
+                              location: "会議室A", notes: "表示専用の説明", attendees: ["参加者A"],
+                              links: [URL(string: "https://event.example/details")!])
+    let json = String(decoding: try JSONEncoder().encode(SessionEvent(event)), as: UTF8.self)
+    for value in ["参加者A", "表示専用の説明", "会議室A", "event.example"] {
+        #expect(!json.contains(value))
+    }
+    let decoded = try JSONDecoder().decode(SessionEvent.self, from: Data(json.utf8))
+    #expect(decoded.eventIdentifier == "event-id")
+    #expect(decoded.externalIdentifier == "external-id")
+}
+
 @Test func meetingLinkPrefersURLThenFirstSupportedLocationLinkThenNotes() {
     let meet = URL(string: "https://meet.google.com/abc-defg-hij")!
     let zoom = URL(string: "https://us02web.zoom.us/j/123")!

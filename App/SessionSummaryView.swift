@@ -13,7 +13,7 @@ struct SessionSummaryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             if summary == nil, !isRunning {
-                Text("面接の要点をまとめる").kikimimiText(.heading)
+                Text("会話の要点をまとめる").kikimimiText(.heading)
             }
             if isRunning {
                 HStack {

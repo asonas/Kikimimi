@@ -28,6 +28,34 @@ private func noteGolden(_ name: String) throws -> String {
     return try String(contentsOf: url, encoding: .utf8)
 }
 
+@Test func sessionNoteIncludesCalendarIdentifiersInFrontmatterOrder() throws {
+    var meta = noteMeta()
+    meta.event = SessionEvent(title: "EVENT-TITLE", start: meta.startedAt, end: meta.startedAt,
+                              meetingURL: URL(string: "https://meet.google.com/abc"), calendarTitle: "CALENDAR",
+                              eventIdentifier: "EVENT-ID-1", externalIdentifier: "external-id-1")
+    let output = SessionNoteRenderer.render(meta: meta, segments: noteSegments(), summary: nil, now: noteNow)
+    let lines = output.components(separatedBy: "\n")
+    let start = try #require(lines.firstIndex(of: "event: \"EVENT-TITLE\""))
+    #expect(Array(lines[start...start + 5]) == [
+        "event: \"EVENT-TITLE\"",
+        "event_start: \"2026-11-10T13:00:00+09:00\"",
+        "meeting_url: \"https://meet.google.com/abc\"",
+        "calendar_event_id: \"EVENT-ID-1\"",
+        "calendar_event_external_id: \"external-id-1\"",
+        "exported: \"2026-11-10T15:30:00+09:00\""
+    ])
+}
+
+@Test(arguments: [nil, ""] as [String?])
+func sessionNoteOmitsMissingOrEmptyCalendarIdentifiers(identifier: String?) {
+    var meta = noteMeta()
+    meta.event = SessionEvent(title: "EVENT-TITLE", start: meta.startedAt, end: meta.startedAt,
+                              meetingURL: nil, calendarTitle: "CALENDAR",
+                              eventIdentifier: identifier, externalIdentifier: identifier)
+    let output = SessionNoteRenderer.render(meta: meta, segments: noteSegments(), summary: nil, now: noteNow)
+    #expect(!output.contains("calendar_event_"))
+}
+
 @Test func sessionNoteMatchesGoldenWithoutSummaryOrEvent() throws {
     let expected = try noteGolden("note-basic")
     let output = SessionNoteRenderer.render(meta: noteMeta(), segments: noteSegments(), summary: nil, now: noteNow)
