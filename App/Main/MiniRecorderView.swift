@@ -7,6 +7,7 @@ struct MiniRecorderView: View {
     let env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
     @State private var meta: SessionMeta?
+    @State private var summaryOpen = true
 
     var body: some View {
         Group {
@@ -25,13 +26,20 @@ struct MiniRecorderView: View {
                                 .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                         }
                     }
-                    if env.liveSummary.state != .off {
-                        LiveSummaryCard(summary: env.liveSummary)
-                    } else {
-                        LiveSummaryOff(env: env)
+                    // The points are what is read back during the call, so they take the larger share as the window grows
+                    GeometryReader { geometry in
+                        VStack(alignment: .leading, spacing: 12) {
+                            if env.liveSummary.state != .off {
+                                LiveSummaryCard(summary: env.liveSummary, open: $summaryOpen)
+                                    .frame(height: summaryShowsPoints ? Self.pointsHeight(sharing: geometry.size.height - 12) : nil)
+                            } else {
+                                LiveSummaryOff(env: env)
+                            }
+                            MiniTimeline(env: env, ref: recording.ref, startedAt: recording.startedAt, meta: meta)
+                                .frame(maxHeight: .infinity)
+                        }
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
                     }
-                    MiniTimeline(env: env, ref: recording.ref, startedAt: recording.startedAt, meta: meta)
-                        .frame(maxHeight: .infinity)
                     SessionNoteField(env: env, ref: recording.ref)
                 }
                 .task(id: recording.ref) {
@@ -80,6 +88,14 @@ struct MiniRecorderView: View {
         }
     }
 
+    /// The transcript keeps 40% of the shared height up to `transcriptCap`; the points take the rest.
+    private static let transcriptCap: CGFloat = 240
+    private static func pointsHeight(sharing height: CGFloat) -> CGFloat {
+        max(0, height - min(height * 0.4, transcriptCap))
+    }
+    private var summaryShowsPoints: Bool {
+        env.liveSummary.state != .off && summaryOpen && env.liveSummary.markdown != nil
+    }
     private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
     private func isFailed(_ health: TrackHealth) -> Bool { if case .failed = health { true } else { false } }
 }
@@ -118,7 +134,7 @@ private struct LiveSummaryOff: View {
 /// The points of the conversation so far. Folds away to give the conversation the room.
 private struct LiveSummaryCard: View {
     let summary: LiveSummary
-    @State private var open = true
+    @Binding var open: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -136,7 +152,7 @@ private struct LiveSummaryCard: View {
             if open {
                 if let markdown = summary.markdown {
                     ScrollView { points(markdown).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
-                        .frame(maxHeight: 200)
+                        .frame(maxHeight: .infinity)
                 } else if case .failed = summary.state {
                     EmptyView()
                 } else {
@@ -167,15 +183,15 @@ private struct LiveSummaryCard: View {
                 let line = raw.trimmingCharacters(in: .whitespaces)
                 if line.hasPrefix("#") {
                     Text(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
-                        .kikimimiText(.small).fontWeight(.semibold).foregroundStyle(KikimimiColor.secondary).padding(.top, 4)
+                        .kikimimiText(.label).fontWeight(.semibold).foregroundStyle(KikimimiColor.secondary).padding(.top, 6)
                 } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("・")
                         Text((try? AttributedString(markdown: String(line.dropFirst(2)))) ?? AttributedString(String(line.dropFirst(2))))
                     }
-                    .kikimimiText(.small)
+                    .kikimimiText(.body)
                 } else if !line.isEmpty {
-                    Text(line).kikimimiText(.small)
+                    Text(line).kikimimiText(.body)
                 }
             }
         }
@@ -222,14 +238,13 @@ private struct InputGlow: View {
     }
 }
 
-/// What was said and noted, in time order, in one column. Follows the newest entry while scrolled to the end.
+/// What was said and noted, in time order, in one column. Always follows the newest entry.
 private struct MiniTimeline: View {
     let env: AppEnvironment
     let ref: SessionRef
     let startedAt: Date
     let meta: SessionMeta?
     @State private var reveal = StreamingReveal()
-    @State private var atEnd = true
 
     private enum Entry: Identifiable {
         case line(LiveLine, speaking: Bool)
@@ -263,16 +278,18 @@ private struct MiniTimeline: View {
                         }
                         ForEach(entries, id: \.entry.id) { item in row(item.seconds, item.entry).id(item.entry.id) }
                         Color.clear.frame(height: 1).id(Self.end)
-                            .onAppear { atEnd = true }.onDisappear { atEnd = false }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
                     .textSelection(.enabled)
                 }
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+                // Keeps the newest line in view when the window or the points above change the height
+                .defaultScrollAnchor(.bottom)
                 .onAppear { proxy.scrollTo(Self.end, anchor: .bottom) }
-                .onChange(of: entries.last.map { "\($0.entry.id)\(text(of: $0.entry).count)" }) { _, _ in
-                    if atEnd { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.end, anchor: .bottom) } }
+                // A line can land before a still-spoken one, so the count changes even when the last entry does not
+                .onChange(of: "\(entries.count)" + (entries.last.map { "\($0.entry.id)\(text(of: $0.entry).count)" } ?? "")) { _, _ in
+                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.end, anchor: .bottom) }
                 }
             }
         }
