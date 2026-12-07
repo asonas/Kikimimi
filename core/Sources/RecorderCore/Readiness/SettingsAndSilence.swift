@@ -5,6 +5,14 @@ public enum SummaryProvider: String, Sendable, Codable, CaseIterable {
     case apiKey, chatGPT
 }
 
+/// Which service judges, during a recording, whether the new lines change the summary.
+public enum LiveSummaryJudge: String, Sendable, Codable, CaseIterable {
+    /// TypeSafe's Jev, with its own API key.
+    case jev
+    /// OpenAI's Decisions API, with the OpenAI API key.
+    case decisions
+}
+
 /// One Codable blob in UserDefaults under "settings.v1". Single schema, injectable suite for tests.
 public struct Settings: Sendable, Equatable, Codable {
     /// nil until the user confirms a mic in onboarding. There is deliberately no "system default" mode:
@@ -30,10 +38,11 @@ public struct Settings: Sendable, Equatable, Codable {
     /// Transcribe while recording, for display only. Off by default: it holds a second model during the call.
     public var liveTranscription = false
     public var liveSummary = false
+    public var liveSummaryJudge = LiveSummaryJudge.jev
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveTranscription, liveSummary
+        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveTranscription, liveSummary, liveSummaryJudge
     }
 
     public init(from decoder: any Decoder) throws {
@@ -53,6 +62,7 @@ public struct Settings: Sendable, Equatable, Codable {
         fetchReferenceURLs = try c.decodeIfPresent(Bool.self, forKey: .fetchReferenceURLs) ?? true
         liveTranscription = try c.decodeIfPresent(Bool.self, forKey: .liveTranscription) ?? false
         liveSummary = try c.decodeIfPresent(Bool.self, forKey: .liveSummary) ?? false
+        liveSummaryJudge = try c.decodeIfPresent(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
     }
 }
 

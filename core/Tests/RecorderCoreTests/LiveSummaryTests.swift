@@ -162,3 +162,9 @@ private actor FakeSummarizer: LiveSummarizer {
     json.removeValue(forKey: "liveSummary")
     #expect(try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json)).liveSummary == false)
 }
+
+@Test func liveSummaryKeepsJevForSettingsSavedBeforeTheChoice() throws {
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())) as! [String: Any]
+    json.removeValue(forKey: "liveSummaryJudge")
+    #expect(try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json)).liveSummaryJudge == .jev)
+}

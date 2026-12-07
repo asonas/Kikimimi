@@ -75,13 +75,13 @@ struct SummaryPane: View {
     private var liveSummarySection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSection("録音中") {
-                SettingsRow("その場で要約する", description: "録音中、操作なしで送信します。その場の文字起こしで確定した文が3つたまるとOpenAIで最初の要点を作り、その後は前の要点と新しい文を20秒ごとにJev（TypeSafe）へ送ります。要点が変わったと判定された時と、判定を待つ文が約8,000字を超えた時に、前の要点と新しい文をOpenAIへ送って作り直します。通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。") {
+                SettingsRow("その場で要約する", description: liveSummaryDescription) {
                     Toggle("その場で要約する", isOn: Binding(
                         get: { env.settings.settings.liveSummary },
                         set: { env.settings.settings.liveSummary = $0 }))
                         .labelsHidden().toggleStyle(.switch)
-                        .disabled(env.recorder.phase.isCapturing || !env.jevCredentials.hasKey
-                                  || !env.settings.settings.summaryConsent)
+                        .disabled(env.recorder.phase.isCapturing || (!env.settings.settings.liveSummary
+                                  && (!env.liveSummaryJudgeReady || !env.settings.settings.summaryConsent)))
                 }
             }
             if !env.settings.settings.summaryConsent {
@@ -92,6 +92,42 @@ struct SummaryPane: View {
                 Text("「その場で文字起こしする」（文字起こしの設定）を入れた録音で動きます。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
+            Text("要点が変わったかの判定").kikimimiText(.label).padding(.top, 8)
+            KikimimiSegmentedChoice(options: [(LiveSummaryJudge.jev, "Jev（TypeSafe）"), (.decisions, "OpenAI Decisions API")],
+                                    selection: Binding(get: { env.settings.settings.liveSummaryJudge }, set: {
+                env.settings.settings.liveSummaryJudge = $0
+                env.summaryCredentials.refresh(); env.jevCredentials.refresh()
+            }))
+            .disabled(env.recorder.phase.isCapturing)
+            .accessibilityLabel("要点が変わったかの判定に使うサービス")
+            if env.settings.settings.liveSummaryJudge == .jev { jevKeySection } else { decisionsKeySection }
+        }
+    }
+
+    private var liveSummaryDescription: String {
+        let judge = env.settings.settings.liveSummaryJudge == .jev ? "Jev（TypeSafe）" : "OpenAI Decisions API"
+        let sending = env.settings.settings.liveSummaryJudge == .jev
+            ? "通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。"
+            : "通話中に会話の文字がOpenAIへ送られます。Decisions APIの利用料金もかかります。"
+        return "録音中、操作なしで送信します。その場の文字起こしで確定した文が3つたまるとOpenAIで最初の要点を作り、その後は前の要点と新しい文を20秒ごとに\(judge)へ送ります。要点が変わったと判定された時と、判定を待つ文が約8,000字を超えた時に、前の要点と新しい文をOpenAIへ送って作り直します。\(sending)"
+    }
+
+    /// The Decisions API takes the OpenAI API key, so it is the same key as 「APIキーを使う」.
+    @ViewBuilder private var decisionsKeySection: some View {
+        if usesChatGPT {
+            Text(env.summaryCredentials.hasKey
+                 ? "Decisions APIは、保存したOpenAIのAPIキーで呼び出します。要約はこれまで通りChatGPTで作ります。"
+                 : "Decisions APIはOpenAIのAPIキーで呼び出します。キーを保存してください。要約はこれまで通りChatGPTで作ります。")
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            apiKeySection
+        } else {
+            Text(env.summaryCredentials.hasKey ? "上で保存したOpenAIのAPIキーを使います。" : "上でOpenAIのAPIキーを保存すると使えます。")
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        }
+    }
+
+    private var jevKeySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text("JevのAPIキー").kikimimiText(.label).padding(.top, 8)
             SecureField("保存済みのキーは表示しません。", text: $jevKey).kikimimiField()
                 .accessibilityLabel("JevのAPIキー")
@@ -128,8 +164,14 @@ struct SummaryPane: View {
                 }
                 .buttonStyle(KikimimiButtonStyle.primary)
                 .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button("保存したキーを削除") { env.summaryCredentials.delete(); key = "" }
-                    .disabled(!env.summaryCredentials.hasKey)
+                Button("保存したキーを削除") {
+                    env.summaryCredentials.delete(); key = ""
+                    if env.settings.settings.liveSummaryJudge == .decisions {
+                        env.settings.settings.liveSummary = false
+                        env.liveSummary.end()
+                    }
+                }
+                .disabled(!env.summaryCredentials.hasKey)
             }.padding(.top, 16)
             if let error = env.summaryCredentials.error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger) }
         }

@@ -2,15 +2,24 @@ import Foundation
 import RecorderCore
 import RecorderSummary
 
-/// Asks Jev whether the new lines change the summary, and OpenAI (API key or ChatGPT) to write it.
+/// Asks Jev or OpenAI's Decisions API whether the new lines change the summary, and OpenAI (API key or ChatGPT) to write it.
 struct LiveSummaryService: LiveSummarizer {
     let model: String
     let summarySource: any BearerTokenSource
-    let jevSource: any BearerTokenSource
+    let judge: LiveSummaryJudge
+    /// The Jev key or the OpenAI API key, as `judge` needs.
+    let judgeSource: any BearerTokenSource
 
     func changed(previous: String, newLines: String) async throws -> Double {
-        do { return try await JevClient().changed(previousSummary: previous, newLines: newLines, tokenSource: jevSource) }
+        do {
+            switch judge {
+            case .jev: return try await JevClient().changed(previousSummary: previous, newLines: newLines, tokenSource: judgeSource)
+            case .decisions:
+                return try await DecisionsClient().changed(previousSummary: previous, newLines: newLines, tokenSource: judgeSource)
+            }
+        }
         catch JevError.rateLimited { throw LiveSummaryError.rateLimited }
+        catch DecisionsError.rateLimited { throw LiveSummaryError.rateLimited }
     }
 
     func summarize(previous: String?, newLines: String) async throws -> String {
@@ -32,8 +41,18 @@ extension AppEnvironment {
         if !settings.summaryConsent { return ("要約の送信に同意していません", .summary) }
         if settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("要約のモデルが決まっていません", .summary) }
         if !summaryProviderReady { return ("OpenAIの認証がありません", .summary) }
-        if !jevCredentials.hasKey { return ("JevのAPIキーがありません", .summary) }
+        if !liveSummaryJudgeReady {
+            return (settings.liveSummaryJudge == .jev ? "JevのAPIキーがありません" : "Decisions APIに使うOpenAIのAPIキーがありません", .summary)
+        }
         return nil
+    }
+
+    /// The key the chosen judge sends with is saved.
+    var liveSummaryJudgeReady: Bool {
+        switch settings.settings.liveSummaryJudge {
+        case .jev: jevCredentials.hasKey
+        case .decisions: summaryCredentials.hasKey
+        }
     }
 }
 
@@ -44,15 +63,19 @@ extension AppEnvironment {
     /// Everything the live summary sends with must be in place, and the user must have agreed to send for summaries.
     func enabled() -> Bool {
         guard let env = environment, env.settings.settings.liveSummary else { return false }
-        if env.settings.settings.summaryProvider == .apiKey { env.summaryCredentials.refresh() }
-        env.jevCredentials.refresh()
+        if env.settings.settings.summaryProvider == .apiKey || env.settings.settings.liveSummaryJudge == .decisions {
+            env.summaryCredentials.refresh()
+        }
+        if env.settings.settings.liveSummaryJudge == .jev { env.jevCredentials.refresh() }
         return env.liveSummaryBlocker == nil
     }
 
     func make() -> any LiveSummarizer {
         let env = environment
+        let judge = env?.settings.settings.liveSummaryJudge ?? .jev
         return LiveSummaryService(
             model: env?.settings.settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            summarySource: env?.summaryTokenSource ?? SummaryAPIKey(), jevSource: env?.jevCredentials.source ?? SummaryAPIKey.jev)
+            summarySource: env?.summaryTokenSource ?? SummaryAPIKey(), judge: judge,
+            judgeSource: judge == .jev ? env?.jevCredentials.source ?? SummaryAPIKey.jev : env?.summaryCredentials.source ?? SummaryAPIKey())
     }
 }
