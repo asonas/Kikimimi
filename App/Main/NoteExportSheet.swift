@@ -42,6 +42,8 @@ struct NoteExportSheet: View {
                 Text(target).kikimimiText(.heading)
                 Text("\(destinationLabel(URL(fileURLWithPath: exported.path).deletingLastPathComponent())) に保存しました。")
                     .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary).help(exported.path)
+                Text(exported.path).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).textSelection(.enabled)
+                CopyPathButton(path: exported.path)
                 Button("録音に戻る", action: close).buttonStyle(KikimimiButtonStyle.primary)
             }
         }

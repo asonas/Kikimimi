@@ -142,8 +142,11 @@ struct SessionDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("\(exported.path) に書き出しました（\(SessionDate.string(exported.at))）")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).textSelection(.enabled)
-                Button("Finderで表示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: exported.path)]) }
-                    .buttonStyle(KikimimiButtonStyle.text)
+                HStack(spacing: 16) {
+                    Button("Finderで表示") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: exported.path)]) }
+                        .buttonStyle(KikimimiButtonStyle.text)
+                    CopyPathButton(path: exported.path)
+                }
             }
         }
         if state.exportOutdated {
