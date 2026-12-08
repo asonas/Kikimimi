@@ -178,13 +178,17 @@ public actor CohereEngine: TranscriptionEngine {
 
     // MARK: ModelProvider
 
-    public func status() async -> ModelStatus { installedFolder() != nil ? .ready : .notInstalled }
+    public func status() async -> ModelStatus {
+        guard installedFolder() != nil else { return .notInstalled }
+        removeOriginal()
+        return .ready
+    }
 
     /// Downloads the pinned files, checks each against its sha256, converts the weights inside the slot and writes the
     /// marker last. A second call while one runs waits for the first. Downloads stay for a retry, checked or not.
     public func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         if let installation { try await installation.value; return }
-        if installedFolder() != nil { progress(.ready); return }
+        if installedFolder() != nil { removeOriginal(); progress(.ready); return }
         let task = Task { try await performInstall(progress: progress) }
         installation = task
         do {
@@ -260,9 +264,14 @@ public actor CohereEngine: TranscriptionEngine {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(CohereInstalled(spec: spec, sizes: sizes, installedAt: Date())).write(to: marker, options: .atomic)
         // Only now: until the marker is written, a retry converts the checked checkpoint again instead of fetching it.
-        // Once it is, the model is installed whether or not this succeeds.
-        try? manager.removeItem(at: original)
+        removeOriginal()
         progress(.ready)
+    }
+
+    /// Cohere's checkpoint, once the model is installed. One left by a quit or a failed removal goes the next time the
+    /// model is found installed.
+    private func removeOriginal() {
+        try? FileManager.default.removeItem(at: folder.appendingPathComponent(CohereSpec.originalWeights))
     }
 
     /// The model's folder, when its marker names this spec and this build's weight format and every file is there at the
