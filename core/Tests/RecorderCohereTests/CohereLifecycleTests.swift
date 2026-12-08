@@ -31,13 +31,6 @@ private actor FakeSession: CohereSession {
     func unload() { unloads += 1 }
 }
 
-private final class Loads: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-    func add() { lock.withLock { count += 1 } }
-    var value: Int { lock.withLock { count } }
-}
-
 private final class FakeAudio: MonoAudioSource {
     private var samples: ArraySlice<Float>
     let estimatedSamples: Int
@@ -62,25 +55,10 @@ private func modelBase(installed: Bool = true) throws -> URL {
     return base
 }
 
-private func engine(_ base: URL, _ session: FakeSession, slot: ModelSlot = ModelSlot(), loads: Loads = Loads(),
+private func engine(_ base: URL, _ session: FakeSession, slot: ModelSlot = ModelSlot(), loads: Counter = Counter(),
                     audio: [URL: [Float]] = [:]) -> CohereEngine {
     CohereEngine(spec: .nano, base: base, slot: slot, loader: { _ in loads.add(); return session },
                  audio: { url in FakeAudio(audio[url] ?? []) })
-}
-
-private func eventually(_ predicate: () async -> Bool) async {
-    let clock = ContinuousClock(), deadline = clock.now + .seconds(3)
-    while clock.now < deadline { if await predicate() { return }; await Task.yield() }
-    Issue.record("Timed out")
-}
-
-/// Nobody holds `slot`: a new holder gets it at once.
-private func expectFree(_ slot: ModelSlot) async {
-    let acquired = Loads()
-    let taking = Task { try await slot.acquire(); acquired.add() }
-    let clock = ContinuousClock(), deadline = clock.now + .seconds(3)
-    while clock.now < deadline, acquired.value == 0 { await Task.yield() }
-    if acquired.value == 1 { await slot.release() } else { taking.cancel(); Issue.record("The slot is still held") }
 }
 
 private let remote = URL(fileURLWithPath: "/tmp/remote")
@@ -91,7 +69,7 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
 
 @Test func cohereLiveLoadWaitsWhileAnotherHolderHasTheSlot() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
-    let slot = ModelSlot(), session = FakeSession(), loads = Loads()
+    let slot = ModelSlot(), session = FakeSession(), loads = Counter()
     let live = engine(base, session, slot: slot, loads: loads).liveTranscriber()
     try await slot.acquire()
     let loading = Task { try await live.load() }
@@ -107,7 +85,7 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
 
 @Test func aCancelledCohereLiveLoadLeavesTheLineWithoutTakingTheSlot() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
-    let slot = ModelSlot(), loads = Loads()
+    let slot = ModelSlot(), loads = Counter()
     let live = engine(base, FakeSession(), slot: slot, loads: loads).liveTranscriber()
     try await slot.acquire()
     let loading = Task { try await live.load() }
@@ -121,7 +99,7 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
 
 @Test func cohereLiveLoadOfAMissingModelFailsWithoutWaitingOrLoading() async throws {
     let base = try modelBase(installed: false); defer { try? FileManager.default.removeItem(at: base) }
-    let slot = ModelSlot(), loads = Loads()
+    let slot = ModelSlot(), loads = Counter()
     try await slot.acquire()
     let live = engine(base, FakeSession(), slot: slot, loads: loads).liveTranscriber()
     await #expect(throws: TranscriberError.modelNotInstalled) { try await live.load() }
@@ -134,7 +112,7 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
 
 @Test func cohereTranscriptionWaitsForTheSlotAndLetsGoWhenDone() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
-    let slot = ModelSlot(), session = FakeSession(), loads = Loads()
+    let slot = ModelSlot(), session = FakeSession(), loads = Counter()
     let engine = engine(base, session, slot: slot, loads: loads, audio: [remote: speech])
     try await slot.acquire()
     let running = Task { try await engine.transcribe(.init(audio: .init(remote: remote), language: "ja"), progress: { _, _ in }) }
@@ -177,7 +155,7 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
 
 @Test func cohereTranscriptionOfAMissingModelFailsWithoutWaitingOrLoading() async throws {
     let base = try modelBase(installed: false); defer { try? FileManager.default.removeItem(at: base) }
-    let slot = ModelSlot(), loads = Loads()
+    let slot = ModelSlot(), loads = Counter()
     try await slot.acquire()
     let engine = engine(base, FakeSession(), slot: slot, loads: loads, audio: [remote: speech])
     await #expect(throws: TranscriberError.modelNotInstalled) {

@@ -42,7 +42,8 @@ let package = Package(
         .testTarget(name: "RecorderAudioTests", dependencies: ["RecorderAudio", "RecorderCore"]),
         .testTarget(name: "RecorderWhisperTests", dependencies: ["RecorderWhisper", "RecorderCore"],
                     exclude: ["generate-fixtures.sh"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "RecorderCohereTests", dependencies: ["RecorderCohere", "RecorderCore",
+        // RecorderWhisper only to check that a Cohere install leaves the Whisper install ready.
+        .testTarget(name: "RecorderCohereTests", dependencies: ["RecorderCohere", "RecorderCore", "RecorderWhisper",
                                                                .product(name: "MLX", package: "mlx-swift")]),
     ],
     swiftLanguageModes: [.v6]

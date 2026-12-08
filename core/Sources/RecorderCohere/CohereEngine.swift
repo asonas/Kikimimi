@@ -16,14 +16,38 @@ struct CohereSpec: Sendable, Equatable {
     let revision: String
     /// Folder under `base/Cohere/`.
     let folder: String
+    /// Cohere's bf16 checkpoint. Kept only until it is converted.
+    let weights: CohereFile
+    /// Everything else the model reads, kept as downloaded.
+    let files: [CohereFile]
 
-    static let nano = CohereSpec(repository: "CohereLabs/cohere-transcribe-2.0-nano",
-                                 revision: "5c711e69110b7a9759876fe2e1ad4d831ab7bdc8", folder: "nano")
-    static let twoB = CohereSpec(repository: "CohereLabs/cohere-transcribe-2.0",
-                                 revision: "48365bd792a8542f8a833ee468c261106a9dc80d", folder: "2b")
+    // The small files' checksums were taken from copies whose git blob ids match the pinned revision's tree. The 2B
+    // repository's processor_config.json and tokenizer.json are byte-identical to Nano's.
+    static let nano = CohereSpec(
+        repository: "CohereLabs/cohere-transcribe-2.0-nano", revision: "5c711e69110b7a9759876fe2e1ad4d831ab7bdc8", folder: "nano",
+        weights: .init(name: "model.safetensors", size: 912_147_414,
+                       sha256: "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14"),
+        files: [.init(name: "config.json", size: 1_936,
+                      sha256: "257e3681520efc671c34dc065cb04efdb93cb0688ace7654ea2662e5ee506d95"),
+                .processorConfig, .tokenizer])
+    static let twoB = CohereSpec(
+        repository: "CohereLabs/cohere-transcribe-2.0", revision: "48365bd792a8542f8a833ee468c261106a9dc80d", folder: "2b",
+        weights: .init(name: "model.safetensors", size: 4_294_823_566,
+                       sha256: "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"),
+        files: [.init(name: "config.json", size: 1_938,
+                      sha256: "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"),
+                .processorConfig, .tokenizer])
 
     /// Files an installed model's folder holds, besides the marker.
     static let installedFiles = ["model.safetensors", "config.json", "tokenizer.json", "processor_config.json"]
+    /// The converted weights. The name is the one `installedFiles` lists.
+    static let convertedWeights = "model.safetensors"
+    /// Where the downloaded checkpoint waits for conversion. MLX reads only `.safetensors` names.
+    static let originalWeights = "model.bf16.safetensors"
+
+    func url(of file: CohereFile) -> URL {
+        URL(string: "https://huggingface.co/\(repository)/resolve/\(revision)/\(file.name)")!
+    }
 
     /// Source, revision, how the weights were quantized at install, and the transcript mode.
     func identity(language: String, chunking: String) -> TranscriberIdentity {
@@ -63,14 +87,24 @@ public actor CohereEngine: TranscriptionEngine {
     nonisolated let slot: ModelSlot
     private let loader: @Sendable (URL) async throws -> any CohereSession
     private let audio: @Sendable (URL) throws -> any MonoAudioSource
+    /// (source, destination, bytes received so far): writes the whole file at `destination`.
+    private let download: @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void
+    /// (Cohere's checkpoint, destination): writes the converted weights.
+    private let convert: @Sendable (URL, URL) async throws -> Void
     private var transcribing = false
+    private var installation: Task<Void, any Error>?
 
     init(spec: CohereSpec, base: URL, slot: ModelSlot,
          loader: @escaping @Sendable (URL) async throws -> any CohereSession = { _ in
              throw TranscriberError.engine("Cohere models cannot be loaded yet")
          },
-         audio: @escaping @Sendable (URL) throws -> any MonoAudioSource = { try MonoAudioFile(url: $0) }) {
+         audio: @escaping @Sendable (URL) throws -> any MonoAudioSource = { try MonoAudioFile(url: $0) },
+         download: @escaping @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void = {
+             try await CohereDownload.fetch($0, to: $1, received: $2)
+         },
+         convert: @escaping @Sendable (URL, URL) async throws -> Void = { try CohereConversion.convert($0, to: $1) }) {
         self.spec = spec; self.slot = slot; self.loader = loader; self.audio = audio
+        self.download = download; self.convert = convert
         folder = base.appendingPathComponent("Cohere").appendingPathComponent(spec.folder)
     }
 
@@ -142,8 +176,75 @@ public actor CohereEngine: TranscriptionEngine {
 
     public func status() async -> ModelStatus { installedFolder() != nil ? .ready : .notInstalled }
 
+    /// Downloads the pinned files, checks each against its sha256, converts the weights inside the slot and writes the
+    /// marker last. A second call while one runs waits for the first. Checked downloads stay for a retry.
     public func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
-        throw TranscriberError.engine("Cohere models cannot be installed yet")
+        if let installation { try await installation.value; return }
+        if installedFolder() != nil { progress(.ready); return }
+        let task = Task { try await performInstall(progress: progress) }
+        installation = task
+        do {
+            try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            installation = nil
+        } catch { installation = nil; throw error }
+    }
+
+    private func performInstall(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
+        let manager = FileManager.default
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let marker = folder.appendingPathComponent(CohereInstalled.file)
+        if manager.fileExists(atPath: marker.path) { try manager.removeItem(at: marker) }
+
+        progress(.downloading(fraction: 0))
+        let downloads = spec.files.map { ($0, $0.name) } + [(spec.weights, CohereSpec.originalWeights)]
+        let total = Double(downloads.reduce(0) { $0 + $1.0.size })
+        var done: Int64 = 0
+        for (file, name) in downloads {
+            try Task.checkCancellation()
+            let local = folder.appendingPathComponent(name)
+            if try !file.matches(local) {
+                let partial = folder.appendingPathComponent(name + ".download")
+                try? manager.removeItem(at: partial)
+                try? manager.removeItem(at: local)
+                try await download(spec.url(of: file), partial) { [done] received in
+                    progress(.downloading(fraction: min(1, Double(done + min(received, file.size)) / total)))
+                }
+                try Task.checkCancellation()
+                guard try file.matches(partial) else {
+                    try? manager.removeItem(at: partial)
+                    throw TranscriberError.engine("\(file.name) from \(spec.repository) does not match its pinned sha256")
+                }
+                try manager.moveItem(at: partial, to: local)
+            }
+            done += file.size
+            progress(.downloading(fraction: Double(done) / total))
+        }
+
+        progress(.optimizing)
+        try Task.checkCancellation()
+        let original = folder.appendingPathComponent(CohereSpec.originalWeights)
+        let converted = folder.appendingPathComponent(CohereSpec.convertedWeights)
+        let partial = folder.appendingPathComponent("model.partial.safetensors")
+        try await slot.acquire()
+        do {
+            try? manager.removeItem(at: partial)
+            try await convert(original, partial)
+            try Task.checkCancellation()
+            if manager.fileExists(atPath: converted.path) { try manager.removeItem(at: converted) }
+            try manager.moveItem(at: partial, to: converted)
+        } catch {
+            try? manager.removeItem(at: partial)
+            await slot.release()
+            throw error
+        }
+        await slot.release()
+        try manager.removeItem(at: original)
+
+        try Task.checkCancellation()
+        let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(CohereInstalled(spec: spec, installedAt: Date())).write(to: marker, options: .atomic)
+        progress(.ready)
     }
 
     /// The model's folder, when its marker names this spec and this build's weight format and every file is there.
