@@ -16,7 +16,7 @@ struct CohereSpec: Sendable, Equatable {
     let revision: String
     /// Folder under `base/Cohere/`.
     let folder: String
-    /// Cohere's bf16 checkpoint. Kept only until it is converted.
+    /// Cohere's bf16 checkpoint. Kept only until the model is installed.
     let weights: CohereFile
     /// Everything else the model reads, kept as downloaded.
     let files: [CohereFile]
@@ -177,7 +177,7 @@ public actor CohereEngine: TranscriptionEngine {
     public func status() async -> ModelStatus { installedFolder() != nil ? .ready : .notInstalled }
 
     /// Downloads the pinned files, checks each against its sha256, converts the weights inside the slot and writes the
-    /// marker last. A second call while one runs waits for the first. Checked downloads stay for a retry.
+    /// marker last. A second call while one runs waits for the first. Downloads stay for a retry, checked or not.
     public func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         if let installation { try await installation.value; return }
         if installedFolder() != nil { progress(.ready); return }
@@ -203,16 +203,19 @@ public actor CohereEngine: TranscriptionEngine {
             try Task.checkCancellation()
             let local = folder.appendingPathComponent(name)
             if try !file.matches(local) {
-                let partial = folder.appendingPathComponent(name + ".download")
-                try? manager.removeItem(at: partial)
                 try? manager.removeItem(at: local)
-                try await download(spec.url(of: file), partial) { [done] received in
-                    progress(.downloading(fraction: min(1, Double(done + min(received, file.size)) / total)))
-                }
-                try Task.checkCancellation()
-                guard try file.matches(partial) else {
+                let partial = folder.appendingPathComponent(name + ".download")
+                // A finished download whose check was cancelled is still whole.
+                if try !file.matches(partial) {
                     try? manager.removeItem(at: partial)
-                    throw TranscriberError.engine("\(file.name) from \(spec.repository) does not match its pinned sha256")
+                    try await download(spec.url(of: file), partial) { [done] received in
+                        progress(.downloading(fraction: min(1, Double(done + min(received, file.size)) / total)))
+                    }
+                    try Task.checkCancellation()
+                    guard try file.matches(partial) else {
+                        try? manager.removeItem(at: partial)
+                        throw TranscriberError.engine("\(file.name) from \(spec.repository) does not match its pinned sha256")
+                    }
                 }
                 try manager.moveItem(at: partial, to: local)
             }
@@ -238,12 +241,14 @@ public actor CohereEngine: TranscriptionEngine {
             throw error
         }
         await slot.release()
-        try manager.removeItem(at: original)
 
         try Task.checkCancellation()
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(CohereInstalled(spec: spec, installedAt: Date())).write(to: marker, options: .atomic)
+        // Only now: until the marker is written, a retry converts the checked checkpoint again instead of fetching it.
+        // Once it is, the model is installed whether or not this succeeds.
+        try? manager.removeItem(at: original)
         progress(.ready)
     }
 

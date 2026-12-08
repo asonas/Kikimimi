@@ -169,6 +169,24 @@ func aFailedOrCancelledStepLeavesNoMarker(at step: InstallStep, cancelled: Bool)
     #expect(await fake.conversions.count == 2)
 }
 
+// Cancelling while a finished download is checked leaves it whole on disk. A retry checks it instead of fetching the
+// checkpoint again, and still fetches one that does not match.
+@Test func aRetryChecksADownloadLeftBehindInsteadOfFetchingItAgain() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let folder = base.appendingPathComponent("Cohere/nano")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try contents["model.safetensors"]!.write(to: folder.appendingPathComponent(CohereSpec.originalWeights + ".download"))
+    var corrupt = contents["tokenizer.json"]!
+    corrupt[0] ^= 0xff
+    try corrupt.write(to: folder.appendingPathComponent("tokenizer.json.download"))
+    let fake = FakeInstaller(base: base)
+    let engine = engine(base, fake)
+    try await engine.install(progress: { _ in })
+    #expect(await engine.status() == .ready)
+    #expect(await fake.downloads == ["config.json", "processor_config.json", "tokenizer.json"])
+    #expect(await fake.conversions.count == 1)
+}
+
 @Test func cohereInstallConvertsOnlyWhileHoldingTheSlot() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
     let fake = FakeInstaller(base: base), slot = ModelSlot(), statuses = Statuses()
