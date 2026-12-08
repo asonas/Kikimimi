@@ -5,7 +5,8 @@ import RecorderCore
 
 /// One loaded model: features, greedy decoding in the clean transcript mode, and the port's segment values.
 actor CohereMLXSession: CohereSession {
-    /// MLX keeps freed buffers for reuse up to this many bytes. Process-wide, so it is set here and nowhere else.
+    /// MLX keeps freed buffers for reuse up to this many bytes. Process-wide: set before a session's MLX work and before
+    /// a conversion's.
     static let cacheLimit = 256 << 20
     /// The reference generation config's `max_length`, prompt included.
     static let maxTokens = 512

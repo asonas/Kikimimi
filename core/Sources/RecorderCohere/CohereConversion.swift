@@ -16,6 +16,14 @@ enum CohereConversion {
 
     /// One tensor at a time, so the checkpoint is never in memory whole.
     static func convert(_ source: URL, to destination: URL) throws {
+        Memory.cacheLimit = CohereMLXSession.cacheLimit
+        // Once `convertTensors` has returned, its arrays are freed, so this empties what they held. Also on throw: the
+        // slot goes to the next model either way.
+        defer { Memory.clearCache() }
+        try convertTensors(source, to: destination)
+    }
+
+    private static func convertTensors(_ source: URL, to destination: URL) throws {
         var original = try loadArrays(url: source)
         var converted: [String: MLXArray] = [:]
         for name in original.keys.sorted() {
@@ -28,7 +36,6 @@ enum CohereConversion {
         try Task.checkCancellation()
         try save(arrays: converted, metadata: ["format": "\(CohereInstalled.currentFormat)",
                                                "quantization": "affine bits=\(bits) group_size=\(groupSize)"], url: destination)
-        Memory.clearCache()
     }
 
     static func keeps(_ name: String) -> Bool {
