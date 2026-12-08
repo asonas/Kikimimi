@@ -218,14 +218,17 @@ public final class TranscriptionService {
     /// nil means the recording runs without a live transcript.
     public func liveTranscriber(for choice: LiveModelChoice) -> (any LiveTranscriber)? {
         guard case .model(let model) = choice, status(of: model) == .ready else { return nil }
-        return MissingModelReporter(wrapped: engines[model].liveTranscriber()) { [weak self] in self?.modelFoundMissing(model) }
+        return MissingModelReporter(wrapped: engines[model].liveTranscriber()) { [weak self] in
+            self?.modelFoundMissing(model)
+            self?.schedule()
+        }
     }
 
-    /// A model used only for the live transcript has no job to report it missing, so its live load does.
+    /// From a live load, as a model used only for the live transcript has no job to report it, or from a job. Not while
+    /// the model installs: the install reports its own status.
     private func modelFoundMissing(_ model: TranscriptionModel) {
         guard installs[model] == nil else { return }
         statuses[model] = .notInstalled
-        schedule()
     }
 
     /// Idempotent: enqueueing a session that is already queued/running is a no-op; one that is `.transcribed` re-transcribes
@@ -350,7 +353,7 @@ public final class TranscriptionService {
             let cancelled = Task.isCancelled
             if cancelled { finish(ref, token: token, state: .queued, remove: removeWhenCancelled) }
             else if (error as? TranscriberError) == .modelNotInstalled {
-                statuses[model] = .notInstalled
+                modelFoundMissing(model)
                 finish(ref, token: token, state: .queued)
             } else { finish(ref, token: token, state: .failed(String(describing: error))) }
         }

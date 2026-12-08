@@ -505,6 +505,34 @@ private struct FakeEngine: TranscriptionEngine {
     #expect(service.status(of: .whisperTurbo) == .ready)
 }
 
+// The live transcript and a running job find the same model missing. The live report comes first and the user installs
+// it again: the job's report must not put it back to not installed while it downloads.
+@Test @MainActor func aJobFindingItsModelMissingLeavesAnInstallUnderWayAsItIs() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let nano = FakeSessionTranscriber(model: "nano"), nanoModels = FakeModels()
+    await nano.configure(blocks: true, failure: .modelNotInstalled)
+    await nanoModels.configure(delay: true)
+    let service = makeService(store, engines: [
+        .whisperTurbo: FakeEngine(session: FakeSessionTranscriber(model: "whisper"), models: FakeModels()),
+        .cohereNano: FakeEngine(session: nano, models: nanoModels, liveFailure: .modelNotInstalled),
+    ], after: AfterChoice(.cohereNano))
+    service.enqueue(ref)
+    await waitFor { await nano.requests.count == 1 }
+    let live = try #require(service.liveTranscriber(for: .model(.cohereNano)))
+    await #expect(throws: TranscriberError.modelNotInstalled) { try await live.load() }
+    let install = Task { await service.installModel(.cohereNano) }
+    await waitFor { service.status(of: .cohereNano) == .downloading(fraction: 0.5) }
+
+    await nano.release(1)
+    await waitFor { jobState(service, ref) == .waiting(.modelNotReady(.cohereNano)) }
+    #expect(service.status(of: .cohereNano) == .downloading(fraction: 0.5))
+
+    await nano.configure()
+    await nanoModels.release(); await install.value
+    await waitFor { jobState(service, ref) == .done }
+}
+
 @Test @MainActor func transcriptionMissingAudioFailsWithoutReplacingPreviousSegments() async throws {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
