@@ -310,11 +310,12 @@ private func waitForGate(_ gate: InstallerGate) async {
     await #expect(throws: (any Error).self) { try await LocalWhisperTokenizer.load(from: base) }
 }
 
-@Test func localTokenizerLoadsSyntheticFilesAndPreservesTokenGroups() async throws {
-    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
-    let specials = ["<|endoftext|>", "<|en|>", "<|ja|>", "<|nospeech|>", "<|notimestamps|>",
-                    "<|startofprev|>", "<|startoftranscript|>", "<|transcribe|>", "<|translate|>", "<|0.00|>"]
-    // Complete GPT-2 byte alphabet, with no merges, to exercise multi-token Japanese UTF-8.
+private let whisperSpecials = ["<|endoftext|>", "<|en|>", "<|ja|>", "<|nospeech|>", "<|notimestamps|>",
+                                "<|startofprev|>", "<|startoftranscript|>", "<|transcribe|>", "<|translate|>", "<|0.00|>"]
+
+/// Writes a tokenizer with `specials` from id 256, after the complete GPT-2 byte alphabet with no merges, which
+/// exercises multi-token Japanese UTF-8.
+private func writeTokenizer(to base: URL, specials: [String] = whisperSpecials) throws {
     let direct = Array(33...126) + Array(161...172) + Array(174...255)
     var alphabet = Dictionary(uniqueKeysWithValues: direct.map { ($0, $0) })
     var next = 256
@@ -330,6 +331,11 @@ private func waitForGate(_ gate: InstallerGate) async {
     try JSONSerialization.data(withJSONObject: data).write(to: base.appendingPathComponent("tokenizer.json"))
     try Data(#"{"tokenizer_class":"WhisperTokenizer","clean_up_tokenization_spaces":false}"#.utf8)
         .write(to: base.appendingPathComponent("tokenizer_config.json"))
+}
+
+@Test func localTokenizerLoadsSyntheticFilesAndPreservesTokenGroups() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    try writeTokenizer(to: base)
     let tokenizer = try await LocalWhisperTokenizer.load(from: base)
     #expect(tokenizer.specialTokens.endToken == 256)
     #expect(tokenizer.allLanguageTokens == [257, 258])
@@ -340,4 +346,17 @@ private func waitForGate(_ gate: InstallerGate) async {
         #expect(split.words.joined() == text)
         #expect(split.wordTokens.flatMap { $0 } == ids)
     }
+}
+
+// Every file is there, so the model is installed and installing returns at once. Saying it is not would offer that
+// install, and the live transcript and the after-recording job would fail the same way after it.
+@Test func aTokenizerWithoutAWhisperTokenIsBrokenNotMissing() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let (folder, tokenizer) = try modelFiles(base)
+    try writeMarker(base, folder: folder, tokenizer: tokenizer)
+    try writeTokenizer(to: tokenizer, specials: whisperSpecials.filter { $0 != "<|nospeech|>" })
+    #expect(await WhisperKitEngine(base: base, variant: variant, slot: ModelSlot()).status() == .ready)
+
+    let error = await #expect(throws: TranscriberError.self) { try await LocalWhisperTokenizer.load(from: tokenizer) }
+    #expect(error != nil && error != .modelNotInstalled)
 }

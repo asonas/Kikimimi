@@ -4,10 +4,15 @@ import RecorderCore
 import WhisperKit
 
 /// Override the SDK's Hub fallback. A broken or missing local tokenizer must fail closed.
+///
+/// Files that are there but do not load throw `.engine`, not `.modelNotInstalled`: the install checks only that they are
+/// there, so it would return at once and the failure would repeat.
 final class OfflineWhisperKit: WhisperKit {
     override func loadTokenizerIfNeeded() async throws {
         guard tokenizer == nil else { return }
-        guard let folder = tokenizerFolder, let logits = textDecoder.logitsSize else { throw TranscriberError.modelNotInstalled }
+        guard let folder = tokenizerFolder, let logits = textDecoder.logitsSize else {
+            throw TranscriberError.engine("WhisperKit has no tokenizer folder or no loaded text decoder")
+        }
         textDecoder.isModelMultilingual = logits != 51864
         tokenizer = try await LocalWhisperTokenizer.load(from: folder)
     }
@@ -27,12 +32,12 @@ struct LocalWhisperTokenizer: WhisperTokenizer {
 
     private init(_ tokenizer: TokenizerWrapper) throws {
         func token(_ name: String) throws -> Int {
-            guard let id = tokenizer.convertTokenToId(name) else { throw TranscriberError.modelNotInstalled }
+            guard let id = tokenizer.convertTokenToId(name) else { throw TranscriberError.engine("The Whisper tokenizer has no \(name)") }
             return id
         }
         let end = try token("<|endoftext|>"), time = try token("<|0.00|>")
         guard time > end, time - end < 10000, let space = tokenizer.encode(text: " ", addSpecialTokens: false).first else {
-            throw TranscriberError.modelNotInstalled
+            throw TranscriberError.engine("The Whisper tokenizer does not lay out Whisper's special tokens")
         }
         self.tokenizer = tokenizer
         specialTokens = try SpecialTokens(endToken: end, englishToken: token("<|en|>"), noSpeechToken: token("<|nospeech|>"),
