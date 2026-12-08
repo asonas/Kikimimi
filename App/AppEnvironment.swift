@@ -5,6 +5,7 @@ import AppKit
 import OSLog
 import Observation
 import RecorderAudio
+import RecorderCohere
 import RecorderCore
 import RecorderWhisper
 import RecorderSummary
@@ -96,9 +97,12 @@ final class AppEnvironment {
         FileHandle.standardError.write(Data("MODEL variant=\(variant) override=\(override != nil)\n".utf8))
         #endif
         let slot = ModelSlot()
+        let models = support.appendingPathComponent("Models")
         let engines = TranscriptionEngines { model in
             switch model {
-            case .whisperTurbo: LiveWhisper.engine(base: support.appendingPathComponent("Models"), slot: slot, variant: variant)
+            case .whisperTurbo: LiveWhisper.engine(base: models, slot: slot, variant: variant)
+            case .cohereNano: CohereMLX.nano(base: models, slot: slot)
+            case .cohere2B: CohereMLX.twoB(base: models, slot: slot)
             }
         }
         let transcription = TranscriptionService(store: store, engines: engines,
@@ -162,7 +166,8 @@ final class AppEnvironment {
     //   store      = SessionStore(root:)
     //   finalizer  = SessionFinalizer(store: store, audio: LiveAudio.finalizer())
     //   slot       = ModelSlot()                                                                  // one for every engine
-    //   engines    = TranscriptionEngines { LiveWhisper.engine(base: .../Models, slot: slot, variant: settings.modelVariant) }
+    //   engines    = TranscriptionEngines { switch $0 { case .whisperTurbo: LiveWhisper.engine(base: .../Models, slot: slot, variant: settings.modelVariant)
+    //                                               case .cohereNano, .cohere2B: CohereMLX.nano/twoB(base: .../Models, slot: slot) } }
     //   transcription = TranscriptionService(store:, engines: engines, afterModel: { .whisperTurbo }, language: { settings.language })
     //   readiness  = ReadinessModel(probe: LiveAudio.permissions(), devices: LiveAudio.devices(), mic: { settings.mic },
     //                  requestedScreenBefore: settings.screenCaptureRequested, relaunch: { Self.relaunch() })

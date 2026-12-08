@@ -4,6 +4,10 @@ import Foundation
 public enum TranscriptionModel: String, Sendable, Codable, CaseIterable {
     /// Whisper large-v3-turbo through WhisperKit (Core ML).
     case whisperTurbo
+    /// Cohere Transcribe 2 Nano (450M) through MLX.
+    case cohereNano
+    /// Cohere Transcribe 2 (2B) through MLX.
+    case cohere2B
 }
 
 /// What the live role runs: no live transcript, or one model.

@@ -7,3 +7,4 @@ It includes the following third-party software, each under the MIT License:
 
 - WhisperKit (https://github.com/argmaxinc/WhisperKit)
 - Sparkle (https://github.com/sparkle-project/Sparkle)
+- MLX Swift (https://github.com/ml-explore/mlx-swift)

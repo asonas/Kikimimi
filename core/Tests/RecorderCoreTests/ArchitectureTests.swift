@@ -61,7 +61,7 @@ private func sourceTokens(_ source: String) -> [SourceToken] {
 
 private func architectureViolations(_ source: String, pureCore: Bool) -> [String] {
     let tokens = sourceTokens(source)
-    let banned = Set(["AVFoundation", "CoreAudio", "ScreenCaptureKit", "AppKit", "SwiftUI", "WhisperKit"])
+    let banned = Set(["AVFoundation", "CoreAudio", "ScreenCaptureKit", "AppKit", "SwiftUI", "WhisperKit", "MLX", "MLXNN", "MLXFast"])
     let importKinds = Set(["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"])
     let filenames = ["meta.json", "segments.json", "transcript.md", "transcript.prev.md", "capture.lock", ".spool.caf", ".m4a", "notes.jsonl", "references.json", "edits.jsonl", "live.jsonl", "live-summary.md"]
     var violations: [String] = []
@@ -122,4 +122,5 @@ private func architectureViolations(_ source: String, pureCore: Bool) -> [String
     #expect(architectureViolations(source, pureCore: true).count == 2)
     #expect(architectureViolations(source, pureCore: false).count == 1)
     #expect(architectureViolations("let bad = \"segments.json\"", pureCore: true).count == 1)
+    #expect(architectureViolations("import MLX\nimport struct MLXNN.Linear\nimport MLXFast", pureCore: true).count == 3)
 }

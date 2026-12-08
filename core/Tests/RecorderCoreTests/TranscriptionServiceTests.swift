@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import RecorderCore
 
@@ -57,6 +58,7 @@ private actor FakeModels: ModelProvider {
 }
 
 private actor FakeSessionTranscriber: Transcriber {
+    let model: String
     var requests: [TranscribeRequest] = []
     var output = defaultOutput
     var failure: TranscriberError?
@@ -66,8 +68,9 @@ private actor FakeSessionTranscriber: Transcriber {
     var callbacks: [Int: @Sendable (Track, Double) -> Void] = [:]
     var active = 0
     var maxActive = 0
+    init(model: String = "fake") { self.model = model }
     nonisolated func identity(language: String) -> TranscriberIdentity {
-        .init(engine: "fake", engineVersion: "1", model: "fake", language: language, chunking: "vad")
+        .init(engine: "fake", engineVersion: "1", model: model, language: language, chunking: "vad")
     }
     func configure(blocks: Bool = false, ignoresCancellation: Bool = false, failure: TranscriberError? = nil,
                    output: PerTrack<[EngineSegmentDTO]> = defaultOutput) {
@@ -103,6 +106,16 @@ actor StubLiveTranscriber: LiveTranscriber {
     func unload() async {}
 }
 
+private struct NamedLiveTranscriber: LiveTranscriber {
+    let model: String
+    func identity(language: String) -> TranscriberIdentity {
+        .init(engine: "fake", engineVersion: "1", model: model, language: language, chunking: "utterance")
+    }
+    func load() async throws {}
+    func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] { [] }
+    func unload() async {}
+}
+
 /// Joins the session fake and the model fake into one engine.
 private struct FakeEngine: TranscriptionEngine {
     let session: FakeSessionTranscriber
@@ -114,13 +127,27 @@ private struct FakeEngine: TranscriptionEngine {
     }
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
-    func liveTranscriber() -> any LiveTranscriber { StubLiveTranscriber() }
+    func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model) }
 }
 
+/// Whisper runs on `session` and `models`; every other model is not installed.
 @MainActor private func makeService(_ store: SessionStore, _ session: FakeSessionTranscriber,
                                     _ models: FakeModels = FakeModels()) -> TranscriptionService {
-    TranscriptionService(store: store, engines: .init { _ in FakeEngine(session: session, models: models) },
-                         afterModel: { .whisperTurbo }, language: { "ja" })
+    makeService(store, engines: [.whisperTurbo: FakeEngine(session: session, models: models)], after: AfterChoice(.whisperTurbo))
+}
+
+/// A model missing from `engines` is not installed.
+@MainActor private func makeService(_ store: SessionStore, engines: [TranscriptionModel: FakeEngine],
+                                    after: AfterChoice) -> TranscriptionService {
+    TranscriptionService(store: store, engines: .init { model in
+        engines[model] ?? FakeEngine(session: FakeSessionTranscriber(model: model.rawValue), models: FakeModels(ready: false))
+    }, afterModel: { after.model }, language: { "ja" })
+}
+
+/// The after-recording setting, observable as the app's settings are.
+@MainActor @Observable private final class AfterChoice {
+    var model: TranscriptionModel
+    init(_ model: TranscriptionModel) { self.model = model }
 }
 
 @MainActor private func waitFor(_ condition: @MainActor () async -> Bool) async {
@@ -352,6 +379,106 @@ private struct FakeEngine: TranscriptionEngine {
     #expect(service.status(of: .whisperTurbo) == .ready)
     #expect(service.liveTranscriber(for: .model(.whisperTurbo)) != nil)
     #expect(service.liveTranscriber(for: .off) == nil)
+}
+
+// MARK: - Two models
+
+@Test @MainActor func afterRecordingJobRunsOnTheAfterModelAndSavesItsProvenance() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let whisper = FakeSessionTranscriber(model: "whisper"), nano = FakeSessionTranscriber(model: "nano")
+    let service = makeService(store, engines: [.whisperTurbo: FakeEngine(session: whisper, models: FakeModels()),
+                                               .cohereNano: FakeEngine(session: nano, models: FakeModels())],
+                              after: AfterChoice(.cohereNano))
+    service.enqueue(ref)
+    await waitFor { jobState(service, ref) == .done }
+    #expect(try await store.segments(of: ref)?.transcriber.model == "nano")
+    #expect(await nano.requests.count == 1)
+    #expect(await whisper.requests.isEmpty)
+}
+
+@Test @MainActor func aJobFinishesOnTheModelItStartedWithWhenTheChoiceChanges() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let whisper = FakeSessionTranscriber(model: "whisper"), nano = FakeSessionTranscriber(model: "nano")
+    await nano.configure(blocks: true)
+    let after = AfterChoice(.cohereNano)
+    let service = makeService(store, engines: [.whisperTurbo: FakeEngine(session: whisper, models: FakeModels()),
+                                               .cohereNano: FakeEngine(session: nano, models: FakeModels())], after: after)
+    service.enqueue(ref)
+    await waitFor { await nano.gates[1] != nil }
+    after.model = .whisperTurbo
+    for _ in 0..<100 { await Task.yield() }
+    await nano.release(1)
+    await waitFor { jobState(service, ref) == .done }
+    #expect(try await store.segments(of: ref)?.transcriber.model == "nano")
+    #expect(await whisper.requests.isEmpty)
+}
+
+@Test @MainActor func liveTranscriberComesFromTheChosenModelOnlyWhenItIsInstalled() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let service = makeService(SessionStore(root: root),
+                              engines: [.whisperTurbo: FakeEngine(session: FakeSessionTranscriber(model: "whisper"), models: FakeModels())],
+                              after: AfterChoice(.whisperTurbo))
+    await waitFor { service.status(of: .whisperTurbo) == .ready }
+    #expect(service.liveTranscriber(for: .model(.whisperTurbo))?.identity(language: "ja").model == "whisper")
+    #expect(service.liveTranscriber(for: .model(.cohereNano)) == nil)
+}
+
+// Another installed model does not stand in for the chosen one. Installing it, even asked twice, downloads once and runs
+// the job once, on that model.
+@Test @MainActor func aJobWaitsForTheAfterModelAndRunsOnceItIsInstalled() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let whisper = FakeSessionTranscriber(model: "whisper"), nano = FakeSessionTranscriber(model: "nano")
+    let nanoModels = FakeModels(ready: false)
+    await nanoModels.configure(delay: true)
+    let service = makeService(store, engines: [.whisperTurbo: FakeEngine(session: whisper, models: FakeModels()),
+                                               .cohereNano: FakeEngine(session: nano, models: nanoModels)],
+                              after: AfterChoice(.cohereNano))
+    await waitFor { service.status(of: .whisperTurbo) == .ready }
+    service.enqueue(ref)
+    #expect(jobState(service, ref) == .waiting(.modelNotReady(.cohereNano)))
+    let install = Task { await service.installModel(.cohereNano) }
+    await waitFor { await nanoModels.gate != nil }
+    let duplicate = Task { await service.installModel(.cohereNano) }
+    #expect(await nano.requests.isEmpty)
+    await nanoModels.release(); await install.value; await duplicate.value
+    await waitFor { jobState(service, ref) == .done }
+    #expect(await nanoModels.installs == 1)
+    #expect(await nano.requests.count == 1)
+    #expect(await whisper.requests.isEmpty)
+}
+
+@Test @MainActor func switchingTheAfterModelToAnInstalledOneRunsTheWaitingJobAtOnce() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let whisper = FakeSessionTranscriber(model: "whisper")
+    let after = AfterChoice(.cohereNano)
+    let service = makeService(store, engines: [.whisperTurbo: FakeEngine(session: whisper, models: FakeModels())], after: after)
+    await waitFor { service.status(of: .whisperTurbo) == .ready }
+    service.enqueue(ref)
+    #expect(jobState(service, ref) == .waiting(.modelNotReady(.cohereNano)))
+    after.model = .whisperTurbo
+    await waitFor { jobState(service, ref) == .done }
+    #expect(try await store.segments(of: ref)?.transcriber.model == "whisper")
+}
+
+@Test @MainActor func aModelFoundMissingInAJobGoesBackToNotInstalledAlone() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let nano = FakeSessionTranscriber(model: "nano")
+    await nano.configure(failure: .modelNotInstalled)
+    let service = makeService(store, engines: [.whisperTurbo: FakeEngine(session: FakeSessionTranscriber(model: "whisper"), models: FakeModels()),
+                                               .cohereNano: FakeEngine(session: nano, models: FakeModels())],
+                              after: AfterChoice(.cohereNano))
+    service.enqueue(ref)
+    await waitFor {
+        let count = await nano.requests.count
+        return count == 1 && jobState(service, ref) == .waiting(.modelNotReady(.cohereNano))
+    }
+    #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(service.status(of: .whisperTurbo) == .ready)
 }
 
 @Test @MainActor func transcriptionMissingAudioFailsWithoutReplacingPreviousSegments() async throws {

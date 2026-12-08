@@ -179,6 +179,18 @@ public final class TranscriptionService {
             self.statuses = read; self.initialized = true
             self.schedule()
         }
+        followAfterModel()
+    }
+
+    /// Jobs waiting for one model follow a new after-recording choice at once. `onChange` runs before the new value is
+    /// readable, so the schedule runs on the next turn of the main actor.
+    private func followAfterModel() {
+        withObservationTracking { _ = afterModel() } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.followAfterModel()
+                self?.schedule()
+            }
+        }
     }
 
     /// Every model's status, read from disk at init. `.notInstalled` until that read finished.

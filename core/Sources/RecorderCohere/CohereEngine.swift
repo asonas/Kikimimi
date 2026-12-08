@@ -1,0 +1,213 @@
+import Foundation
+import RecorderCore
+
+public enum CohereMLX {
+    /// Each model installs under `base/Cohere/<name>/` with its own `installed.json`. Whisper's marker at
+    /// `base/installed.json` is never touched. `slot` is the app's one `ModelSlot`, shared with every other engine.
+    public static func nano(base: URL, slot: ModelSlot) -> CohereEngine { CohereEngine(spec: .nano, base: base, slot: slot) }
+    public static func twoB(base: URL, slot: ModelSlot) -> CohereEngine { CohereEngine(spec: .twoB, base: base, slot: slot) }
+}
+
+/// Pinned source of one model and where it installs.
+struct CohereSpec: Sendable, Equatable {
+    /// Hugging Face repository of Cohere's original weights.
+    let repository: String
+    /// Full commit hash every file is fetched at.
+    let revision: String
+    /// Folder under `base/Cohere/`.
+    let folder: String
+
+    static let nano = CohereSpec(repository: "CohereLabs/cohere-transcribe-2.0-nano",
+                                 revision: "5c711e69110b7a9759876fe2e1ad4d831ab7bdc8", folder: "nano")
+    static let twoB = CohereSpec(repository: "CohereLabs/cohere-transcribe-2.0",
+                                 revision: "48365bd792a8542f8a833ee468c261106a9dc80d", folder: "2b")
+
+    /// Files an installed model's folder holds, besides the marker.
+    static let installedFiles = ["model.safetensors", "config.json", "tokenizer.json", "processor_config.json"]
+
+    /// Source, revision, how the weights were quantized at install, and the transcript mode.
+    func identity(language: String, chunking: String) -> TranscriberIdentity {
+        TranscriberIdentity(engine: "mlx-swift", engineVersion: "0.33.0",
+                            model: "\(repository)@\(revision.prefix(7)) q8g64 clean", language: language, chunking: chunking)
+    }
+}
+
+/// `installed.json`, written after every other file of the model.
+struct CohereInstalled: Codable, Equatable {
+    static let file = "installed.json"
+    /// The layout of the converted weights this build reads. A marker of another format is not installed.
+    static let currentFormat = 1
+    var repository: String
+    var revision: String
+    var format: Int
+    var installedAt: Date
+
+    init(spec: CohereSpec, installedAt: Date) {
+        repository = spec.repository; revision = spec.revision; format = Self.currentFormat; self.installedAt = installedAt
+    }
+}
+
+/// Loaded weights. MLX stays behind this boundary, which also lets the lifecycle be tested without Metal.
+protocol CohereSession: Sendable {
+    /// At most `CohereWindows.maxSamples` of 16 kHz mono. One segment for the whole input with times relative to its
+    /// first sample, or none when the model heard no words.
+    func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO]
+    func unload() async
+}
+
+/// One Cohere Transcribe 2 model. Same lifecycle as WhisperKitEngine: one load per session inside the slot, unloaded
+/// before returning, also on throw and cancel.
+public actor CohereEngine: TranscriptionEngine {
+    private let spec: CohereSpec
+    private let folder: URL
+    nonisolated let slot: ModelSlot
+    private let loader: @Sendable (URL) async throws -> any CohereSession
+    private let audio: @Sendable (URL) throws -> any MonoAudioSource
+    private var transcribing = false
+
+    init(spec: CohereSpec, base: URL, slot: ModelSlot,
+         loader: @escaping @Sendable (URL) async throws -> any CohereSession = { _ in
+             throw TranscriberError.engine("Cohere models cannot be loaded yet")
+         },
+         audio: @escaping @Sendable (URL) throws -> any MonoAudioSource = { try MonoAudioFile(url: $0) }) {
+        self.spec = spec; self.slot = slot; self.loader = loader; self.audio = audio
+        folder = base.appendingPathComponent("Cohere").appendingPathComponent(spec.folder)
+    }
+
+    public nonisolated func identity(language: String) -> TranscriberIdentity {
+        spec.identity(language: language, chunking: CohereWindows.chunking)
+    }
+
+    /// Uses the model this engine installed and shares its `ModelSlot`.
+    public nonisolated func liveTranscriber() -> any LiveTranscriber {
+        CohereLiveTranscriber(slot: slot, spec: spec, loader: loader, folder: {
+            guard let folder = await self.installedFolder() else { throw TranscriberError.modelNotInstalled }
+            return folder
+        })
+    }
+
+    /// Remote then self, each track's windows in order. Segment times are in the track file's own time.
+    public func transcribe(_ request: TranscribeRequest,
+                           progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]> {
+        guard !transcribing else { throw TranscriberError.engine("Transcription already active") }
+        transcribing = true
+        defer { transcribing = false }
+        var session: (any CohereSession)?
+        var holding = false
+        do {
+            try Task.checkCancellation()
+            guard let folder = installedFolder() else { throw TranscriberError.modelNotInstalled }
+            try await slot.acquire()
+            holding = true
+            try Task.checkCancellation()
+            let loaded = try await loader(folder)
+            session = loaded
+            var out = PerTrack<[EngineSegmentDTO]>()
+            for track in [Track.remote, .me] {
+                guard let url = request.audio[track] else { continue }
+                out[track] = try await transcribe(url, track: track, with: loaded, language: request.language,
+                                                  progress: progress)
+            }
+            session = nil
+            await loaded.unload()
+            holding = false
+            await slot.release()
+            try Task.checkCancellation()
+            return out
+        } catch {
+            await session?.unload()
+            if holding { await slot.release() }
+            throw (error is CancellationError || Task.isCancelled) ? TranscriberError.cancelled : error
+        }
+    }
+
+    private func transcribe(_ url: URL, track: Track, with session: any CohereSession, language: String,
+                            progress: @escaping @Sendable (Track, Double) -> Void) async throws -> [EngineSegmentDTO] {
+        let source = try audio(url)
+        let total = Double(max(1, source.estimatedSamples))
+        var windows = CohereWindows()
+        var segments: [EngineSegmentDTO] = []
+        progress(track, 0)
+        while let window = try windows.next(from: source) {
+            try Task.checkCancellation()
+            if !window.isSilent { segments += window.placed(try await session.transcribe(window.samples, language: language)) }
+            progress(track, min(1.0.nextDown, Double(window.end) / total))
+        }
+        try Task.checkCancellation()
+        progress(track, 1)
+        return segments
+    }
+
+    // MARK: ModelProvider
+
+    public func status() async -> ModelStatus { installedFolder() != nil ? .ready : .notInstalled }
+
+    public func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
+        throw TranscriberError.engine("Cohere models cannot be installed yet")
+    }
+
+    /// The model's folder, when its marker names this spec and this build's weight format and every file is there.
+    func installedFolder() -> URL? {
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent(CohereInstalled.file)),
+              let marker = try? decoder.decode(CohereInstalled.self, from: data),
+              marker.repository == spec.repository, marker.revision == spec.revision,
+              marker.format == CohereInstalled.currentFormat else { return nil }
+        for name in CohereSpec.installedFiles {
+            let values = try? folder.appendingPathComponent(name).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true, (values?.fileSize ?? 0) > 0 else { return nil }
+        }
+        return folder
+    }
+}
+
+/// One recording's live transcriber. Waits for the slot while another model is loaded.
+actor CohereLiveTranscriber: LiveTranscriber {
+    private let slot: ModelSlot
+    private let spec: CohereSpec
+    private let loader: @Sendable (URL) async throws -> any CohereSession
+    private let folder: @Sendable () async throws -> URL
+    private var session: (any CohereSession)?
+    private var holding = false
+
+    init(slot: ModelSlot, spec: CohereSpec, loader: @escaping @Sendable (URL) async throws -> any CohereSession,
+         folder: @escaping @Sendable () async throws -> URL) {
+        self.slot = slot; self.spec = spec; self.loader = loader; self.folder = folder
+    }
+
+    nonisolated func identity(language: String) -> TranscriberIdentity {
+        spec.identity(language: language, chunking: "utterance")
+    }
+
+    /// `load` and `unload` are called by one task in turn, never concurrently.
+    func load() async throws {
+        guard !holding else { return }
+        let folder = try await self.folder()
+        try await slot.acquire()
+        holding = true
+        do {
+            try Task.checkCancellation()
+            session = try await loader(folder)
+        } catch {
+            holding = false
+            await slot.release()
+            throw error
+        }
+    }
+
+    func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
+        guard let session else { throw TranscriberError.modelNotInstalled }
+        var segments: [EngineSegmentDTO] = []
+        for window in CohereWindows.split(samples) where !window.isSilent {
+            segments += window.placed(try await session.transcribe(window.samples, language: language))
+        }
+        return segments
+    }
+
+    func unload() async {
+        let loaded = session
+        session = nil
+        await loaded?.unload()
+        if holding { holding = false; await slot.release() }
+    }
+}

@@ -48,6 +48,8 @@ targets:
       - package: RecorderKit
         product: RecorderWhisper
       - package: RecorderKit
+        product: RecorderCohere
+      - package: RecorderKit
         product: RecorderSummary
       - package: Sparkle
         product: Sparkle
