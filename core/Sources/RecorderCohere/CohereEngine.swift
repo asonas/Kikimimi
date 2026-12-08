@@ -95,9 +95,7 @@ public actor CohereEngine: TranscriptionEngine {
     private var installation: Task<Void, any Error>?
 
     init(spec: CohereSpec, base: URL, slot: ModelSlot,
-         loader: @escaping @Sendable (URL) async throws -> any CohereSession = { _ in
-             throw TranscriberError.engine("Cohere models cannot be loaded yet")
-         },
+         loader: @escaping @Sendable (URL) async throws -> any CohereSession = { try CohereMLXSession(folder: $0) },
          audio: @escaping @Sendable (URL) throws -> any MonoAudioSource = { try MonoAudioFile(url: $0) },
          download: @escaping @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void = {
              try await CohereDownload.fetch($0, to: $1, received: $2)
