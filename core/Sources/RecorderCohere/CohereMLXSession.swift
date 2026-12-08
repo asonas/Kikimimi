@@ -49,7 +49,7 @@ actor CohereMLXSession: CohereSession {
         guard let model else { throw TranscriberError.modelNotInstalled }
         let prompt = try prompt(language: language)
         guard let (frames, values) = features.logMel(samples) else { return [] }
-        let (emitted, logprobs) = try model.decode(MLXArray(values, [frames, features.mels]), prompt: prompt,
+        let (emitted, logprobs) = try model.decode(values, frames: frames, mels: features.mels, prompt: prompt,
                                                    maxTokens: Self.maxTokens)
         let text = tokenizer.decode(emitted)
         guard !text.isEmpty else { return [] }

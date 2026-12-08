@@ -19,9 +19,11 @@ struct CohereMLXErrorTests {
     @Test func inputThatDoesNotFitThrowsWhileDecoding() throws {
         let folder = try model(); defer { try? FileManager.default.removeItem(at: folder) }
         let model = try CohereModel(folder: folder, dtype: .float32)
-        _ = try model.decode(.zeros([16, 16]), prompt: [1], maxTokens: 4)
+        _ = try model.decode(Array(repeating: 0, count: 16 * 16), frames: 16, mels: 16, prompt: [1], maxTokens: 4)
 
-        #expect(throws: MLXError.self) { try model.decode(.zeros([16, 32]), prompt: [1], maxTokens: 4) }
+        #expect(throws: MLXError.self) {
+            try model.decode(Array(repeating: 0, count: 16 * 32), frames: 16, mels: 32, prompt: [1], maxTokens: 4)
+        }
     }
 
     /// Converted weights for 16 mel bins, with `encoderLayers` layers of which only the BatchNorm is there, and one decoder

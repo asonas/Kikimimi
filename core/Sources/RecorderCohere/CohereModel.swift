@@ -55,11 +55,11 @@ final class CohereModel {
 
     // MARK: Encoder
 
-    /// `features`: frames × mels. Returns the encoder output projected to the decoder's width: 1 × frames/8 × hidden.
+    /// `features`: 1 × frames × mels × 1, channels-last, as time is the height and mels the width of a one-channel image.
+    /// Returns the encoder output projected to the decoder's width: 1 × frames/8 × hidden.
     func encode(_ features: MLXArray) throws -> MLXArray {
         let encoder = config.encoderConfig
-        // Channels-last: time is the height and mels the width of a one-channel image.
-        var x = features.asType(dtype).reshaped(1, features.dim(0), features.dim(1), 1)
+        var x = features.asType(dtype)
         x = silu(try conv2d(x, "encoder.pre_encode.conv.0", stride: 2, padding: 1))
         for (depthwise, pointwise) in [(2, 3), (5, 6)] {
             x = try conv2d(x, "encoder.pre_encode.conv.\(depthwise)", stride: 2, padding: 1, groups: x.dim(3))
@@ -108,12 +108,16 @@ final class CohereModel {
 
     // MARK: Decoder
 
-    /// Greedy decoding of `features` (frames × mels) after `prompt`, up to `maxTokens` tokens with the prompt: the
-    /// tokens emitted before end of text, and the log-probability of each token chosen, end of text included.
-    func decode(_ features: MLXArray, prompt: [Int], maxTokens: Int) throws -> (tokens: [Int], logprobs: [Float]) {
+    /// Greedy decoding of `features`, row-major `frames` × `mels`, after `prompt`, up to `maxTokens` tokens with the
+    /// prompt: the tokens emitted before end of text, and the log-probability of each token chosen, end of text included.
+    func decode(_ features: [Float], frames: Int, mels: Int, prompt: [Int],
+                maxTokens: Int) throws -> (tokens: [Int], logprobs: [Float]) {
         try withError { error in
-            var cache = try self.cache(for: try encode(features))
             // Reading the shape or a value of an array that failed traps, so each failure is thrown before the next read.
+            // Creating the input allocates too.
+            let spectrogram = MLXArray(features, [1, frames, mels, 1])
+            try error.check()
+            var cache = try self.cache(for: try encode(spectrogram))
             try error.check()
             var input = prompt, tokens: [Int] = [], logprobs: [Float] = []
             while prompt.count + tokens.count < maxTokens {
