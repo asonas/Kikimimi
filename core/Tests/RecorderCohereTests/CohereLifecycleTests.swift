@@ -51,7 +51,9 @@ private func modelBase(installed: Bool = true) throws -> URL {
     guard installed else { return base }
     for name in CohereSpec.installedFiles { try Data("{}".utf8).write(to: folder.appendingPathComponent(name)) }
     let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-    try encoder.encode(CohereInstalled(spec: .nano, installedAt: Date())).write(to: folder.appendingPathComponent(CohereInstalled.file))
+    let sizes = Dictionary(uniqueKeysWithValues: CohereSpec.installedFiles.map { ($0, Int64(2)) })
+    try encoder.encode(CohereInstalled(spec: .nano, sizes: sizes, installedAt: Date()))
+        .write(to: folder.appendingPathComponent(CohereInstalled.file))
     return base
 }
 

@@ -64,10 +64,14 @@ struct CohereInstalled: Codable, Equatable {
     var repository: String
     var revision: String
     var format: Int
+    /// Bytes of each of `CohereSpec.installedFiles`. Only the download was checked by sha256, so this is what tells
+    /// converted weights cut short later from whole ones.
+    var sizes: [String: Int64]
     var installedAt: Date
 
-    init(spec: CohereSpec, installedAt: Date) {
-        repository = spec.repository; revision = spec.revision; format = Self.currentFormat; self.installedAt = installedAt
+    init(spec: CohereSpec, sizes: [String: Int64], installedAt: Date) {
+        repository = spec.repository; revision = spec.revision; format = Self.currentFormat
+        self.sizes = sizes; self.installedAt = installedAt
     }
 }
 
@@ -245,14 +249,18 @@ public actor CohereEngine: TranscriptionEngine {
         try Task.checkCancellation()
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(CohereInstalled(spec: spec, installedAt: Date())).write(to: marker, options: .atomic)
+        let sizes = Dictionary(uniqueKeysWithValues: CohereSpec.installedFiles.compactMap { name in
+            size(of: name).map { (name, $0) }
+        })
+        try encoder.encode(CohereInstalled(spec: spec, sizes: sizes, installedAt: Date())).write(to: marker, options: .atomic)
         // Only now: until the marker is written, a retry converts the checked checkpoint again instead of fetching it.
         // Once it is, the model is installed whether or not this succeeds.
         try? manager.removeItem(at: original)
         progress(.ready)
     }
 
-    /// The model's folder, when its marker names this spec and this build's weight format and every file is there.
+    /// The model's folder, when its marker names this spec and this build's weight format and every file is there at the
+    /// size the marker records.
     func installedFolder() -> URL? {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         guard let data = try? Data(contentsOf: folder.appendingPathComponent(CohereInstalled.file)),
@@ -260,10 +268,16 @@ public actor CohereEngine: TranscriptionEngine {
               marker.repository == spec.repository, marker.revision == spec.revision,
               marker.format == CohereInstalled.currentFormat else { return nil }
         for name in CohereSpec.installedFiles {
-            let values = try? folder.appendingPathComponent(name).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values?.isRegularFile == true, (values?.fileSize ?? 0) > 0 else { return nil }
+            guard let size = size(of: name), marker.sizes[name] == size else { return nil }
         }
         return folder
+    }
+
+    /// Bytes of the regular file `name` in the model's folder.
+    private func size(of name: String) -> Int64? {
+        let values = try? folder.appendingPathComponent(name).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values?.isRegularFile == true, let size = values?.fileSize else { return nil }
+        return Int64(size)
     }
 }
 

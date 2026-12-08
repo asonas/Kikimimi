@@ -169,6 +169,20 @@ func aFailedOrCancelledStepLeavesNoMarker(at step: InstallStep, cancelled: Bool)
     #expect(await fake.conversions.count == 2)
 }
 
+// Converted weights cut short, as by an incomplete restore from a backup, next to a marker that names the model: the
+// model is not installed, and installing it again replaces them.
+@Test func convertedWeightsCutShortAreNotInstalledAndInstallAgain() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let engine = engine(base, FakeInstaller(base: base))
+    try await engine.install(progress: { _ in })
+    let weights = base.appendingPathComponent("Cohere/nano/model.safetensors")
+    try Data("conv".utf8).write(to: weights)
+    #expect(await engine.status() == .notInstalled)
+    try await engine.install(progress: { _ in })
+    #expect(await engine.status() == .ready)
+    #expect(try Data(contentsOf: weights) == Data("converted".utf8))
+}
+
 // Cancelling while a finished download is checked leaves it whole on disk. A retry checks it instead of fetching the
 // checkpoint again, and still fetches one that does not match.
 @Test func aRetryChecksADownloadLeftBehindInsteadOfFetchingItAgain() async throws {
