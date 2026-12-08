@@ -20,8 +20,14 @@ public struct Settings: Sendable, Equatable, Codable {
     public var mic: MicPreference?
     public var remote: RemoteSource?
     public var language = "ja"
-    /// Exact folder name in argmaxinc/whisperkit-coreml. Recorded into segments.json for provenance.
-    public var modelVariant = ModelSpec.defaultVariant
+    /// The live transcript's model, or off. It holds a second model during the call, so a model that is not installed
+    /// means no live transcript, not a recording that waits for the download.
+    public var liveModel = LiveModelChoice.model(.cohereNano)
+    /// The model of the transcription after a recording stops: segments.json, the transcript of record.
+    public var afterModel = TranscriptionModel.whisperTurbo
+    /// Written, never read. Builds from before per-role models require this key and reset every setting without it,
+    /// and a build of the same bundle ID can still be opened next to this one.
+    private var legacyModelVariant = "openai_whisper-large-v3-v20240930_turbo"
     /// Our own flag: CGPreflightScreenCaptureAccess cannot tell "never asked" from "denied".
     public var screenCaptureRequested = false
     /// nil = ~/Library/Application Support/Kikimimi/Recordings (no UI in Phase 1; plumbing only).
@@ -35,22 +41,24 @@ public struct Settings: Sendable, Equatable, Codable {
     /// After a new recording is transcribed, summarize it and export the note. Turning it on is the consent to send.
     public var autoSummarizeAndExport = false
     public var fetchReferenceURLs = true
-    /// Transcribe while recording, for display only. Off by default: it holds a second model during the call.
-    public var liveTranscription = false
     public var liveSummary = false
     public var liveSummaryJudge = LiveSummaryJudge.jev
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, modelVariant, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveTranscription, liveSummary, liveSummaryJudge
+        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge
+        case legacyModelVariant = "modelVariant"
     }
+    /// Read only, to derive the live model from a blob written before per-role models.
+    private enum LegacyKeys: String, CodingKey { case liveTranscription }
 
+    /// A model this build does not know never throws: SettingsStore falls back to `Settings()` on a throw, which would
+    /// reset the mic and every consent.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         mic = try c.decodeIfPresent(MicPreference.self, forKey: .mic)
         remote = try c.decodeIfPresent(RemoteSource.self, forKey: .remote)
         language = try c.decode(String.self, forKey: .language)
-        modelVariant = try c.decode(String.self, forKey: .modelVariant)
         screenCaptureRequested = try c.decode(Bool.self, forKey: .screenCaptureRequested)
         recordingsRoot = try c.decodeIfPresent(URL.self, forKey: .recordingsRoot)
         calendarIDs = try c.decodeIfPresent(Set<String>.self, forKey: .calendarIDs)
@@ -60,22 +68,17 @@ public struct Settings: Sendable, Equatable, Codable {
         exportFolder = try c.decodeIfPresent(String.self, forKey: .exportFolder)
         autoSummarizeAndExport = try c.decodeIfPresent(Bool.self, forKey: .autoSummarizeAndExport) ?? false
         fetchReferenceURLs = try c.decodeIfPresent(Bool.self, forKey: .fetchReferenceURLs) ?? true
-        liveTranscription = try c.decodeIfPresent(Bool.self, forKey: .liveTranscription) ?? false
+        if c.contains(.liveModel) {
+            liveModel = (try? c.decode(LiveModelChoice.self, forKey: .liveModel)) ?? .model(.cohereNano)
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            let wasOn = try? legacy.decodeIfPresent(Bool.self, forKey: .liveTranscription)
+            liveModel = wasOn == true ? .model(.cohereNano) : .off
+        }
+        afterModel = (try? c.decodeIfPresent(TranscriptionModel.self, forKey: .afterModel)) ?? .whisperTurbo
         liveSummary = try c.decodeIfPresent(Bool.self, forKey: .liveSummary) ?? false
         liveSummaryJudge = try c.decodeIfPresent(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
     }
-}
-
-public enum ModelSpec {
-    /// 32 encoder / 4 decoder layers, 128 mels (verified from the repo's config.json) = OpenAI large-v3-turbo.
-    /// Passed to WhisperKit.download(variant:) whose glob `*<variant>/*` matches exactly this folder
-    /// (the `_632MB` sibling does not match because the glob requires `turbo/`).
-    public static let defaultVariant = "openai_whisper-large-v3-v20240930_turbo"
-    /// Folder is complete iff these exist and our marker was written after a successful download+prewarm.
-    public static let requiredEntries = ["AudioEncoder.mlmodelc", "MelSpectrogram.mlmodelc", "TextDecoder.mlmodelc",
-                                         "TextDecoderContextPrefill.mlmodelc", "config.json", "generation_config.json"]
-    public static let installMarker = "installed.json"
-    public static let tokenizerEntries = ["tokenizer.json", "tokenizer_config.json"]
 }
 
 @MainActor @Observable

@@ -249,14 +249,3 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     await live.end()
     #expect(CaptureLease.isHeld(ref.folder.lock))
 }
-
-@Test func liveTranscriptionIsOffUnlessTurnedOn() throws {
-    #expect(Settings().liveTranscription == false)
-    var settings = Settings()
-    settings.liveTranscription = true
-    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-    #expect(json["liveTranscription"] as? Bool == true)
-    json.removeValue(forKey: "liveTranscription")
-    let older = try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json))
-    #expect(older.liveTranscription == false)
-}

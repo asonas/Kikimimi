@@ -14,6 +14,9 @@ import RecorderCore
 import WhisperKit
 
 public enum LiveWhisper {
+    /// The model Whisper runs: the folder name in argmaxinc/whisperkit-coreml, recorded in segments.json.
+    public static let turboVariant = ModelSpec.defaultVariant
+
     /// `base` = .../Kikimimi/Models. `slot` is the app's one `ModelSlot`, shared with every other engine.
     public static func engine(base: URL, slot: ModelSlot, variant: String) -> WhisperKitEngine {
         WhisperKitEngine(base: base, variant: variant, slot: slot)

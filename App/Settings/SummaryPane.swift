@@ -88,8 +88,8 @@ struct SummaryPane: View {
                 Text("録音を止めた後の要約を一度作成し、送信に同意すると入れられます。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
-            if !env.settings.settings.liveTranscription {
-                Text("「その場で文字起こしする」（文字起こしの設定）を入れた録音で動きます。")
+            if env.settings.settings.liveModel == .off {
+                Text("録音中のモデル（文字起こしの設定）を選んだ録音で動きます。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             Text("要点が変わったかの判定").kikimimiText(.label).padding(.top, 8)

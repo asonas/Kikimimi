@@ -1,0 +1,11 @@
+enum ModelSpec {
+    /// 32 encoder / 4 decoder layers, 128 mels (verified from the repo's config.json) = OpenAI large-v3-turbo.
+    /// Passed to WhisperKit.download(variant:) whose glob `*<variant>/*` matches exactly this folder
+    /// (the `_632MB` sibling does not match because the glob requires `turbo/`).
+    static let defaultVariant = "openai_whisper-large-v3-v20240930_turbo"
+    /// Folder is complete iff these exist and our marker was written after a successful download+prewarm.
+    static let requiredEntries = ["AudioEncoder.mlmodelc", "MelSpectrogram.mlmodelc", "TextDecoder.mlmodelc",
+                                  "TextDecoderContextPrefill.mlmodelc", "config.json", "generation_config.json"]
+    static let installMarker = "installed.json"
+    static let tokenizerEntries = ["tokenizer.json", "tokenizer_config.json"]
+}

@@ -84,7 +84,6 @@ private func calendarEvent(_ id: String, title: String = "面接", start: Double
     #expect(!settings.summaryConsent)
     #expect(settings.summaryProvider == .apiKey)
     #expect(settings.language == "en")
-    #expect(settings.modelVariant == "test-model")
     #expect(settings.screenCaptureRequested)
     #expect(settings.mic?.deviceUID == "mic")
     settings.summaryModel = "custom-model"

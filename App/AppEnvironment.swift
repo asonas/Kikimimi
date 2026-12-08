@@ -92,7 +92,7 @@ final class AppEnvironment {
         #else
         let override: String? = nil
         #endif
-        let variant = override ?? settings.settings.modelVariant
+        let variant = override ?? LiveWhisper.turboVariant
         #if DEBUG
         FileHandle.standardError.write(Data("MODEL variant=\(variant) override=\(override != nil)\n".utf8))
         #endif
@@ -106,7 +106,7 @@ final class AppEnvironment {
             }
         }
         let transcription = TranscriptionService(store: store, engines: engines,
-            afterModel: { .whisperTurbo }, language: { settings.settings.language })
+            afterModel: { settings.settings.afterModel }, language: { settings.settings.language })
         let devices = LiveAudio.devices()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
             mic: { settings.settings.mic },
@@ -115,7 +115,7 @@ final class AppEnvironment {
         let bridge = LiveSummaryBridge()
         let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
         let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
-            transcriber: { transcription.liveTranscriber(for: settings.settings.liveTranscription ? .model(.whisperTurbo) : .off) })
+            transcriber: { transcription.liveTranscriber(for: settings.settings.liveModel) })
             .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() })
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
@@ -166,9 +166,9 @@ final class AppEnvironment {
     //   store      = SessionStore(root:)
     //   finalizer  = SessionFinalizer(store: store, audio: LiveAudio.finalizer())
     //   slot       = ModelSlot()                                                                  // one for every engine
-    //   engines    = TranscriptionEngines { switch $0 { case .whisperTurbo: LiveWhisper.engine(base: .../Models, slot: slot, variant: settings.modelVariant)
+    //   engines    = TranscriptionEngines { switch $0 { case .whisperTurbo: LiveWhisper.engine(base: .../Models, slot: slot, variant: LiveWhisper.turboVariant)
     //                                               case .cohereNano, .cohere2B: CohereMLX.nano/twoB(base: .../Models, slot: slot) } }
-    //   transcription = TranscriptionService(store:, engines: engines, afterModel: { .whisperTurbo }, language: { settings.language })
+    //   transcription = TranscriptionService(store:, engines: engines, afterModel: { settings.afterModel }, language: { settings.language })
     //   readiness  = ReadinessModel(probe: LiveAudio.permissions(), devices: LiveAudio.devices(), mic: { settings.mic },
     //                  requestedScreenBefore: settings.screenCaptureRequested, relaunch: { Self.relaunch() })
     //   recorder   = RecordingController(.init(store:, backend: LiveAudio.backend(), devices:, finalizer:, app:), readiness: { readiness.readiness }, mic: { settings.mic },

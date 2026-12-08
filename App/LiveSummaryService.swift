@@ -36,8 +36,10 @@ extension AppEnvironment {
     var liveSummaryBlocker: (reason: String, pane: SettingsPane)? {
         let settings = settings.settings
         if !settings.liveSummary { return ("「その場で要約する」が切になっています", .summary) }
-        if !settings.liveTranscription { return ("「その場で文字起こしする」が切になっています", .transcription) }
-        if transcription.status(of: .whisperTurbo) != .ready { return ("文字起こしのモデルの準備ができていません", .transcription) }
+        guard case .model(let liveModel) = settings.liveModel else {
+            return ("録音中の文字起こしが「使わない」になっています", .transcription)
+        }
+        if transcription.status(of: liveModel) != .ready { return ("録音中のモデルの準備ができていません", .transcription) }
         if !settings.summaryConsent { return ("要約の送信に同意していません", .summary) }
         if settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("要約のモデルが決まっていません", .summary) }
         if !summaryProviderReady { return ("OpenAIの認証がありません", .summary) }
