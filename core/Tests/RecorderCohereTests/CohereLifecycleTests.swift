@@ -204,6 +204,13 @@ private final class Progress: @unchecked Sendable {
     #expect(windows.allSatisfy { $0.samples.count <= CohereWindows.maxSamples })
 }
 
+// Quiet only in the window's last 0.1 s (34.9 s to 35 s, in samples): the cut lands there, not 30 s in.
+@Test func windowsCutAtAQuietBlockThatEndsTheWindow() {
+    var samples = [Float](repeating: 0.1, count: seconds(40))
+    for index in 558_400..<560_000 { samples[index] = 0.001 }
+    #expect(CohereWindows.split(samples).map(\.start) == [0, 558_400])
+}
+
 @Test func audioFileIsReadAs16kHzMonoInBlocks() throws {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
     defer { try? FileManager.default.removeItem(at: url) }

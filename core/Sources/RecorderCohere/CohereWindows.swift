@@ -65,7 +65,7 @@ struct CohereWindows {
         let searchStart = maxSamples - searchSamples
         var best = searchStart, lowest = Float.infinity
         var offset = 0
-        while offset < searchSamples - quietSamples {
+        while offset <= searchSamples - quietSamples {
             let from = samples.startIndex + searchStart + offset
             var sum: Float = 0
             for sample in samples[from..<(from + quietSamples)] { sum += sample * sample }
