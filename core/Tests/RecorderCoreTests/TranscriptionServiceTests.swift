@@ -95,6 +95,9 @@ private actor FakeSessionTranscriber: Transcriber {
 }
 
 actor StubLiveTranscriber: LiveTranscriber {
+    nonisolated func identity(language: String) -> TranscriberIdentity {
+        .init(engine: "stub", engineVersion: nil, model: "stub", language: language, chunking: "utterance")
+    }
     func load() async throws {}
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] { [] }
     func unload() async {}

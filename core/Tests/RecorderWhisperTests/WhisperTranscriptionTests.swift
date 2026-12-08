@@ -91,7 +91,7 @@ private actor FakeUtteranceSession: UtteranceSession {
     let root = try installedTestModel(); defer { try? FileManager.default.removeItem(at: root) }
     let gate = TranscriptionGate()
     let session = ScriptedWhisperSession(gate: gate), engine = testEngine(root, session)
-    let live = WhisperKitLiveTranscriber(slot: engine.slot, folders: { try await engine.installedFolders() },
+    let live = WhisperKitLiveTranscriber(slot: engine.slot, variant: "test", folders: { try await engine.installedFolders() },
                                          loader: { _, _ in FakeUtteranceSession() })
     let transcription = Task { try await engine.transcribe(bothTracks, progress: { _, _ in }) }
     await eventually { await gate.entered }
@@ -123,12 +123,12 @@ private actor LoaderGate {
     let folders: @Sendable () async throws -> (folder: URL, tokenizerFolder: URL) = {
         (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t"))
     }
-    let first = WhisperKitLiveTranscriber(slot: slot, folders: folders, loader: { _, _ in
+    let first = WhisperKitLiveTranscriber(slot: slot, variant: "test", folders: folders, loader: { _, _ in
         await gate.wait()
         try Task.checkCancellation()
         return FakeUtteranceSession()
     })
-    let second = WhisperKitLiveTranscriber(slot: slot, folders: folders, loader: { _, _ in FakeUtteranceSession() })
+    let second = WhisperKitLiveTranscriber(slot: slot, variant: "test", folders: folders, loader: { _, _ in FakeUtteranceSession() })
     let firstWork = Task {
         do { try await first.load() } catch {}
         await first.unload()
@@ -151,7 +151,7 @@ private actor LoaderGate {
 @Test func aCancelledLiveLoadLeavesTheLineWithoutTakingTheModel() async throws {
     let slot = ModelSlot()
     try await slot.acquire()
-    let live = WhisperKitLiveTranscriber(slot: slot, folders: { (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t")) },
+    let live = WhisperKitLiveTranscriber(slot: slot, variant: "test", folders: { (URL(fileURLWithPath: "/m"), URL(fileURLWithPath: "/t")) },
                                          loader: { _, _ in FakeUtteranceSession() })
     let loading = Task { try await live.load() }
     await eventually { await slot.waiting == 1 }

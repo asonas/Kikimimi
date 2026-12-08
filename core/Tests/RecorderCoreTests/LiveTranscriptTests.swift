@@ -114,6 +114,9 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     var loads = 0, unloads = 0
     var failTranscribe = false
     func fail() { failTranscribe = true }
+    nonisolated func identity(language: String) -> TranscriberIdentity {
+        .init(engine: "fake-live", engineVersion: "1", model: "fake-live-model", language: language, chunking: "utterance")
+    }
     func load() async throws { loads += 1 }
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
         if failTranscribe { throw TranscriberError.engine("decoder died") }
@@ -160,6 +163,27 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     await live.settle()
     #expect(await engine.loads == 1)
     #expect(await engine.unloads == 1)
+}
+
+// A recording's lines can come from different models over time, so each line says which one made it.
+@Test @MainActor func savedLiveLinesCarryTheTranscribersIdentity() async throws {
+    let (store, ref, lease, root) = try await liveSession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let engine = FakeLiveTranscriber()
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: engine)
+    sink.deliver(frames(at: 0, loud(1) + quiet(1)))
+    sink.deliver(frames(at: 3, loud(1) + quiet(1)))
+    await waitUntil { live.lines.count == 2 }
+    await live.end()
+    let rows = try String(contentsOf: ref.folder.live, encoding: .utf8).split(separator: "\n")
+    #expect(rows.count == 2)
+    struct Saved: Decodable { var transcriber: TranscriberIdentity }
+    for row in rows {
+        let data = Data(row.utf8)
+        #expect(try JSONDecoder().decode(LiveLine.self, from: data).text == "こんにちは")
+        #expect(try JSONDecoder().decode(Saved.self, from: data).transcriber == engine.identity(language: "ja"))
+    }
 }
 
 // The text shown while speaking is not kept; the closed utterance's line takes its place under the same id, so the

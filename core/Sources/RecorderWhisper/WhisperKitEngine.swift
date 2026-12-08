@@ -20,18 +20,28 @@ public enum LiveWhisper {
     }
 }
 
+/// `chunking` says how the audio reached the model: "vad" for a whole file, "utterance" for what the live cutter closed.
+private func whisperKitIdentity(model: String, language: String, chunking: String) -> TranscriberIdentity {
+    TranscriberIdentity(engine: "whisperkit", engineVersion: "1.1.1", model: model, language: language, chunking: chunking)
+}
+
 public actor WhisperKitLiveTranscriber: LiveTranscriber {
     private let slot: ModelSlot
+    private let variant: String
     private let folders: @Sendable () async throws -> (folder: URL, tokenizerFolder: URL)
     private let loader: @Sendable (URL, URL) async throws -> any UtteranceSession
     private var session: (any UtteranceSession)?
     private var holding = false
 
-    init(slot: ModelSlot, folders: @escaping @Sendable () async throws -> (folder: URL, tokenizerFolder: URL),
+    init(slot: ModelSlot, variant: String, folders: @escaping @Sendable () async throws -> (folder: URL, tokenizerFolder: URL),
          loader: @escaping @Sendable (URL, URL) async throws -> any UtteranceSession = {
              try await WhisperKitUtteranceSession(folder: $0, tokenizerFolder: $1)
          }) {
-        self.slot = slot; self.folders = folders; self.loader = loader
+        self.slot = slot; self.variant = variant; self.folders = folders; self.loader = loader
+    }
+
+    public nonisolated func identity(language: String) -> TranscriberIdentity {
+        whisperKitIdentity(model: variant, language: language, chunking: "utterance")
     }
 
     /// Waits while another model is loaded (a transcription, or the previous recording's live model, still finishing).
@@ -103,13 +113,13 @@ public actor WhisperKitEngine: TranscriptionEngine {
 
     /// Uses the model this engine installed and shares its `ModelSlot`: the two never hold a model at the same time.
     public nonisolated func liveTranscriber() -> any LiveTranscriber {
-        WhisperKitLiveTranscriber(slot: slot, folders: { try await self.installedFolders() })
+        WhisperKitLiveTranscriber(slot: slot, variant: variant, folders: { try await self.installedFolders() })
     }
 
     // MARK: Transcriber
 
     public nonisolated func identity(language: String) -> TranscriberIdentity {
-        TranscriberIdentity(engine: "whisperkit", engineVersion: "1.1.1", model: variant, language: language, chunking: "vad")
+        whisperKitIdentity(model: variant, language: language, chunking: "vad")
     }
 
     public func transcribe(_ request: TranscribeRequest,
