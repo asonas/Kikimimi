@@ -67,7 +67,7 @@ private struct EmptySetupDevices: InputDeviceCatalog {
 @Test @MainActor func readinessRefreshNeverRequestsPermissionAndRelaunchIsExplicit() async {
     let probe = SetupProbe()
     var relaunches = 0
-    let model = ReadinessModel(probe: probe, devices: EmptySetupDevices(), mic: { nil }, model: { .notInstalled },
+    let model = ReadinessModel(probe: probe, devices: EmptySetupDevices(), mic: { nil },
         requestedScreenBefore: false, relaunch: { relaunches += 1 })
     await model.refresh()
     #expect(model.readiness.screen == .notGranted(requestedBefore: false))

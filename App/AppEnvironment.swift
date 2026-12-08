@@ -100,7 +100,7 @@ final class AppEnvironment {
             language: { settings.settings.language })
         let devices = LiveAudio.devices()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
-            mic: { settings.settings.mic }, model: { transcription.model },
+            mic: { settings.settings.mic },
             requestedScreenBefore: settings.settings.screenCaptureRequested, relaunch: { Self.relaunch() })
         let live = LiveTranscription(store: store, transcriber: { LiveWhisper.liveTranscriber(engine: whisper) },
             language: { settings.settings.language })
@@ -159,7 +159,7 @@ final class AppEnvironment {
     //   finalizer  = SessionFinalizer(store: store, audio: LiveAudio.finalizer())
     //   whisper    = LiveWhisper.engine(base: .../Models, variant: settings.modelVariant)     // one object, both ports
     //   transcription = TranscriptionService(store:, transcriber: whisper, models: whisper, language: { settings.language })
-    //   readiness  = ReadinessModel(probe: LiveAudio.permissions(), devices: LiveAudio.devices(), mic: { settings.mic }, model: { transcription.model },
+    //   readiness  = ReadinessModel(probe: LiveAudio.permissions(), devices: LiveAudio.devices(), mic: { settings.mic },
     //                  requestedScreenBefore: settings.screenCaptureRequested, relaunch: { Self.relaunch() })
     //   recorder   = RecordingController(.init(store:, backend: LiveAudio.backend(), devices:, finalizer:, app:), readiness: { readiness.readiness }, mic: { settings.mic },
     //                  hooks: { phaseChanged: { transcription.setRecordingActive($0.isCapturing) }, sessionFinalized: { transcription.enqueue($0) } })

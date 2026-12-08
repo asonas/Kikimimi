@@ -6,7 +6,7 @@ private let controllerNow = Date(timeIntervalSince1970: 2000)
 private let selectedMic = InputDeviceInfo(uid: "rubix", name: "Rubix44", inputChannels: 4, isSystemDefault: false)
 private let preference = MicPreference(deviceUID: "rubix", deviceName: "Rubix44", channel: 1)
 private let controllerDraft = SessionDraft(company: " Acme ", remote: .app(bundleID: "call.app", name: "old name"))
-private let ready = Readiness(screen: .ready, mic: .authorized, micDevice: .use(device: selectedMic, channel: 1), model: .notInstalled)
+private let ready = Readiness(screen: .ready, mic: .authorized, micDevice: .use(device: selectedMic, channel: 1))
 
 private struct FakeControllerDevices: InputDeviceCatalog {
     var devices = [selectedMic]
