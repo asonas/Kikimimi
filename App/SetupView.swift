@@ -137,7 +137,7 @@ struct SettingsRefresh: ViewModifier {
             let screen = env.readiness.readiness.screen
             let mic = env.readiness.readiness.mic
             let line =
-                "SETUP screen=\(screen) microphone=\(mic) input=\(env.readiness.readiness.micDevice) model=\(env.transcription.model) variant=\(env.modelVariant) override=\(env.modelVariantOverridden)"
+                "SETUP screen=\(screen) microphone=\(mic) input=\(env.readiness.readiness.micDevice) model=\(env.transcription.status(of: .whisperTurbo)) variant=\(env.modelVariant) override=\(env.modelVariantOverridden)"
             if line != lastLoggedRows {
                 lastLoggedRows = line
                 FileHandle.standardError.write(Data((line + "\n").utf8))

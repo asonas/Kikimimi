@@ -73,9 +73,12 @@ public final class RecordingController {
         public var liveEnd: @MainActor () async -> Void = {}
         public init() {}
 
-        @MainActor public func transcribingLive(with live: LiveTranscription, enabled: @escaping @MainActor () -> Bool) -> Self {
+        /// `transcriber` returns nil when this recording gets no live transcript. One closure decides both whether and with
+        /// which model, so the two cannot disagree about which model is ready.
+        @MainActor public func transcribingLive(with live: LiveTranscription,
+                                                transcriber: @escaping @MainActor () -> (any LiveTranscriber)?) -> Self {
             var hooks = self
-            hooks.liveBegin = { enabled() ? live.begin($0) : nil }
+            hooks.liveBegin = { ref in transcriber().map { live.begin(ref, transcriber: $0) } }
             hooks.liveEnd = { await live.end() }
             return hooks
         }

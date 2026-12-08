@@ -96,19 +96,22 @@ final class AppEnvironment {
         FileHandle.standardError.write(Data("MODEL variant=\(variant) override=\(override != nil)\n".utf8))
         #endif
         let slot = ModelSlot()
-        let whisper = LiveWhisper.engine(base: support.appendingPathComponent("Models"), slot: slot, variant: variant)
-        let transcription = TranscriptionService(store: store, transcriber: whisper, models: whisper,
-            language: { settings.settings.language })
+        let engines = TranscriptionEngines { model in
+            switch model {
+            case .whisperTurbo: LiveWhisper.engine(base: support.appendingPathComponent("Models"), slot: slot, variant: variant)
+            }
+        }
+        let transcription = TranscriptionService(store: store, engines: engines,
+            afterModel: { .whisperTurbo }, language: { settings.settings.language })
         let devices = LiveAudio.devices()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
             mic: { settings.settings.mic },
             requestedScreenBefore: settings.settings.screenCaptureRequested, relaunch: { Self.relaunch() })
-        let live = LiveTranscription(store: store, transcriber: { LiveWhisper.liveTranscriber(engine: whisper) },
-            language: { settings.settings.language })
+        let live = LiveTranscription(store: store, language: { settings.settings.language })
         let bridge = LiveSummaryBridge()
         let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
         let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
-            enabled: { settings.settings.liveTranscription && transcription.model == .ready })
+            transcriber: { transcription.liveTranscriber(for: settings.settings.liveTranscription ? .model(.whisperTurbo) : .off) })
             .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() })
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
@@ -158,8 +161,9 @@ final class AppEnvironment {
     //   root       = settings.recordingsRoot ?? ~/Library/Application Support/Kikimimi/Recordings
     //   store      = SessionStore(root:)
     //   finalizer  = SessionFinalizer(store: store, audio: LiveAudio.finalizer())
-    //   whisper    = LiveWhisper.engine(base: .../Models, variant: settings.modelVariant)     // one object, both ports
-    //   transcription = TranscriptionService(store:, transcriber: whisper, models: whisper, language: { settings.language })
+    //   slot       = ModelSlot()                                                                  // one for every engine
+    //   engines    = TranscriptionEngines { LiveWhisper.engine(base: .../Models, slot: slot, variant: settings.modelVariant) }
+    //   transcription = TranscriptionService(store:, engines: engines, afterModel: { .whisperTurbo }, language: { settings.language })
     //   readiness  = ReadinessModel(probe: LiveAudio.permissions(), devices: LiveAudio.devices(), mic: { settings.mic },
     //                  requestedScreenBefore: settings.screenCaptureRequested, relaunch: { Self.relaunch() })
     //   recorder   = RecordingController(.init(store:, backend: LiveAudio.backend(), devices:, finalizer:, app:), readiness: { readiness.readiness }, mic: { settings.mic },

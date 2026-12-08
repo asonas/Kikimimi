@@ -29,7 +29,7 @@ struct TranscriptionPane: View {
         }
     }
     @ViewBuilder private var modelStatus: some View {
-        switch env.transcription.model {
+        switch env.transcription.status(of: .whisperTurbo) {
         case .ready: SettingsStatus(text: "準備完了")
         case .notInstalled:
             VStack(alignment: .trailing, spacing: 8) {
@@ -46,7 +46,7 @@ struct TranscriptionPane: View {
         }
     }
     private func installButton(_ title: String) -> some View {
-        Button(title) { Task { await env.transcription.installModel() } }
+        Button(title) { Task { await env.transcription.installModel(.whisperTurbo) } }
             .disabled(env.recorder.phase.isCapturing || env.termination.requested)
     }
 }

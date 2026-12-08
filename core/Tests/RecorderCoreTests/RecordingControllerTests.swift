@@ -426,6 +426,26 @@ private actor PipelineTranscriber: Transcriber {
     }
 }
 
+private struct PipelineEngine: TranscriptionEngine {
+    let transcriber: PipelineTranscriber
+    let models: PipelineModels
+    func identity(language: String) -> TranscriberIdentity { transcriber.identity(language: language) }
+    func transcribe(_ request: TranscribeRequest,
+                    progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]> {
+        try await transcriber.transcribe(request, progress: progress)
+    }
+    func status() async -> ModelStatus { await models.status() }
+    func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
+    func liveTranscriber() -> any LiveTranscriber { StubLiveTranscriber() }
+}
+
+@MainActor private func pipelineService(_ rig: ControllerRig, _ transcriber: PipelineTranscriber,
+                                        ready: Bool = true) -> TranscriptionService {
+    let models = PipelineModels(ready: ready)
+    return TranscriptionService(store: rig.store, engines: .init { _ in PipelineEngine(transcriber: transcriber, models: models) },
+                                afterModel: { .whisperTurbo }, language: { "ja" })
+}
+
 @MainActor private func pipelineController(_ rig: ControllerRig, _ service: TranscriptionService) -> RecordingController {
     var hooks = RecordingController.Hooks.transcribing(with: service)
     let enqueue = hooks.sessionFinalized
@@ -443,7 +463,7 @@ private actor PipelineTranscriber: Transcriber {
 @Test @MainActor func pipelineStopFinalizesReleasesLeaseThenEnqueuesAndWritesTranscript() async throws {
     let rig = try ControllerRig(); defer { rig.cleanup() }
     let engine = PipelineTranscriber()
-    let service = TranscriptionService(store: rig.store, transcriber: engine, models: PipelineModels(), language: { "ja" })
+    let service = pipelineService(rig, engine)
     let controller = pipelineController(rig, service)
     await rig.audio.setDelay()
     try await controller.start(controllerDraft)
@@ -470,7 +490,7 @@ private actor PipelineTranscriber: Transcriber {
 @Test @MainActor func pipelineRetranscribeReplacesAndBacksUpOnlyAfterSuccess() async throws {
     let rig = try ControllerRig(); defer { rig.cleanup() }
     let engine = PipelineTranscriber()
-    let service = TranscriptionService(store: rig.store, transcriber: engine, models: PipelineModels(), language: { "ja" })
+    let service = pipelineService(rig, engine)
     let controller = pipelineController(rig, service)
     try await controller.start(controllerDraft); await controller.stop()
     await waitUntil { service.jobs.first?.state == .done }
@@ -496,7 +516,7 @@ private actor PipelineTranscriber: Transcriber {
 @Test @MainActor func pipelineQuitAndRecoveryNeverAutoEnqueueButExplicitTranscribeWorks() async throws {
     let rig = try ControllerRig(); defer { rig.cleanup() }
     let engine = PipelineTranscriber()
-    let service = TranscriptionService(store: rig.store, transcriber: engine, models: PipelineModels(), language: { "ja" })
+    let service = pipelineService(rig, engine)
     let controller = pipelineController(rig, service)
     try await controller.start(controllerDraft); await controller.stopForQuit()
     #expect(service.jobs.isEmpty); #expect(await rig.audio.calls == 0)
@@ -514,7 +534,7 @@ private actor PipelineTranscriber: Transcriber {
 @Test @MainActor func pipelineFinalizeFailureNeverEnqueuesOrWritesTranscript() async throws {
     let rig = try ControllerRig(); defer { rig.cleanup() }
     let engine = PipelineTranscriber()
-    let service = TranscriptionService(store: rig.store, transcriber: engine, models: PipelineModels(), language: { "ja" })
+    let service = pipelineService(rig, engine)
     let controller = pipelineController(rig, service)
     await rig.audio.setFailure()
     try await controller.start(controllerDraft); await controller.stop()
@@ -527,10 +547,10 @@ private actor PipelineTranscriber: Transcriber {
 @Test @MainActor func pipelineWithoutInstalledModelQueuesWithoutTranscribingOrInstalling() async throws {
     let rig = try ControllerRig(); defer { rig.cleanup() }
     let engine = PipelineTranscriber()
-    let service = TranscriptionService(store: rig.store, transcriber: engine, models: PipelineModels(ready: false), language: { "ja" })
+    let service = pipelineService(rig, engine, ready: false)
     let controller = pipelineController(rig, service)
     try await controller.start(controllerDraft); await controller.stop()
-    await waitUntil { service.jobs.first?.state == .waiting(.modelNotReady) }
+    await waitUntil { service.jobs.first?.state == .waiting(.modelNotReady(.whisperTurbo)) }
     #expect(await engine.requests.isEmpty)
     let ref = try #require(try await rig.store.list().first?.ref)
     #expect(try await rig.store.state(of: ref) == .readyToTranscribe)
@@ -543,7 +563,7 @@ private actor PipelineTranscriber: Transcriber {
     try await earlier.start(controllerDraft); await earlier.stop()
     let previous = try #require(try await rig.store.list().first?.ref)
     let engine = PipelineTranscriber()
-    let service = TranscriptionService(store: rig.store, transcriber: engine, models: PipelineModels(), language: { "ja" })
+    let service = pipelineService(rig, engine)
     let controller = pipelineController(rig, service)
     try await controller.start(controllerDraft)
     service.enqueue(previous)

@@ -17,7 +17,7 @@ struct LiveLatencyTests {
         let variant = ProcessInfo.processInfo.environment["IR_LIVE_VARIANT"] ?? ModelSpec.defaultVariant
         let engine = LiveWhisper.engine(base: base, slot: ModelSlot(), variant: variant)
         guard await engine.status() == .ready else { throw TranscriberError.modelNotInstalled }
-        let live = LiveWhisper.liveTranscriber(engine: engine)
+        let live = engine.liveTranscriber()
 
         let url = try #require(Bundle.module.url(forResource: "kyoko-80s", withExtension: "m4a", subdirectory: "Fixtures"))
         let audio = try AudioProcessor.loadAudioAsFloatArray(fromPath: url.path)

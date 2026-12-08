@@ -121,12 +121,12 @@ private func recordingOutranksJobsAndReadiness(me: TrackHealth, remote: TrackHea
 
 @Test private func idleStatusPriorityTable() {
     let rows: [([TranscriptionJob], Readiness, AppStatus)] = [
-        ([job(.running(fraction: 0.4)), job(.queued), job(.queued), job(.waiting(.modelNotReady)),
+        ([job(.running(fraction: 0.4)), job(.queued), job(.queued), job(.waiting(.modelNotReady(.whisperTurbo))),
             job(.failed("error")), job(.done)], blocked, .transcribing(fraction: 0.4, queued: 2)),
         ([job(.failed("error"))], blocked, .needsAttention("文字起こしに失敗")),
         ([job(.failed("error"))], ready(), .needsAttention("文字起こしに失敗")),
         ([], blocked, .needsAttention("セットアップが必要")),
-        ([job(.queued), job(.waiting(.modelNotReady)), job(.done)], ready(), .idle),
+        ([job(.queued), job(.waiting(.modelNotReady(.whisperTurbo))), job(.done)], ready(), .idle),
         ([], ready(), .idle),
     ]
     for (jobs, readiness, expected) in rows {

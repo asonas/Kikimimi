@@ -26,7 +26,7 @@ final class AutoFollowUp {
     var missingRequirements: [AutoFollowUpRequirement] {
         guard let env = environment else { return AutoFollowUpRequirement.allCases }
         let folder = env.settings.settings.exportFolder
-        return AutoFollowUpRequirement.missing(modelReady: env.transcription.model == .ready,
+        return AutoFollowUpRequirement.missing(modelReady: env.transcription.status(of: .whisperTurbo) == .ready,
                                                providerReady: env.summaryProviderReady,
                                                summaryModel: env.settings.settings.summaryModel,
                                                exportFolder: Self.folderExists(folder) ? folder : nil)

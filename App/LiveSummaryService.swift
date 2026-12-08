@@ -37,7 +37,7 @@ extension AppEnvironment {
         let settings = settings.settings
         if !settings.liveSummary { return ("「その場で要約する」が切になっています", .summary) }
         if !settings.liveTranscription { return ("「その場で文字起こしする」が切になっています", .transcription) }
-        if transcription.model != .ready { return ("文字起こしのモデルの準備ができていません", .transcription) }
+        if transcription.status(of: .whisperTurbo) != .ready { return ("文字起こしのモデルの準備ができていません", .transcription) }
         if !settings.summaryConsent { return ("要約の送信に同意していません", .summary) }
         if settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("要約のモデルが決まっていません", .summary) }
         if !summaryProviderReady { return ("OpenAIの認証がありません", .summary) }

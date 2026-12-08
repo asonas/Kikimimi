@@ -146,8 +146,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     #expect(CaptureLease.isHeld(ref.folder.lock))
     let engine = FakeLiveTranscriber()
-    let live = LiveTranscription(store: store, transcriber: { engine }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: engine)
     sink.deliver(frames(at: 2, loud(1) + quiet(1)))
     await waitUntil { live.lines.count == 1 }
     let line = try #require(live.lines.first)
@@ -167,8 +167,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
 @Test @MainActor func textWhileSpeakingBecomesTheLineUnderTheSameID() async throws {
     let (store, ref, lease, root) = try await liveSession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
-    let live = LiveTranscription(store: store, transcriber: { FakeLiveTranscriber() }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: FakeLiveTranscriber())
     sink.deliver(frames(at: 0, loud(1.5)))
     await waitUntil { live.provisional[.remote] != nil }
     let shown = try #require(live.provisional[.remote])
@@ -185,8 +185,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
 @Test @MainActor func anUtteranceIsTranscribedWhenAudioStopsArriving() async throws {
     let (store, ref, lease, root) = try await liveSession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
-    let live = LiveTranscription(store: store, transcriber: { FakeLiveTranscriber() }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: FakeLiveTranscriber())
     sink.deliver(frames(at: 0, loud(1)))
     await waitUntil { live.lines.count == 1 }
     await live.end()
@@ -197,16 +197,14 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     let failing = FakeLiveTranscriber(), working = FakeLiveTranscriber()
     await failing.fail()
-    var made: [FakeLiveTranscriber] = [failing, working]
-    let live = LiveTranscription(store: store, transcriber: { made.removeFirst() }, language: { "ja" })
-    live.begin(ref).deliver(frames(at: 0, loud(1) + quiet(1)))
+    let live = LiveTranscription(store: store, language: { "ja" })
+    live.begin(ref, transcriber: failing).deliver(frames(at: 0, loud(1) + quiet(1)))
     await live.end()
     // The next recording gets its own transcriber: the ended one may still be loading or releasing its model.
-    live.begin(ref).deliver(frames(at: 3, loud(1) + quiet(1)))
+    live.begin(ref, transcriber: working).deliver(frames(at: 3, loud(1) + quiet(1)))
     await live.settle()
     await waitUntil { live.lines.count == 1 }
     #expect(live.state == .running)
-    #expect(made.isEmpty)
     await live.end()
 }
 
@@ -215,8 +213,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     let engine = FakeLiveTranscriber()
     await engine.fail()
-    let live = LiveTranscription(store: store, transcriber: { engine }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: engine)
     sink.deliver(frames(at: 0, loud(1) + quiet(1)))
     await waitUntil { if case .failed = live.state { return true }; return false }
     // The capture loop keeps calling deliver after a failure; it must stay harmless.

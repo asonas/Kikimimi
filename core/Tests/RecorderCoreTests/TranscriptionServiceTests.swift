@@ -94,6 +94,32 @@ private actor FakeSessionTranscriber: Transcriber {
     }
 }
 
+actor StubLiveTranscriber: LiveTranscriber {
+    func load() async throws {}
+    func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] { [] }
+    func unload() async {}
+}
+
+/// Joins the session fake and the model fake into the one engine the service now takes.
+private struct FakeEngine: TranscriptionEngine {
+    let session: FakeSessionTranscriber
+    let models: FakeModels
+    func identity(language: String) -> TranscriberIdentity { session.identity(language: language) }
+    func transcribe(_ request: TranscribeRequest,
+                    progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]> {
+        try await session.transcribe(request, progress: progress)
+    }
+    func status() async -> ModelStatus { await models.status() }
+    func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
+    func liveTranscriber() -> any LiveTranscriber { StubLiveTranscriber() }
+}
+
+@MainActor private func makeService(_ store: SessionStore, _ session: FakeSessionTranscriber,
+                                    _ models: FakeModels = FakeModels()) -> TranscriptionService {
+    TranscriptionService(store: store, engines: .init { _ in FakeEngine(session: session, models: models) },
+                         afterModel: { .whisperTurbo }, language: { "ja" })
+}
+
 @MainActor private func waitFor(_ condition: @MainActor () async -> Bool) async {
     for _ in 0..<20000 { if await condition() { return }; await Task.yield() }
     Issue.record("transcription did not reach expected state")
@@ -105,17 +131,17 @@ private actor FakeSessionTranscriber: Transcriber {
 
 @Test func transcriptionScheduleTruthTable() {
     let ref = SessionRef(id: UUID(), folder: .init(url: URL(fileURLWithPath: "/tmp/schedule")))
-    let states: [[TranscriptionJobState]] = [[], [.queued], [.waiting(.modelNotReady)], [.running(fraction: 0.5)], [.failed("bad"), .done], [.done, .queued]]
+    let states: [[TranscriptionJobState]] = [[], [.queued], [.waiting(.modelNotReady(.whisperTurbo))], [.running(fraction: 0.5)], [.failed("bad"), .done], [.done, .queued]]
     for states in states {
         let jobs = states.map { TranscriptionJob(ref: ref, state: $0) }
         for recording in [false, true] {
             for ready in [false, true] {
-                let actual = TranscriptionSchedule.next(jobs: jobs, recordingActive: recording, modelReady: ready)
+                let actual = TranscriptionSchedule.next(jobs: jobs, recordingActive: recording, model: .whisperTurbo, modelReady: ready)
                 let hasRunning = states.contains { if case .running = $0 { true } else { false } }
                 let hasPending = states.contains { switch $0 { case .queued, .waiting: true; default: false } }
                 let expected: TranscriptionSchedule.Decision
                 if recording { expected = hasRunning ? .cancelRunning : .wait(.recordingInProgress) }
-                else if !ready { expected = .wait(.modelNotReady) }
+                else if !ready { expected = .wait(.modelNotReady(.whisperTurbo)) }
                 else if hasRunning { expected = .idle }
                 else { expected = hasPending ? .run(ref.id) : .idle }
                 #expect(actual == expected)
@@ -128,12 +154,12 @@ private actor FakeSessionTranscriber: Transcriber {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(), models = FakeModels(ready: false)
-    let service = TranscriptionService(store: store, transcriber: engine, models: models, language: { "ja" })
-    await waitFor { service.model == .notInstalled }
+    let service = makeService(store, engine, models)
+    await waitFor { service.status(of: .whisperTurbo) == .notInstalled }
     #expect(service.jobs.isEmpty)
     service.enqueue(ref)
     #expect(service.jobs.count == 1)
-    #expect(jobState(service, ref) == .waiting(.modelNotReady))
+    #expect(jobState(service, ref) == .waiting(.modelNotReady(.whisperTurbo)))
     service.enqueue(ref)
     #expect(service.jobs.count == 1)
     #expect(await engine.requests.isEmpty)
@@ -143,7 +169,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     let engine = FakeSessionTranscriber()
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     #expect(service.jobs.first?.id == ref.id)
     await waitFor { jobState(service, ref) == .done }
@@ -162,7 +188,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     try await store.update(ref) { $0.tracks.me?.audio?.peakDBFS = -70; $0.tracks.remote?.audio = nil }
     let engine = FakeSessionTranscriber()
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { jobState(service, ref) == .done }
     let file = try #require(try await store.segments(of: ref))
@@ -176,7 +202,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     try await store.update(ref) { $0.tracks.me?.audio?.peakDBFS = -80 }
     let engine = FakeSessionTranscriber()
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { jobState(service, ref) == .done }
     let request = try #require(await engine.requests.first)
@@ -188,7 +214,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(); await engine.configure(blocks: true)
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { await engine.gates[1] != nil }
     await engine.emit(1, .remote, 0.5)
@@ -206,7 +232,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), first = try await finalizedSession(store), second = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(); await engine.configure(blocks: true, ignoresCancellation: true)
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(first); service.enqueue(second)
     await waitFor { await engine.gates[1] != nil }
     service.setRecordingActive(true)
@@ -236,7 +262,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let recorded = try await finalizedSession(store), retried = try await finalizedSession(store)
     let failed = try await finalizedSession(store), cancelled = try await finalizedSession(store)
     let engine = FakeSessionTranscriber()
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     var reports: [(UUID, TranscriptionOrigin)] = []
     service.onTranscribed = { reports.append(($0.id, $1)) }
 
@@ -260,7 +286,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), first = try await finalizedSession(store), second = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(); await engine.configure(blocks: true)
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(first); service.enqueue(second)
     await waitFor { await engine.gates[1] != nil }
     service.cancel(second); service.cancel(first)
@@ -275,7 +301,7 @@ private actor FakeSessionTranscriber: Transcriber {
     try await store.saveTranscription(ref, savedSegments("previous"))
     let previous = try Data(contentsOf: ref.folder.segments), markdown = try Data(contentsOf: ref.folder.transcript)
     let engine = FakeSessionTranscriber(); await engine.configure(failure: .engine("fake failure"))
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { if case .failed = jobState(service, ref) { return true }; return false }
     #expect(try Data(contentsOf: ref.folder.segments) == previous)
@@ -293,18 +319,36 @@ private actor FakeSessionTranscriber: Transcriber {
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(), models = FakeModels(ready: false)
     await models.configure(delay: true)
-    let service = TranscriptionService(store: store, transcriber: engine, models: models, language: { "ja" })
+    let service = makeService(store, engine, models)
     service.enqueue(ref)
-    #expect(jobState(service, ref) == .waiting(.modelNotReady))
-    let install = Task { await service.installModel() }
+    #expect(jobState(service, ref) == .waiting(.modelNotReady(.whisperTurbo)))
+    let install = Task { await service.installModel(.whisperTurbo) }
     await waitFor { await models.gate != nil }
-    let duplicate = Task { await service.installModel() }
+    let duplicate = Task { await service.installModel(.whisperTurbo) }
     #expect(await engine.requests.isEmpty)
     await models.release(); await install.value; await duplicate.value
     await waitFor { jobState(service, ref) == .done }
     #expect(await models.installs == 1)
-    await service.installModel()
+    await service.installModel(.whisperTurbo)
     #expect(await models.installs == 1)
+}
+
+// nil means the recording runs without a live transcript. Off stays off even when the model is ready, and a model that
+// failed to install gives none; only an installed model gives one.
+@Test @MainActor func liveTranscriberIsNilWhenOffOrNotReady() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root)
+    let models = FakeModels(ready: false)
+    let service = makeService(store, FakeSessionTranscriber(), models)
+    await models.configure(failure: true)
+    await service.installModel(.whisperTurbo)
+    guard case .failed = service.status(of: .whisperTurbo) else { Issue.record("expected install failure"); return }
+    #expect(service.liveTranscriber(for: .model(.whisperTurbo)) == nil)
+    await models.configure()
+    await service.installModel(.whisperTurbo)
+    #expect(service.status(of: .whisperTurbo) == .ready)
+    #expect(service.liveTranscriber(for: .model(.whisperTurbo)) != nil)
+    #expect(service.liveTranscriber(for: .off) == nil)
 }
 
 @Test @MainActor func transcriptionMissingAudioFailsWithoutReplacingPreviousSegments() async throws {
@@ -314,7 +358,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let previous = try Data(contentsOf: ref.folder.segments)
     try FileManager.default.removeItem(at: ref.folder.audio(.me))
     let engine = FakeSessionTranscriber()
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { if case .failed = jobState(service, ref) { return true }; return false }
     #expect(try Data(contentsOf: ref.folder.segments) == previous)
@@ -389,7 +433,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(); await engine.configure(failure: .cancelled)
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { if case .failed = jobState(service, ref) { return true }; return false }
     service.setRecordingActive(false)
@@ -402,7 +446,7 @@ private actor FakeSessionTranscriber: Transcriber {
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     try await store.update(ref) { $0.tracks.me?.audio?.peakDBFS = -80 }
     let engine = FakeSessionTranscriber(); await engine.configure(blocks: true)
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { await engine.gates[1] != nil }
     await engine.emit(1, .me, 1)
@@ -417,14 +461,14 @@ private actor FakeSessionTranscriber: Transcriber {
     let store = SessionStore(root: root), ref = try await finalizedSession(store)
     let engine = FakeSessionTranscriber(); await engine.configure(failure: .modelNotInstalled)
     let models = FakeModels()
-    let service = TranscriptionService(store: store, transcriber: engine, models: models, language: { "ja" })
+    let service = makeService(store, engine, models)
     service.enqueue(ref)
     await waitFor {
         let count = await engine.requests.count
-        return service.model == .notInstalled && jobState(service, ref) == .waiting(.modelNotReady) && count == 1
+        return service.status(of: .whisperTurbo) == .notInstalled && jobState(service, ref) == .waiting(.modelNotReady(.whisperTurbo)) && count == 1
     }
     await engine.configure()
-    await service.installModel()
+    await service.installModel(.whisperTurbo)
     await waitFor { jobState(service, ref) == .done }
     #expect(await engine.requests.count == 2)
 }
@@ -436,11 +480,11 @@ private actor FakeSessionTranscriber: Transcriber {
     let previous = try Data(contentsOf: ref.folder.segments)
     let engine = FakeSessionTranscriber(), models = FakeModels(ready: false)
     await models.configure(failure: true)
-    let service = TranscriptionService(store: store, transcriber: engine, models: models, language: { "ja" })
+    let service = makeService(store, engine, models)
     service.enqueue(ref)
-    await service.installModel()
-    guard case .failed = service.model else { Issue.record("expected install failure"); return }
-    #expect(jobState(service, ref) == .waiting(.modelNotReady))
+    await service.installModel(.whisperTurbo)
+    guard case .failed = service.status(of: .whisperTurbo) else { Issue.record("expected install failure"); return }
+    #expect(jobState(service, ref) == .waiting(.modelNotReady(.whisperTurbo)))
     #expect(await engine.requests.isEmpty)
     #expect(try Data(contentsOf: ref.folder.segments) == previous)
 }
@@ -451,7 +495,7 @@ private actor FakeSessionTranscriber: Transcriber {
     try await store.saveTranscription(ref, savedSegments("previous"))
     let previous = try Data(contentsOf: ref.folder.segments)
     let engine = FakeSessionTranscriber(); await engine.configure(output: .init(remote: defaultOutput.remote))
-    let service = TranscriptionService(store: store, transcriber: engine, models: FakeModels(), language: { "ja" })
+    let service = makeService(store, engine)
     service.enqueue(ref)
     await waitFor { if case .failed = jobState(service, ref) { return true }; return false }
     #expect(try Data(contentsOf: ref.folder.segments) == previous)

@@ -239,7 +239,6 @@ public final class LiveTranscription {
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
     @ObservationIgnored private let store: SessionStore
-    @ObservationIgnored private let makeTranscriber: @MainActor () -> any LiveTranscriber
     @ObservationIgnored private let language: @MainActor () -> String
     @ObservationIgnored private var input: AsyncStream<LiveAudioFrames>.Continuation?
     @ObservationIgnored private var pipeline: LivePipeline?
@@ -251,13 +250,12 @@ public final class LiveTranscription {
     static let bufferedChunks = 2_000
     static let idleClose = Duration.milliseconds(800)
 
-    public init(store: SessionStore, transcriber: @escaping @MainActor () -> any LiveTranscriber,
-                language: @escaping @MainActor () -> String) {
-        self.store = store; self.makeTranscriber = transcriber; self.language = language
+    public init(store: SessionStore, language: @escaping @MainActor () -> String) {
+        self.store = store; self.language = language
     }
 
     /// Starts loading the model and returns where capture hands audio. Audio is cut into utterances while the model loads.
-    public func begin(_ ref: SessionRef) -> LiveAudioSink {
+    public func begin(_ ref: SessionRef, transcriber: any LiveTranscriber) -> LiveAudioSink {
         precondition(input == nil, "end() the previous recording first")
         let (stream, continuation) = AsyncStream.makeStream(of: LiveAudioFrames.self,
             bufferingPolicy: .bufferingNewest(Self.bufferedChunks))
@@ -266,7 +264,7 @@ public final class LiveTranscription {
         let current = generation
         self.input = continuation; self.pipeline = pipeline
         lines = []; provisional = [:]; dropped = 0; state = .loading; session = ref
-        let language = language(), store = store, transcriber = makeTranscriber()
+        let language = language(), store = store
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
             Task.detached {

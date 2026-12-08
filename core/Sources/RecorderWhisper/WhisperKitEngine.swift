@@ -14,15 +14,9 @@ import RecorderCore
 import WhisperKit
 
 public enum LiveWhisper {
-    /// One object, two ports: Transcriber (run) and ModelProvider (install/status). `base` = .../Kikimimi/Models.
-    /// `slot` is the app's one `ModelSlot`, shared with every other engine.
+    /// `base` = .../Kikimimi/Models. `slot` is the app's one `ModelSlot`, shared with every other engine.
     public static func engine(base: URL, slot: ModelSlot, variant: String) -> WhisperKitEngine {
         WhisperKitEngine(base: base, variant: variant, slot: slot)
-    }
-    /// Uses the model `engine` installed and shares its `ModelSlot`: the two never hold a model at the same time.
-    /// Make one per recording.
-    public static func liveTranscriber(engine: WhisperKitEngine) -> WhisperKitLiveTranscriber {
-        WhisperKitLiveTranscriber(slot: engine.slot, folders: { try await engine.installedFolders() })
     }
 }
 
@@ -70,7 +64,7 @@ public actor WhisperKitLiveTranscriber: LiveTranscriber {
     }
 }
 
-public actor WhisperKitEngine: Transcriber, ModelProvider {
+public actor WhisperKitEngine: TranscriptionEngine {
     private let base: URL
     private let variant: String
     private let download: @Sendable (String, URL, @escaping @Sendable (Double) -> Void) async throws -> URL
@@ -105,6 +99,11 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
     /// double memory and contend for the ANE/GPU, so parallel is not faster). A SpeechAnalyzer adapter may choose differently.
     static func trackOrder(_ audio: PerTrack<URL>) -> [Track] {
         [Track.remote, .me].filter { audio[$0] != nil }
+    }
+
+    /// Uses the model this engine installed and shares its `ModelSlot`: the two never hold a model at the same time.
+    public nonisolated func liveTranscriber() -> any LiveTranscriber {
+        WhisperKitLiveTranscriber(slot: slot, folders: { try await self.installedFolders() })
     }
 
     // MARK: Transcriber
