@@ -41,6 +41,7 @@ struct SetupView: View {
             .foregroundStyle(KikimimiColor.ink)
             .background(KikimimiColor.paper)
             .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 248)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             SettingsPaneDetail(env: env, pane: pane)
                 .background(KikimimiColor.surface)
@@ -74,6 +75,7 @@ struct SettingsPaneList: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(pane == item ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(KikimimiButtonStyle.text)
                     .accessibilityAddTraits(pane == item ? .isSelected : [])

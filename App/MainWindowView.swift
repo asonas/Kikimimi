@@ -34,6 +34,8 @@ struct MainWindowView: View {
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                             .background(navigation.section == section ? KikimimiColor.selected : .clear,
                                         in: RoundedRectangle(cornerRadius: 8))
+                            // A plain button takes clicks only where it draws, which is the text on an unselected row
+                            .contentShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(navigation.section == section ? .isSelected : [])
