@@ -165,7 +165,7 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     #expect(await engine.unloads == 1)
 }
 
-// A recording's lines can come from different models over time, so each line says which one made it.
+// meta.json holds only facts about the recording, so the live model is recorded per line
 @Test @MainActor func savedLiveLinesCarryTheTranscribersIdentity() async throws {
     let (store, ref, lease, root) = try await liveSession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }

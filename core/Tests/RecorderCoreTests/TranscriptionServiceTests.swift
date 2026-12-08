@@ -103,7 +103,7 @@ actor StubLiveTranscriber: LiveTranscriber {
     func unload() async {}
 }
 
-/// Joins the session fake and the model fake into the one engine the service now takes.
+/// Joins the session fake and the model fake into one engine.
 private struct FakeEngine: TranscriptionEngine {
     let session: FakeSessionTranscriber
     let models: FakeModels
