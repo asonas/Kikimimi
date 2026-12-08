@@ -49,18 +49,8 @@ actor CohereMLXSession: CohereSession {
         guard let model else { throw TranscriberError.modelNotInstalled }
         let prompt = try prompt(language: language)
         guard let (frames, values) = features.logMel(samples) else { return [] }
-        let memory = try model.encode(MLXArray(values, [frames, features.mels]))
-        var cache = try model.cache(for: memory)
-        var input = prompt, emitted: [Int] = [], logprobs: [Float] = []
-        while prompt.count + emitted.count < Self.maxTokens {
-            try Task.checkCancellation()
-            let scores = try model.step(input, &cache)
-            let token = Int(scores.argMax().item(UInt32.self))
-            logprobs.append(scores[token].item(Float.self))
-            if token == model.config.decoderConfig.eosTokenId { break }
-            emitted.append(token)
-            input = [token]
-        }
+        let (emitted, logprobs) = try model.decode(MLXArray(values, [frames, features.mels]), prompt: prompt,
+                                                   maxTokens: Self.maxTokens)
         let text = tokenizer.decode(emitted)
         guard !text.isEmpty else { return [] }
         return [EngineSegmentDTO(start: 0, end: Float(samples.count) / Float(features.sampleRate), text: text,

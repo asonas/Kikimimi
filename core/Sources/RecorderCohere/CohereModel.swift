@@ -5,6 +5,9 @@ import MLX
 /// implementation in transformers: a Conformer encoder with RoPE and per-head QK RMSNorm, a projection to the decoder's
 /// width, and a pre-norm Transformer decoder with grouped-query self-attention, cross-attention and tied logits.
 ///
+/// MLX ends the process on an error, such as a Metal buffer it cannot allocate, unless a handler is in scope. Loading
+/// and decoding run under `withError`, so they throw instead.
+///
 /// Not Sendable: it lives inside one actor.
 final class CohereModel {
     struct Config: Decodable {
@@ -28,23 +31,26 @@ final class CohereModel {
 
     init(folder: URL, dtype: DType) throws {
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
-        config = try decoder.decode(Config.self, from: Data(contentsOf: folder.appendingPathComponent("config.json")))
+        let config = try decoder.decode(Config.self, from: Data(contentsOf: folder.appendingPathComponent("config.json")))
+        self.config = config
         self.dtype = dtype
-        var weights = try loadArrays(url: folder.appendingPathComponent(CohereSpec.convertedWeights))
-        for (name, array) in weights where array.dtype != .uint32 && array.dtype != dtype { weights[name] = array.asType(dtype) }
-        // Eval-mode BatchNorm as one multiply-add.
-        for layer in 0..<config.encoderConfig.numHiddenLayers {
-            let norm = "encoder.layers.\(layer).conv.batch_norm"
-            guard let mean = weights.removeValue(forKey: "\(norm).running_mean"),
-                  let variance = weights.removeValue(forKey: "\(norm).running_var"),
-                  let gamma = weights.removeValue(forKey: "\(norm).weight"),
-                  let beta = weights.removeValue(forKey: "\(norm).bias") else { throw CohereModelError.missing(norm) }
-            let scale = gamma * rsqrt(variance.asType(.float32) + 1e-5).asType(dtype)
-            weights["\(norm).scale"] = scale
-            weights["\(norm).shift"] = beta - mean * scale
+        weights = try withError {
+            var weights = try loadArrays(url: folder.appendingPathComponent(CohereSpec.convertedWeights))
+            for (name, array) in weights where array.dtype != .uint32 && array.dtype != dtype { weights[name] = array.asType(dtype) }
+            // Eval-mode BatchNorm as one multiply-add.
+            for layer in 0..<config.encoderConfig.numHiddenLayers {
+                let norm = "encoder.layers.\(layer).conv.batch_norm"
+                guard let mean = weights.removeValue(forKey: "\(norm).running_mean"),
+                      let variance = weights.removeValue(forKey: "\(norm).running_var"),
+                      let gamma = weights.removeValue(forKey: "\(norm).weight"),
+                      let beta = weights.removeValue(forKey: "\(norm).bias") else { throw CohereModelError.missing(norm) }
+                let scale = gamma * rsqrt(variance.asType(.float32) + 1e-5).asType(dtype)
+                weights["\(norm).scale"] = scale
+                weights["\(norm).shift"] = beta - mean * scale
+            }
+            eval(Array(weights.values))
+            return weights
         }
-        self.weights = weights
-        eval(Array(weights.values))
     }
 
     // MARK: Encoder
@@ -101,6 +107,30 @@ final class CohereModel {
     }
 
     // MARK: Decoder
+
+    /// Greedy decoding of `features` (frames × mels) after `prompt`, up to `maxTokens` tokens with the prompt: the
+    /// tokens emitted before end of text, and the log-probability of each token chosen, end of text included.
+    func decode(_ features: MLXArray, prompt: [Int], maxTokens: Int) throws -> (tokens: [Int], logprobs: [Float]) {
+        try withError { error in
+            var cache = try self.cache(for: try encode(features))
+            // Reading the shape or a value of an array that failed traps, so each failure is thrown before the next read.
+            try error.check()
+            var input = prompt, tokens: [Int] = [], logprobs: [Float] = []
+            while prompt.count + tokens.count < maxTokens {
+                try Task.checkCancellation()
+                let scores = try step(input, &cache)
+                let best = scores.argMax()
+                eval(best, scores)
+                try error.check()
+                let token = Int(best.item(UInt32.self))
+                logprobs.append(scores[token].item(Float.self))
+                if token == config.decoderConfig.eosTokenId { break }
+                tokens.append(token)
+                input = [token]
+            }
+            return (tokens, logprobs)
+        }
+    }
 
     /// Keys and values of every decoder layer: self-attention grows a token at a time, cross-attention is fixed.
     struct Cache {

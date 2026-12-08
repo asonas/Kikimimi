@@ -20,10 +20,11 @@ enum CohereConversion {
         // Once `convertTensors` has returned, its arrays are freed, so this empties what they held. Also on throw: the
         // slot goes to the next model either way.
         defer { Memory.clearCache() }
-        try convertTensors(source, to: destination)
+        // Without a handler in scope, MLX ends the process on an error, such as a Metal buffer it cannot allocate.
+        try withError { error in try convertTensors(source, to: destination, error) }
     }
 
-    private static func convertTensors(_ source: URL, to destination: URL) throws {
+    private static func convertTensors(_ source: URL, to destination: URL, _ error: ErrorBox) throws {
         var original = try loadArrays(url: source)
         var converted: [String: MLXArray] = [:]
         for name in original.keys.sorted() {
@@ -31,6 +32,7 @@ enum CohereConversion {
             guard let tensor = original.removeValue(forKey: name), keeps(name) else { continue }
             let arrays = self.converted(name, tensor)
             eval(Array(arrays.values))
+            try error.check()
             converted.merge(arrays) { _, new in new }
         }
         try Task.checkCancellation()
