@@ -6,7 +6,7 @@ Accepted — 2026-12-08。ADR-0005 の「二つのモデルを同時に載せな
 
 ## Context
 
-録音中の Live transcript と録音後の書き起こしは、同じ Whisper large-v3-turbo で動いていた。録音中は発話ごとの待ち時間が、録音後は正本の質が効く。Cohere Transcribe 2（Nano 450M と 2B、Apache-2.0）は、M3（16GB）の試作で Nano が1発話あたり中央値0.11秒、Whisper turbo が約1.5秒だった（第三者の 8-bit 変換の重みでの値）。そこで、役割ごとにモデルを選べるようにする。
+録音中の Live transcript と録音後の書き起こしは、同じ Whisper large-v3-turbo で動いていた。録音中は発話ごとの待ち時間が、録音後は正本の質が効く。Cohere Transcribe 2（Nano 450M と 2B、Apache-2.0）は、M3（16GB）の試作で Nano が1発話あたり中央値0.11秒（第三者の 8-bit 変換の重みでの値）、Whisper turbo が約1.5秒だった。そこで、役割ごとにモデルを選べるようにする。
 
 Cohere は Core ML ではなく MLX Swift で動かすので、WhisperKit のアダプタには載らない。
 
