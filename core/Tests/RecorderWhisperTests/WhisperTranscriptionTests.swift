@@ -72,7 +72,7 @@ private func installedTestModel() throws -> URL {
 }
 
 private func testEngine(_ root: URL, _ session: ScriptedWhisperSession) -> WhisperKitEngine {
-    WhisperKitEngine(base: root, variant: "test", download: { _, _, _ in
+    WhisperKitEngine(base: root, variant: "test", slot: ModelSlot(), download: { _, _, _ in
         Issue.record("Transcription must not download"); throw TranscriberError.modelNotInstalled
     }, prewarm: { _, _ in
         Issue.record("Transcription must not install"); throw TranscriberError.modelNotInstalled
@@ -242,7 +242,7 @@ private let bothTracks = TranscribeRequest(audio: .init(me: selfURL, remote: rem
 @Test func whisperSessionCancellationDuringLoadUnloadsWithoutStartingTrack() async throws {
     let root = try installedTestModel(); defer { try? FileManager.default.removeItem(at: root) }
     let gate = TranscriptionGate(), session = ScriptedWhisperSession()
-    let engine = WhisperKitEngine(base: root, variant: "test", download: { _, _, _ in
+    let engine = WhisperKitEngine(base: root, variant: "test", slot: ModelSlot(), download: { _, _, _ in
         throw TranscriberError.modelNotInstalled
     }, prewarm: { _, _ in throw TranscriberError.modelNotInstalled }, sessionLoader: { _, _ in
         await session.loaded(); await gate.wait(); return session

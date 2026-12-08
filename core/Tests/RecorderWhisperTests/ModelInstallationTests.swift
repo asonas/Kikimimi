@@ -44,10 +44,10 @@ private func writePathMarker(_ base: URL, folder: String, tokenizer: String) thr
     let base = root.appendingPathComponent("before/Models")
     _ = try modelFiles(base)
     try writePathMarker(base, folder: "model", tokenizer: "tokenizer")
-    #expect(await WhisperKitEngine(base: base, variant: variant).status() == .ready)
+    #expect(await WhisperKitEngine(base: base, variant: variant, slot: ModelSlot()).status() == .ready)
     let moved = root.appendingPathComponent("renamed")
     try FileManager.default.moveItem(at: base.deletingLastPathComponent(), to: moved)
-    #expect(await WhisperKitEngine(base: moved.appendingPathComponent("Models"), variant: variant).status() == .ready)
+    #expect(await WhisperKitEngine(base: moved.appendingPathComponent("Models"), variant: variant, slot: ModelSlot()).status() == .ready)
 }
 
 @Test func modelStatusReadsLegacyAbsoluteMarkerWithoutRewritingIt() async throws {
@@ -61,7 +61,7 @@ private func writePathMarker(_ base: URL, folder: String, tokenizer: String) thr
         try writePathMarker(base, folder: modelPath, tokenizer: tokenizerPath)
         let markerURL = base.appendingPathComponent(ModelSpec.installMarker)
         let before = try Data(contentsOf: markerURL)
-        #expect(await WhisperKitEngine(base: base, variant: variant).status() == .ready)
+        #expect(await WhisperKitEngine(base: base, variant: variant, slot: ModelSlot()).status() == .ready)
         #expect(try Data(contentsOf: markerURL) == before)
     }
 }
@@ -80,7 +80,7 @@ private func writePathMarker(_ base: URL, folder: String, tokenizer: String) thr
         ("file:///old/InterviewRecorder/Models/../outside/model", "tokenizer")
     ] {
         try writePathMarker(base, folder: modelPath, tokenizer: tokenizerPath)
-        #expect(await WhisperKitEngine(base: base, variant: variant).status() == .notInstalled)
+        #expect(await WhisperKitEngine(base: base, variant: variant, slot: ModelSlot()).status() == .notInstalled)
     }
 }
 
@@ -129,8 +129,8 @@ private actor FakeInstaller {
     }
 }
 
-private func engine(_ base: URL, _ fake: FakeInstaller) -> WhisperKitEngine {
-    WhisperKitEngine(base: base, variant: variant,
+private func engine(_ base: URL, _ fake: FakeInstaller, slot: ModelSlot = ModelSlot()) -> WhisperKitEngine {
+    WhisperKitEngine(base: base, variant: variant, slot: slot,
         download: { try await fake.download($0, base: $1, progress: $2) }, prewarm: { try await fake.prewarm($0, base: $1) })
 }
 
@@ -142,7 +142,7 @@ private func waitForGate(_ gate: InstallerGate) async {
 @Test func modelStatusRequiresMatchingMarkerAndEveryModelAndTokenizerEntry() async throws {
     let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
     let (folder, tokenizer) = try modelFiles(base)
-    let engine = WhisperKitEngine(base: base, variant: variant)
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
     #expect(await engine.status() == .notInstalled)
     try writeMarker(base, folder: folder, tokenizer: tokenizer, modelVariant: "wrong-variant")
     #expect(await engine.status() == .notInstalled)
@@ -163,7 +163,7 @@ private func waitForGate(_ gate: InstallerGate) async {
     let base = try modelRoot(), outside = try modelRoot()
     defer { try? FileManager.default.removeItem(at: base); try? FileManager.default.removeItem(at: outside) }
     let (folder, tokenizer) = try modelFiles(outside)
-    let engine = WhisperKitEngine(base: base, variant: variant)
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
     try Data("bad".utf8).write(to: base.appendingPathComponent(ModelSpec.installMarker))
     #expect(await engine.status() == .notInstalled)
     try writeMarker(base, folder: folder, tokenizer: tokenizer)
@@ -267,6 +267,26 @@ private func waitForGate(_ gate: InstallerGate) async {
     try await first.value; try await second.value
     #expect(await fake.downloads == 1)
     #expect(await fake.prewarms == 1)
+}
+
+// The prewarm loads the model, so it queues behind whoever holds the slot (a transcription, a recording's live model).
+@Test func anInstallsPrewarmWaitsWhileAnotherHolderHasTheSlot() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let (folder, tokenizer) = try modelFiles(base)
+    let fake = FakeInstaller(folder: folder, tokenizer: tokenizer), events = InstallEvents()
+    let slot = ModelSlot()
+    let engine = engine(base, fake, slot: slot)
+    try await slot.acquire()
+    let installing = Task { try await engine.install { events.append($0) } }
+    for _ in 0..<10000 { if await slot.waiting == 1 { break }; await Task.yield() }
+    #expect(await slot.waiting == 1)
+    #expect(await fake.prewarms == 0)
+    #expect(events.statuses.last == .optimizing)
+    #expect(await engine.status() == .notInstalled)
+    await slot.release()
+    try await installing.value
+    #expect(await fake.prewarms == 1)
+    #expect(await engine.status() == .ready)
 }
 
 @Test func modelMissingTokenizerFailsTranscriptionWithoutDownload() async throws {

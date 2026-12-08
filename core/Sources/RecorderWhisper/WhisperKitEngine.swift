@@ -15,41 +15,14 @@ import WhisperKit
 
 public enum LiveWhisper {
     /// One object, two ports: Transcriber (run) and ModelProvider (install/status). `base` = .../Kikimimi/Models.
-    public static func engine(base: URL, variant: String) -> WhisperKitEngine { WhisperKitEngine(base: base, variant: variant) }
+    /// `slot` is the app's one `ModelSlot`, shared with every other engine.
+    public static func engine(base: URL, slot: ModelSlot, variant: String) -> WhisperKitEngine {
+        WhisperKitEngine(base: base, variant: variant, slot: slot)
+    }
     /// Uses the model `engine` installed and shares its `ModelSlot`: the two never hold a model at the same time.
     /// Make one per recording.
     public static func liveTranscriber(engine: WhisperKitEngine) -> WhisperKitLiveTranscriber {
         WhisperKitLiveTranscriber(slot: engine.slot, folders: { try await engine.installedFolders() })
-    }
-}
-
-/// One Whisper model in memory at a time across this app: a second large-v3-turbo doubles memory and contends for the
-/// ANE/GPU during a call. Waiters are served in order; a cancelled waiter leaves the line.
-actor ModelSlot {
-    private var held = false
-    private var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
-    var waiting: Int { waiters.count }
-
-    func acquire() async throws {
-        try Task.checkCancellation()
-        if !held { held = true; return }
-        let id = UUID()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                waiters.append((id, continuation))
-            }
-        } onCancel: {
-            Task { await self.leave(id) }
-        }
-    }
-
-    func release() {
-        if waiters.isEmpty { held = false } else { waiters.removeFirst().continuation.resume() }
-    }
-
-    private func leave(_ id: UUID) {
-        guard let index = waiters.firstIndex(where: { $0.id == id }) else { return }
-        waiters.remove(at: index).continuation.resume(throwing: CancellationError())
     }
 }
 
@@ -110,20 +83,20 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
     private var transcribing = false
     private(set) var isModelLoaded = false
 
-    init(base: URL, variant: String) {
-        self.init(base: base, variant: variant, download: { variant, base, progress in
+    init(base: URL, variant: String, slot: ModelSlot) {
+        self.init(base: base, variant: variant, slot: slot, download: { variant, base, progress in
             try await WhisperKit.download(variant: variant, downloadBase: base) { progress($0.fractionCompleted) }
         }, prewarm: { folder, base in try await Self.prepareModel(folder: folder, base: base) })
     }
 
-    init(base: URL, variant: String,
+    /// No default slot: an engine built with a private one would not be held back by the others.
+    init(base: URL, variant: String, slot: ModelSlot,
          download: @escaping @Sendable (String, URL, @escaping @Sendable (Double) -> Void) async throws -> URL,
          prewarm: @escaping @Sendable (URL, URL) async throws -> URL,
          sampleInterval: Duration = .milliseconds(500),
          sessionLoader: @escaping @Sendable (URL, URL) async throws -> any WhisperSession = {
              try await LiveWhisperSession(folder: $0, tokenizerFolder: $1)
-         },
-         slot: ModelSlot = ModelSlot()) {
+         }) {
         self.base = base; self.variant = variant; self.download = download; self.prewarm = prewarm
         self.sampleInterval = sampleInterval; self.sessionLoader = sessionLoader; self.slot = slot
     }
@@ -303,7 +276,10 @@ public actor WhisperKitEngine: Transcriber, ModelProvider {
         try validate(folder: folder, entries: ModelSpec.requiredEntries)
         progress(.optimizing)
         try Task.checkCancellation()
-        let tokenizer = try await prewarm(folder, base)
+        try await slot.acquire()
+        let tokenizer: URL
+        do { tokenizer = try await prewarm(folder, base) } catch { await slot.release(); throw error }
+        await slot.release()
         try Task.checkCancellation()
         try validate(folder: folder, entries: ModelSpec.requiredEntries)
         try validate(folder: tokenizer, entries: ModelSpec.tokenizerEntries)

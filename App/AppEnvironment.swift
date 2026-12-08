@@ -95,7 +95,8 @@ final class AppEnvironment {
         #if DEBUG
         FileHandle.standardError.write(Data("MODEL variant=\(variant) override=\(override != nil)\n".utf8))
         #endif
-        let whisper = LiveWhisper.engine(base: support.appendingPathComponent("Models"), variant: variant)
+        let slot = ModelSlot()
+        let whisper = LiveWhisper.engine(base: support.appendingPathComponent("Models"), slot: slot, variant: variant)
         let transcription = TranscriptionService(store: store, transcriber: whisper, models: whisper,
             language: { settings.settings.language })
         let devices = LiveAudio.devices()
