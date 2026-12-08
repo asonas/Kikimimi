@@ -44,7 +44,8 @@ let package = Package(
                     exclude: ["generate-fixtures.sh"], resources: [.copy("Fixtures")]),
         // RecorderWhisper only to check that a Cohere install leaves the Whisper install ready.
         .testTarget(name: "RecorderCohereTests", dependencies: ["RecorderCohere", "RecorderCore", "RecorderWhisper",
-                                                               .product(name: "MLX", package: "mlx-swift")]),
+                                                               .product(name: "MLX", package: "mlx-swift")],
+                    exclude: ["generate-fixtures.sh"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )
