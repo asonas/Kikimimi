@@ -108,6 +108,21 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
     await slot.release()
 }
 
+// The service offers the download again only for a missing model, so a folder removed during the wait must read as one.
+@Test func cohereLiveLoadOfAModelRemovedWhileWaitingReportsItMissing() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let slot = ModelSlot(), loads = Counter()
+    let live = engine(base, FakeSession(), slot: slot, loads: loads).liveTranscriber()
+    try await slot.acquire()
+    let loading = Task { try await live.load() }
+    await eventually { await slot.waiting == 1 }
+    try FileManager.default.removeItem(at: base.appendingPathComponent("Cohere/nano"))
+    await slot.release()
+    await #expect(throws: TranscriberError.modelNotInstalled) { try await loading.value }
+    #expect(loads.value == 0)
+    await expectFree(slot)
+}
+
 // MARK: - After recording
 
 @Test func cohereTranscriptionWaitsForTheSlotAndLetsGoWhenDone() async throws {
@@ -164,6 +179,21 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
     #expect(loads.value == 0)
     #expect(await engine.status() == .notInstalled)
     await slot.release()
+}
+
+// A job keeps waiting for a missing model, where any other error fails it.
+@Test func cohereTranscriptionOfAModelRemovedWhileWaitingReportsItMissing() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let slot = ModelSlot(), loads = Counter()
+    let engine = engine(base, FakeSession(), slot: slot, loads: loads, audio: [remote: speech])
+    try await slot.acquire()
+    let running = Task { try await engine.transcribe(.init(audio: .init(remote: remote), language: "ja"), progress: { _, _ in }) }
+    await eventually { await slot.waiting == 1 }
+    try FileManager.default.removeItem(at: base.appendingPathComponent("Cohere/nano"))
+    await slot.release()
+    await #expect(throws: TranscriberError.modelNotInstalled) { try await running.value }
+    #expect(loads.value == 0)
+    await expectFree(slot)
 }
 
 private final class Progress: @unchecked Sendable {

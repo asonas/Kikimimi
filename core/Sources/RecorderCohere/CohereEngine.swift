@@ -128,10 +128,12 @@ public actor CohereEngine: TranscriptionEngine {
         var holding = false
         do {
             try Task.checkCancellation()
-            guard let folder = installedFolder() else { throw TranscriberError.modelNotInstalled }
+            guard installedFolder() != nil else { throw TranscriberError.modelNotInstalled }
             try await slot.acquire()
             holding = true
             try Task.checkCancellation()
+            // Checked again: the model can be removed while this waits for the slot.
+            guard let folder = installedFolder() else { throw TranscriberError.modelNotInstalled }
             let loaded = try await loader(folder)
             session = loaded
             var out = PerTrack<[EngineSegmentDTO]>()
@@ -281,12 +283,13 @@ actor CohereLiveTranscriber: LiveTranscriber {
     /// `load` and `unload` are called by one task in turn, never concurrently.
     func load() async throws {
         guard !holding else { return }
-        let folder = try await self.folder()
+        _ = try await folder()
         try await slot.acquire()
         holding = true
         do {
             try Task.checkCancellation()
-            session = try await loader(folder)
+            // Checked again: the model can be removed while this waits for the slot.
+            session = try await loader(try await folder())
         } catch {
             holding = false
             await slot.release()
