@@ -7,7 +7,7 @@ options:
   developmentLanguage: ja
   bundleIdPrefix: as.ason
   deploymentTarget:
-    macOS: "14.0"
+    macOS: "15.0"
 packages:
   RecorderKit:
     path: core                       # WhisperKit is resolved through core/Package.swift; this file never mentions it
@@ -25,6 +25,8 @@ settings:
     CODE_SIGN_IDENTITY: Apple Development
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
+    # Apple Silicon only: MLX does not run on Intel Macs.
+    ARCHS: arm64
     # Deliberately NOT copying yohaku's SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor. UI types say @MainActor explicitly,
     # so nothing in this target is main-actor by accident.
     ENABLE_HARDENED_RUNTIME: YES
@@ -66,7 +68,7 @@ targets:
         CFBundleLocalizations: [ja]
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
-        LSMinimumSystemVersion: "14.0"
+        LSMinimumSystemVersion: "15.0"
         LSUIElement: false
         # No LSMultipleInstancesProhibited: Relaunch and the DEBUG headless mode both start a second instance with `open -n`
         # on purpose. The AppDelegate's single-instance nicety skips those launch modes; recovery safety comes from the

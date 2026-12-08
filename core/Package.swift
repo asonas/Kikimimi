@@ -6,7 +6,7 @@ import PackageDescription
 
 let package = Package(
     name: "RecorderKit",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "RecorderCore", targets: ["RecorderCore"]),
         .library(name: "RecorderAudio", targets: ["RecorderAudio"]),
