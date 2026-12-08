@@ -23,6 +23,8 @@ private let spec = CohereSpec(repository: "test/cohere", revision: "0123456789ab
                               files: [pinned("config.json"), pinned("processor_config.json"), pinned("tokenizer.json")])
 
 enum InstallStep: String, Sendable { case download, convert }
+/// A conversion that returns but leaves the model incomplete.
+enum ConversionMishap: Sendable { case removesTokenizer, writesNothing }
 
 /// Serves `contents` and converts by writing a fixed file. Notes whether the marker existed at any step.
 private actor FakeInstaller {
@@ -33,13 +35,15 @@ private actor FakeInstaller {
     private var failures: Set<InstallStep> = []
     private var corrupt: String?
     private var gated: InstallStep?
+    private var mishap: ConversionMishap?
     private var gate: CheckedContinuation<Void, Never>?
     var waiting: InstallStep?
 
     init(base: URL) { folder = base.appendingPathComponent("Cohere/nano") }
 
-    func configure(failing: Set<InstallStep> = [], corrupt: String? = nil, gated: InstallStep? = nil) {
-        failures = failing; self.corrupt = corrupt; self.gated = gated
+    func configure(failing: Set<InstallStep> = [], corrupt: String? = nil, gated: InstallStep? = nil,
+                   mishap: ConversionMishap? = nil) {
+        failures = failing; self.corrupt = corrupt; self.gated = gated; self.mishap = mishap
     }
     func open() { gate?.resume(); gate = nil; waiting = nil }
 
@@ -56,7 +60,8 @@ private actor FakeInstaller {
     func convert(_ source: URL, to destination: URL) async throws {
         conversions.append(source)
         try await step(.convert)
-        try Data("converted".utf8).write(to: destination)
+        if mishap == .removesTokenizer { try FileManager.default.removeItem(at: folder.appendingPathComponent("tokenizer.json")) }
+        try (mishap == .writesNothing ? Data() : Data("converted".utf8)).write(to: destination)
     }
 
     private func step(_ step: InstallStep) async throws {
@@ -166,6 +171,27 @@ func aFailedOrCancelledStepLeavesNoMarker(at step: InstallStep, cancelled: Bool)
     try await engine.install(progress: { _ in })
     #expect(await engine.status() == .ready)
     #expect(await fake.downloads.count == 4)
+    #expect(await fake.conversions.count == 2)
+}
+
+// A marker over an incomplete model would read as not installed at once, and the checked checkpoint would be gone. The
+// install fails instead and keeps it, so the retry converts it again without fetching it.
+@Test(arguments: [ConversionMishap.removesTokenizer, .writesNothing])
+func aConversionThatLeavesTheModelIncompleteFailsAndKeepsTheCheckpoint(_ mishap: ConversionMishap) async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let fake = FakeInstaller(base: base)
+    await fake.configure(mishap: mishap)
+    let engine = engine(base, fake)
+    await #expect(throws: TranscriberError.self) { try await engine.install(progress: { _ in }) }
+    #expect(await engine.status() == .notInstalled)
+    let left = try files(base)
+    #expect(!left.contains(CohereInstalled.file))
+    #expect(left.contains(CohereSpec.originalWeights))
+
+    await fake.configure()
+    try await engine.install(progress: { _ in })
+    #expect(await engine.status() == .ready)
+    #expect(await fake.downloads.filter { $0 == "model.safetensors" }.count == 1)
     #expect(await fake.conversions.count == 2)
 }
 

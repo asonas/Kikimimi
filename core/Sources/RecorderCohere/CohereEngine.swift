@@ -247,11 +247,17 @@ public actor CohereEngine: TranscriptionEngine {
         await slot.release()
 
         try Task.checkCancellation()
+        // A marker over a file that is gone, changed or empty would read as not installed, after the checkpoint is gone.
+        var sizes: [String: Int64] = [:]
+        for name in CohereSpec.installedFiles {
+            let checked = spec.files.first { $0.name == name }?.size
+            guard let size = size(of: name), size > 0, checked == nil || size == checked else {
+                throw TranscriberError.engine("\(name) of \(spec.repository) is missing, empty or changed after its check")
+            }
+            sizes[name] = size
+        }
         let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let sizes = Dictionary(uniqueKeysWithValues: CohereSpec.installedFiles.compactMap { name in
-            size(of: name).map { (name, $0) }
-        })
         try encoder.encode(CohereInstalled(spec: spec, sizes: sizes, installedAt: Date())).write(to: marker, options: .atomic)
         // Only now: until the marker is written, a retry converts the checked checkpoint again instead of fetching it.
         // Once it is, the model is installed whether or not this succeeds.
