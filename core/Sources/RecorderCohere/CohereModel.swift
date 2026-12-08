@@ -6,7 +6,9 @@ import MLX
 /// width, and a pre-norm Transformer decoder with grouped-query self-attention, cross-attention and tied logits.
 ///
 /// MLX ends the process on an error, such as a Metal buffer it cannot allocate, unless a handler is in scope. Loading
-/// and decoding run under `withError`, so they throw instead.
+/// and decoding run under `withError`, so they throw instead. An array that failed is empty, and MLX Swift traps on
+/// reading its shape or a value, so decoding checks for an error before each such read of an array it computed. The
+/// weights are read freely: loading evaluated them and checked.
 ///
 /// Not Sendable: it lives inside one actor.
 final class CohereModel {
@@ -57,16 +59,16 @@ final class CohereModel {
 
     /// `features`: 1 × frames × mels × 1, channels-last, as time is the height and mels the width of a one-channel image.
     /// Returns the encoder output projected to the decoder's width: 1 × frames/8 × hidden.
-    func encode(_ features: MLXArray) throws -> MLXArray {
+    private func encode(_ features: MLXArray, _ error: ErrorBox) throws -> MLXArray {
         let encoder = config.encoderConfig
         var x = features.asType(dtype)
         x = silu(try conv2d(x, "encoder.pre_encode.conv.0", stride: 2, padding: 1))
         for (depthwise, pointwise) in [(2, 3), (5, 6)] {
-            x = try conv2d(x, "encoder.pre_encode.conv.\(depthwise)", stride: 2, padding: 1, groups: x.dim(3))
+            x = try conv2d(x, "encoder.pre_encode.conv.\(depthwise)", stride: 2, padding: 1, depthwise: true)
             x = silu(try conv2d(x, "encoder.pre_encode.conv.\(pointwise)"))
         }
         // The reference flattens channels before mel bins.
-        x = x.transposed(0, 1, 3, 2).reshaped(1, x.dim(1), x.dim(2) * x.dim(3))
+        x = x.transposed(0, 1, 3, 2).flattened(start: 2)
         x = try linear(x, "encoder.pre_encode.out")
 
         let heads = encoder.numAttentionHeads, headDim = encoder.hiddenSize / heads
@@ -81,12 +83,12 @@ final class CohereModel {
                                  encoder.rmsNormEps)
             let v = try linear(h, "\(prefix).self_attn.linear_v").reshaped(1, -1, heads, headDim).transposed(0, 2, 1, 3)
             let attention = MLXFast.scaledDotProductAttention(
-                queries: rope(q, theta: encoder.ropeParameters.ropeTheta, offset: 0),
-                keys: rope(k, theta: encoder.ropeParameters.ropeTheta, offset: 0), values: v,
+                queries: rope(q, headDim, theta: encoder.ropeParameters.ropeTheta, offset: 0),
+                keys: rope(k, headDim, theta: encoder.ropeParameters.ropeTheta, offset: 0), values: v,
                 scale: 1 / Float(headDim).squareRoot(), mask: .none)
             x = x + (try linear(attention.transposed(0, 2, 1, 3).reshaped(1, -1, heads * headDim), "\(prefix).self_attn.linear_out"))
 
-            x = x + (try convolution(try norm(x, "\(prefix).norm_conv", encoder.rmsNormEps), "\(prefix).conv"))
+            x = x + (try convolution(try norm(x, "\(prefix).norm_conv", encoder.rmsNormEps), "\(prefix).conv", error))
             x = x + 0.5 * (try feedForward(try norm(x, "\(prefix).norm_feed_forward2", encoder.rmsNormEps), "\(prefix).feed_forward2"))
         }
         x = try norm(x, "encoder.final_norm", encoder.rmsNormEps)
@@ -97,11 +99,13 @@ final class CohereModel {
         try linear(silu(try linear(x, "\(prefix).gate_proj")) * (try linear(x, "\(prefix).up_proj")), "\(prefix).down_proj")
     }
 
-    private func convolution(_ x: MLXArray, _ prefix: String) throws -> MLXArray {
+    private func convolution(_ x: MLXArray, _ prefix: String, _ error: ErrorBox) throws -> MLXArray {
         let halves = split(try linear(x, "\(prefix).pointwise_conv1"), parts: 2, axis: -1)
+        // A split that failed returns no halves.
+        try error.check()
         var y = halves[0] * sigmoid(halves[1])
         let kernel = try weight("\(prefix).depthwise_conv.weight")
-        y = conv1d(y, kernel, padding: (kernel.dim(1) - 1) / 2, groups: y.dim(2)) + (try weight("\(prefix).depthwise_conv.bias"))
+        y = conv1d(y, kernel, padding: (kernel.dim(1) - 1) / 2, groups: kernel.dim(0)) + (try weight("\(prefix).depthwise_conv.bias"))
         y = y * (try weight("\(prefix).batch_norm.scale")) + (try weight("\(prefix).batch_norm.shift"))
         return try linear(silu(y), "\(prefix).pointwise_conv2")
     }
@@ -113,21 +117,21 @@ final class CohereModel {
     func decode(_ features: [Float], frames: Int, mels: Int, prompt: [Int],
                 maxTokens: Int) throws -> (tokens: [Int], logprobs: [Float]) {
         try withError { error in
-            // Reading the shape or a value of an array that failed traps, so each failure is thrown before the next read.
-            // Creating the input allocates too.
             let spectrogram = MLXArray(features, [1, frames, mels, 1])
             try error.check()
-            var cache = try self.cache(for: try encode(spectrogram))
+            var cache = try self.cache(for: try encode(spectrogram, error))
             try error.check()
             var input = prompt, tokens: [Int] = [], logprobs: [Float] = []
             while prompt.count + tokens.count < maxTokens {
                 try Task.checkCancellation()
-                let scores = try step(input, &cache)
-                let best = scores.argMax()
-                eval(best, scores)
+                let scores = try step(input, &cache, error)
+                // The best token's log-probability is the largest. Both are evaluated before the check, so reading them
+                // computes nothing more that could fail.
+                let best = scores.argMax(), logprob = scores.max()
+                eval(best, logprob)
                 try error.check()
                 let token = Int(best.item(UInt32.self))
-                logprobs.append(scores[token].item(Float.self))
+                logprobs.append(logprob.item(Float.self))
                 if token == config.decoderConfig.eosTokenId { break }
                 tokens.append(token)
                 input = [token]
@@ -158,7 +162,7 @@ final class CohereModel {
     }
 
     /// Log-probabilities of the next token after `tokens`, which follow the `cache.length` tokens already in `cache`.
-    func step(_ tokens: [Int], _ cache: inout Cache) throws -> MLXArray {
+    private func step(_ tokens: [Int], _ cache: inout Cache, _ error: ErrorBox) throws -> MLXArray {
         let decoder = config.decoderConfig
         let heads = decoder.numAttentionHeads, kvHeads = decoder.numKeyValueHeads, headDim = decoder.headDim
         let embedding = try weight("transf_decoder._decoder.embedding.token_embedding.weight")
@@ -168,9 +172,9 @@ final class CohereModel {
             let prefix = "transf_decoder._decoder.layers.\(layer)"
             var h = try norm(x, "\(prefix).self_norm", decoder.rmsNormEps)
             let q = rope(try headNorm(try linear(h, "\(prefix).self_attention.q_proj"), "\(prefix).self_attention.q_norm",
-                                      heads, headDim, decoder.rmsNormEps), theta: theta, offset: cache.length)
+                                      heads, headDim, decoder.rmsNormEps), headDim, theta: theta, offset: cache.length)
             var k = rope(try headNorm(try linear(h, "\(prefix).self_attention.k_proj"), "\(prefix).self_attention.k_norm",
-                                      kvHeads, headDim, decoder.rmsNormEps), theta: theta, offset: cache.length)
+                                      kvHeads, headDim, decoder.rmsNormEps), headDim, theta: theta, offset: cache.length)
             var v = try linear(h, "\(prefix).self_attention.v_proj").reshaped(1, -1, kvHeads, headDim).transposed(0, 2, 1, 3)
             if let keys = cache.selfKeys[layer], let values = cache.selfValues[layer] {
                 k = concatenated([keys, k], axis: 2); v = concatenated([values, v], axis: 2)
@@ -191,6 +195,8 @@ final class CohereModel {
             x = x + (try feedForward(h, "\(prefix).ffn"))
         }
         cache.length += tokens.count
+        // Subscripting reads the shape.
+        try error.check()
         let last = try norm(x[0, tokens.count - 1], "transf_decoder._decoder.final_norm", decoder.rmsNormEps)
         let logits = matmul(last, embedding.T).asType(.float32)
         return logits - logits.logSumExp(axis: -1, keepDims: true)
@@ -217,8 +223,11 @@ final class CohereModel {
         return y
     }
 
-    private func conv2d(_ x: MLXArray, _ name: String, stride: Int = 1, padding: Int = 0, groups: Int = 1) throws -> MLXArray {
-        MLX.conv2d(x, try weight("\(name).weight"), stride: .init(stride), padding: .init(padding), groups: groups)
+    /// A depthwise convolution has a group for each of its kernels.
+    private func conv2d(_ x: MLXArray, _ name: String, stride: Int = 1, padding: Int = 0,
+                        depthwise: Bool = false) throws -> MLXArray {
+        let w = try weight("\(name).weight")
+        return MLX.conv2d(x, w, stride: .init(stride), padding: .init(padding), groups: depthwise ? w.dim(0) : 1)
             + (try weight("\(name).bias"))
     }
 
@@ -232,8 +241,8 @@ final class CohereModel {
     }
 
     /// Rotate-half RoPE over the whole head, as the reference's default rope type.
-    private func rope(_ x: MLXArray, theta: Float, offset: Int) -> MLXArray {
-        MLXFast.RoPE(x, dimensions: x.dim(3), traditional: false, base: theta, scale: 1, offset: offset)
+    private func rope(_ x: MLXArray, _ headDim: Int, theta: Float, offset: Int) -> MLXArray {
+        MLXFast.RoPE(x, dimensions: headDim, traditional: false, base: theta, scale: 1, offset: offset)
     }
 
     private func silu(_ x: MLXArray) -> MLXArray { x * sigmoid(x) }
