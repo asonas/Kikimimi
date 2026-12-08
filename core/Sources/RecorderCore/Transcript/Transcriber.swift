@@ -138,6 +138,24 @@ enum TranscriptionSchedule {
     }
 }
 
+/// Tells the service when `load` finds the model missing, before rethrowing.
+private struct MissingModelReporter: LiveTranscriber {
+    let wrapped: any LiveTranscriber
+    let missing: @MainActor @Sendable () -> Void
+
+    func identity(language: String) -> TranscriberIdentity { wrapped.identity(language: language) }
+    func load() async throws {
+        do { try await wrapped.load() } catch TranscriberError.modelNotInstalled {
+            await missing()
+            throw TranscriberError.modelNotInstalled
+        }
+    }
+    func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
+        try await wrapped.transcribe(samples, language: language)
+    }
+    func unload() async { await wrapped.unload() }
+}
+
 private extension TranscriptionJobState {
     var isPending: Bool { switch self { case .queued, .waiting: true; default: false } }
     var isRunning: Bool { if case .running = self { true } else { false } }
@@ -200,7 +218,14 @@ public final class TranscriptionService {
     /// nil means the recording runs without a live transcript.
     public func liveTranscriber(for choice: LiveModelChoice) -> (any LiveTranscriber)? {
         guard case .model(let model) = choice, status(of: model) == .ready else { return nil }
-        return engines[model].liveTranscriber()
+        return MissingModelReporter(wrapped: engines[model].liveTranscriber()) { [weak self] in self?.modelFoundMissing(model) }
+    }
+
+    /// A model used only for the live transcript has no job to report it missing, so its live load does.
+    private func modelFoundMissing(_ model: TranscriptionModel) {
+        guard installs[model] == nil else { return }
+        statuses[model] = .notInstalled
+        schedule()
     }
 
     /// Idempotent: enqueueing a session that is already queued/running is a no-op; one that is `.transcribed` re-transcribes

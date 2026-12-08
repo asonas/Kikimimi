@@ -108,10 +108,11 @@ actor StubLiveTranscriber: LiveTranscriber {
 
 private struct NamedLiveTranscriber: LiveTranscriber {
     let model: String
+    var failure: TranscriberError?
     func identity(language: String) -> TranscriberIdentity {
         .init(engine: "fake", engineVersion: "1", model: model, language: language, chunking: "utterance")
     }
-    func load() async throws {}
+    func load() async throws { if let failure { throw failure } }
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] { [] }
     func unload() async {}
 }
@@ -120,6 +121,8 @@ private struct NamedLiveTranscriber: LiveTranscriber {
 private struct FakeEngine: TranscriptionEngine {
     let session: FakeSessionTranscriber
     let models: FakeModels
+    /// What the live transcriber's `load` throws.
+    var liveFailure: TranscriberError?
     func identity(language: String) -> TranscriberIdentity { session.identity(language: language) }
     func transcribe(_ request: TranscribeRequest,
                     progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]> {
@@ -127,7 +130,7 @@ private struct FakeEngine: TranscriptionEngine {
     }
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
-    func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model) }
+    func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model, failure: liveFailure) }
 }
 
 /// Whisper runs on `session` and `models`; every other model is not installed.
@@ -478,6 +481,27 @@ private struct FakeEngine: TranscriptionEngine {
         return count == 1 && jobState(service, ref) == .waiting(.modelNotReady(.cohereNano))
     }
     #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(service.status(of: .whisperTurbo) == .ready)
+}
+
+// Nothing else updates a model used only for the live transcript. Found missing at load, it is offered for download
+// again and the next recording goes without a live transcript instead of failing the same way. Another failure leaves
+// the model as it was.
+@Test @MainActor func aLiveModelFoundMissingAtLoadGoesBackToNotInstalledAlone() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let service = makeService(SessionStore(root: root), engines: [
+        .whisperTurbo: FakeEngine(session: FakeSessionTranscriber(model: "whisper"), models: FakeModels(), liveFailure: .engine("broken")),
+        .cohereNano: FakeEngine(session: FakeSessionTranscriber(model: "nano"), models: FakeModels(), liveFailure: .modelNotInstalled),
+    ], after: AfterChoice(.whisperTurbo))
+    await waitFor { service.status(of: .cohereNano) == .ready && service.status(of: .whisperTurbo) == .ready }
+
+    let nano = try #require(service.liveTranscriber(for: .model(.cohereNano)))
+    await #expect(throws: TranscriberError.modelNotInstalled) { try await nano.load() }
+    #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(service.liveTranscriber(for: .model(.cohereNano)) == nil)
+
+    let whisper = try #require(service.liveTranscriber(for: .model(.whisperTurbo)))
+    await #expect(throws: TranscriberError.engine("broken")) { try await whisper.load() }
     #expect(service.status(of: .whisperTurbo) == .ready)
 }
 
