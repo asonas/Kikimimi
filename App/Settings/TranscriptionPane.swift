@@ -51,7 +51,7 @@ struct TranscriptionPane: View {
         let language = env.settings.settings.language
         if !model.transcribes(language: language) {
             SettingsDivider()
-            Text("言語「\(language)」は\(model.title)に未対応です。Whisperを選んでください。")
+            Text("言語「\(language)」はCohereに未対応です。")
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.danger).padding(16)
         }
     }
