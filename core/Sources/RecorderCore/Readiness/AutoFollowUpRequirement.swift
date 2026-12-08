@@ -1,7 +1,8 @@
 import Foundation
 
 /// A setting the automatic summary and export after transcription needs. The settings screen disables the switch while
-/// any is missing, and the app checks again when a transcript is ready, because a setting can be undone in between.
+/// any is missing. When a transcript is ready the app checks all but the model again, because a setting can be undone
+/// in between.
 public enum AutoFollowUpRequirement: Sendable, Equatable, CaseIterable {
     case transcriptionModel
     case summaryProvider
