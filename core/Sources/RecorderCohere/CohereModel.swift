@@ -195,9 +195,9 @@ final class CohereModel {
             x = x + (try feedForward(h, "\(prefix).ffn"))
         }
         cache.length += tokens.count
-        // Subscripting reads the shape.
-        try error.check()
-        let last = try norm(x[0, tokens.count - 1], "transf_decoder._decoder.final_norm", decoder.rmsNormEps)
+        // Not a subscript: one reads the shape of `x` and of its result, either of which may have failed.
+        let last = try norm(x.take(MLXArray(Int32(tokens.count - 1)), axis: 1), "transf_decoder._decoder.final_norm",
+                            decoder.rmsNormEps)
         let logits = matmul(last, embedding.T).asType(.float32)
         return logits - logits.logSumExp(axis: -1, keepDims: true)
     }

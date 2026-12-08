@@ -30,8 +30,8 @@ struct CohereMLXErrorTests {
         }
     }
 
-    // A layer that fails ahead of a read: the encoder's convolution splits its output into two halves, an odd width
-    // cannot be split, and the decoder's output is subscripted for its last position.
+    // A layer that fails ahead of a read: the encoder's convolution splits its output into two halves and an odd width
+    // cannot be split, and the decoder's failed output is taken at its last position on the way to the scores.
     @Test(arguments: [("encoder.layers.0.conv.pointwise_conv1.weight", [7, 4]),
                       ("transf_decoder._decoder.layers.0.ffn.down_proj.weight", [4, 7])])
     func aLayerThatDoesNotFitThrowsWhileDecoding(_ name: String, _ shape: [Int]) throws {
