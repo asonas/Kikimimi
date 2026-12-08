@@ -18,7 +18,7 @@ struct KikimimiApp: App {
     }
 
     var body: some Scene {
-        // Keep the menu scene first: windows open explicitly, including on macOS 14 without defaultLaunchBehavior.
+        // Keep the menu scene first: windows open explicitly, so the main window is not shown at launch.
         MenuBarExtra { MenuView(env: env) } label: { LaunchIcon(env: env) }
             .menuBarExtraStyle(.window)
         Window("Kikimimi", id: "main") { MainWindowView(env: env) }
