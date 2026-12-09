@@ -35,12 +35,12 @@ struct SummaryPane: View {
             }
             HStack(spacing: 4) {
                 Text(env.settings.settings.autoSummarizeAndExport
-                     ? "文字起こしが終わると自動で送信します。音声は送りません。"
-                     : "「要約を作成」を押した時だけ送信します。音声は送りません。")
+                     ? "文字起こしが終わると、文字起こしとメモをOpenAIへ送ります。"
+                     : "「要約を作成」を押すと、文字起こしとメモをOpenAIへ送ります。")
                     .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
                 HelpPopover(label: "送信する内容", lines: sendingLines)
             }
-            Text(usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。")
+            Text(costNote)
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
@@ -72,6 +72,13 @@ struct SummaryPane: View {
         }
     }
 
+    private var costNote: String {
+        let settings = env.settings.settings
+        let base = usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。"
+        guard settings.liveSummary else { return base }
+        return base + "\n" + (settings.liveSummaryJudge == .jev ? "録音中の要約には、Jevの利用料金もかかります。" : "録音中の要約には、Decisions APIの利用料金もかかります。")
+    }
+
     private var sendingLines: [String] {
         let settings = env.settings.settings
         return ["送るのは\(sendContents)です。"]
@@ -86,19 +93,15 @@ struct SummaryPane: View {
                 HelpPopover(label: "その場で要約する仕組み", lines: liveSummaryMechanism)
             }) {
                 SettingsRow("その場で要約する", description: liveSummaryDescription) {
-                    VStack(alignment: .trailing, spacing: 4) {
-                        Toggle("その場で要約する", isOn: Binding(
-                            get: { env.settings.settings.liveSummary },
-                            set: { env.settings.settings.liveSummary = $0 }))
-                            .labelsHidden().toggleStyle(.switch)
-                            .disabled(liveSummaryLockedReason != nil)
-                        if let liveSummaryLockedReason {
-                            Text(liveSummaryLockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                                .multilineTextAlignment(.trailing).frame(maxWidth: 240, alignment: .trailing)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                    Toggle("その場で要約する", isOn: Binding(
+                        get: { env.settings.settings.liveSummary },
+                        set: { env.settings.settings.liveSummary = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                        .disabled(liveSummaryLockedReason != nil)
                 }
+            }
+            if let liveSummaryLockedReason {
+                Text(liveSummaryLockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             if env.settings.settings.liveModel == .off {
                 Text("録音中のモデル（文字起こしの設定）を選んだ録音で動きます。")
