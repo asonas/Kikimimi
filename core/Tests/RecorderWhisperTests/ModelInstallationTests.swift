@@ -139,6 +139,11 @@ private func waitForGate(_ gate: InstallerGate) async {
     Issue.record("install gate was not reached")
 }
 
+private func waitForWaiter(_ slot: ModelSlot) async {
+    for _ in 0..<10000 { if await slot.waiting == 1 { return }; await Task.yield() }
+    Issue.record("nothing waits for the slot")
+}
+
 @Test func modelStatusRequiresMatchingMarkerAndEveryModelAndTokenizerEntry() async throws {
     let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
     let (folder, tokenizer) = try modelFiles(base)
@@ -423,7 +428,7 @@ private func neighbours(_ base: URL) throws -> [URL] {
     let slot = ModelSlot(), engine = WhisperKitEngine(base: base, variant: variant, slot: slot)
     try await slot.acquire()
     let removing = Task { try await engine.remove() }
-    for _ in 0..<200 { await Task.yield() }
+    await waitForWaiter(slot)
     #expect(await engine.status() == .ready)
     await slot.release()
     try await removing.value

@@ -379,7 +379,7 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
     try await engine.install(progress: { _ in })
     try await slot.acquire()
     let removing = Task { try await engine.remove() }
-    for _ in 0..<200 { await Task.yield() }
+    await eventually { await slot.waiting == 1 }
     #expect(await engine.status() == .ready)
     await slot.release()
     try await removing.value
