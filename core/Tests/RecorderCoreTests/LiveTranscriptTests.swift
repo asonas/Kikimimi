@@ -114,6 +114,9 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     var loads = 0, unloads = 0
     var failTranscribe = false
     func fail() { failTranscribe = true }
+    nonisolated func identity(language: String) -> TranscriberIdentity {
+        .init(engine: "fake-live", engineVersion: "1", model: "fake-live-model", language: language, chunking: "utterance")
+    }
     func load() async throws { loads += 1 }
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
         if failTranscribe { throw TranscriberError.engine("decoder died") }
@@ -146,8 +149,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     #expect(CaptureLease.isHeld(ref.folder.lock))
     let engine = FakeLiveTranscriber()
-    let live = LiveTranscription(store: store, transcriber: { engine }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: engine)
     sink.deliver(frames(at: 2, loud(1) + quiet(1)))
     await waitUntil { live.lines.count == 1 }
     let line = try #require(live.lines.first)
@@ -162,13 +165,34 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     #expect(await engine.unloads == 1)
 }
 
+// meta.json holds only facts about the recording, so the live model is recorded per line
+@Test @MainActor func savedLiveLinesCarryTheTranscribersIdentity() async throws {
+    let (store, ref, lease, root) = try await liveSession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let engine = FakeLiveTranscriber()
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: engine)
+    sink.deliver(frames(at: 0, loud(1) + quiet(1)))
+    sink.deliver(frames(at: 3, loud(1) + quiet(1)))
+    await waitUntil { live.lines.count == 2 }
+    await live.end()
+    let rows = try String(contentsOf: ref.folder.live, encoding: .utf8).split(separator: "\n")
+    #expect(rows.count == 2)
+    struct Saved: Decodable { var transcriber: TranscriberIdentity }
+    for row in rows {
+        let data = Data(row.utf8)
+        #expect(try JSONDecoder().decode(LiveLine.self, from: data).text == "こんにちは")
+        #expect(try JSONDecoder().decode(Saved.self, from: data).transcriber == engine.identity(language: "ja"))
+    }
+}
+
 // The text shown while speaking is not kept; the closed utterance's line takes its place under the same id, so the
 // view does not fade the whole utterance in again.
 @Test @MainActor func textWhileSpeakingBecomesTheLineUnderTheSameID() async throws {
     let (store, ref, lease, root) = try await liveSession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
-    let live = LiveTranscription(store: store, transcriber: { FakeLiveTranscriber() }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: FakeLiveTranscriber())
     sink.deliver(frames(at: 0, loud(1.5)))
     await waitUntil { live.provisional[.remote] != nil }
     let shown = try #require(live.provisional[.remote])
@@ -185,8 +209,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
 @Test @MainActor func anUtteranceIsTranscribedWhenAudioStopsArriving() async throws {
     let (store, ref, lease, root) = try await liveSession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
-    let live = LiveTranscription(store: store, transcriber: { FakeLiveTranscriber() }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: FakeLiveTranscriber())
     sink.deliver(frames(at: 0, loud(1)))
     await waitUntil { live.lines.count == 1 }
     await live.end()
@@ -197,16 +221,14 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     let failing = FakeLiveTranscriber(), working = FakeLiveTranscriber()
     await failing.fail()
-    var made: [FakeLiveTranscriber] = [failing, working]
-    let live = LiveTranscription(store: store, transcriber: { made.removeFirst() }, language: { "ja" })
-    live.begin(ref).deliver(frames(at: 0, loud(1) + quiet(1)))
+    let live = LiveTranscription(store: store, language: { "ja" })
+    live.begin(ref, transcriber: failing).deliver(frames(at: 0, loud(1) + quiet(1)))
     await live.end()
     // The next recording gets its own transcriber: the ended one may still be loading or releasing its model.
-    live.begin(ref).deliver(frames(at: 3, loud(1) + quiet(1)))
+    live.begin(ref, transcriber: working).deliver(frames(at: 3, loud(1) + quiet(1)))
     await live.settle()
     await waitUntil { live.lines.count == 1 }
     #expect(live.state == .running)
-    #expect(made.isEmpty)
     await live.end()
 }
 
@@ -215,8 +237,8 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     let engine = FakeLiveTranscriber()
     await engine.fail()
-    let live = LiveTranscription(store: store, transcriber: { engine }, language: { "ja" })
-    let sink = live.begin(ref)
+    let live = LiveTranscription(store: store, language: { "ja" })
+    let sink = live.begin(ref, transcriber: engine)
     sink.deliver(frames(at: 0, loud(1) + quiet(1)))
     await waitUntil { if case .failed = live.state { return true }; return false }
     // The capture loop keeps calling deliver after a failure; it must stay harmless.
@@ -226,15 +248,4 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     await waitUntil { await engine.unloads == 1 }
     await live.end()
     #expect(CaptureLease.isHeld(ref.folder.lock))
-}
-
-@Test func liveTranscriptionIsOffUnlessTurnedOn() throws {
-    #expect(Settings().liveTranscription == false)
-    var settings = Settings()
-    settings.liveTranscription = true
-    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-    #expect(json["liveTranscription"] as? Bool == true)
-    json.removeValue(forKey: "liveTranscription")
-    let older = try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json))
-    #expect(older.liveTranscription == false)
 }

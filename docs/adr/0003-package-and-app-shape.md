@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-11-09
+Accepted — 2026-11-09。2026-12-08、対象を macOS 15 以降の Apple Silicon に改め、MLX で動かす Cohere のために `RecorderCohere` ターゲットを足した（ADR-0010）。
 
 ## Context
 

@@ -10,14 +10,15 @@ struct SavedSessionView: View {
         VStack(alignment: .leading, spacing: 24) {
             Notice(tone: .success, title: "録音を保存しました")
             switch job {
-            case .waiting(.modelNotReady):
+            case .waiting(.modelNotReady(let model)):
                 Notice(tone: .warning, title: "文字起こしにはモデルのダウンロードが必要です",
                        action: .init(label: "ダウンロード", isEnabled: {
-                           switch env.transcription.model {
+                           switch env.transcription.status(of: model) {
                            case .downloading, .optimizing: false
-                           default: !env.recorder.phase.isCapturing && !env.termination.requested
+                           default: env.transcription.removalBlock(of: model) != .removing
+                               && !env.recorder.phase.isCapturing && !env.termination.requested
                            }
-                       }()) { Task { await env.transcription.installModel() } })
+                       }()) { Task { await env.transcription.installModel(model) } })
             case .waiting(.recordingInProgress):
                 Notice(tone: .warning, title: "録音が終わるのを待っています",
                        message: "いまの録音が終わると、文字起こしを始めます。")

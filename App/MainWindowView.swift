@@ -32,8 +32,7 @@ struct MainWindowView: View {
                     } label: {
                         Text(section.title).kikimimiText(.label)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(navigation.section == section ? KikimimiColor.selected : .clear,
-                                        in: RoundedRectangle(cornerRadius: 8))
+                            .kikimimiSelectedRow(navigation.section == section)
                             // A plain button takes clicks only where it draws, which is the text on an unselected row
                             .contentShape(RoundedRectangle(cornerRadius: 8))
                     }
@@ -221,8 +220,7 @@ struct MainWindowView: View {
                             .buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(recordingUnavailable)
                     }
                     .padding(12)
-                    .background(selected ? KikimimiColor.selected : .clear,
-                                in: RoundedRectangle(cornerRadius: 8))
+                    .kikimimiSelectedRow(selected)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     if event.id != env.calendar.events.last?.id { MainDivider() }
                 }

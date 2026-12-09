@@ -27,6 +27,19 @@ enum KikimimiColor {
     static func speaker(_ track: Track) -> Color { track == .me ? speakerMe : speakerRemote }
 }
 
+extension View {
+    /// Marks the open row of a list. The selected fill is close to the page in both modes, so an ink bar on the
+    /// leading edge marks the row as well.
+    func kikimimiSelectedRow(_ selected: Bool) -> some View {
+        background {
+            if selected {
+                RoundedRectangle(cornerRadius: 8).fill(KikimimiColor.selected)
+                    .overlay(alignment: .leading) { Capsule().fill(KikimimiColor.ink).frame(width: 3).padding(.vertical, 10) }
+            }
+        }
+    }
+}
+
 enum KikimimiFont {
     case title, heading, body, label, small, time, number
     var size: CGFloat {

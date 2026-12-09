@@ -5,6 +5,8 @@ import Observation
 /// `transcribe` takes 16 kHz mono samples; segment times are relative to the first sample. One instance serves one
 /// recording: its `load` and `unload` run in turn on one task, which may still be finishing when the next recording starts.
 public protocol LiveTranscriber: Sendable {
+    /// Provenance saved with every line this transcriber makes. Pure; no model load.
+    nonisolated func identity(language: String) -> TranscriberIdentity
     func load() async throws
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO]
     func unload() async
@@ -239,7 +241,6 @@ public final class LiveTranscription {
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
     @ObservationIgnored private let store: SessionStore
-    @ObservationIgnored private let makeTranscriber: @MainActor () -> any LiveTranscriber
     @ObservationIgnored private let language: @MainActor () -> String
     @ObservationIgnored private var input: AsyncStream<LiveAudioFrames>.Continuation?
     @ObservationIgnored private var pipeline: LivePipeline?
@@ -251,13 +252,12 @@ public final class LiveTranscription {
     static let bufferedChunks = 2_000
     static let idleClose = Duration.milliseconds(800)
 
-    public init(store: SessionStore, transcriber: @escaping @MainActor () -> any LiveTranscriber,
-                language: @escaping @MainActor () -> String) {
-        self.store = store; self.makeTranscriber = transcriber; self.language = language
+    public init(store: SessionStore, language: @escaping @MainActor () -> String) {
+        self.store = store; self.language = language
     }
 
     /// Starts loading the model and returns where capture hands audio. Audio is cut into utterances while the model loads.
-    public func begin(_ ref: SessionRef) -> LiveAudioSink {
+    public func begin(_ ref: SessionRef, transcriber: any LiveTranscriber) -> LiveAudioSink {
         precondition(input == nil, "end() the previous recording first")
         let (stream, continuation) = AsyncStream.makeStream(of: LiveAudioFrames.self,
             bufferingPolicy: .bufferingNewest(Self.bufferedChunks))
@@ -266,7 +266,7 @@ public final class LiveTranscription {
         let current = generation
         self.input = continuation; self.pipeline = pipeline
         lines = []; provisional = [:]; dropped = 0; state = .loading; session = ref
-        let language = language(), store = store, transcriber = makeTranscriber()
+        let language = language(), store = store, identity = transcriber.identity(language: language)
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
             Task.detached {
@@ -292,7 +292,7 @@ public final class LiveTranscription {
                             guard let line else { continue }
                             self?.update(current) { $0.provisional[utterance.track] = line }
                         case .final:
-                            if let line { try await store.appendLiveLine(ref, line) }
+                            if let line { try await store.appendLiveLine(ref, line, transcriber: identity) }
                             self?.update(current) { live in
                                 // Also an earlier utterance's text whose closing was dropped
                                 if let text = live.provisional[utterance.track], text.start <= utterance.start {

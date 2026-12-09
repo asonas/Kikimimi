@@ -38,7 +38,7 @@ struct NoteExportSheet: View {
                         .keyboardShortcut(.defaultAction).disabled(isExporting)
                 }
             case .done(let exported):
-                SettingsStatus(text: "ノートを書き出しました", showsDot: true)
+                StatusIndicator(text: "ノートを書き出しました", tone: .ready)
                 Text(target).kikimimiText(.heading)
                 Text("\(destinationLabel(URL(fileURLWithPath: exported.path).deletingLastPathComponent())) に保存しました。")
                     .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary).help(exported.path)

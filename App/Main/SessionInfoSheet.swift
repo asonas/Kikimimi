@@ -16,8 +16,8 @@ struct SessionInfoSheet: View {
                 row("録音名", session.displayName)
                 row("日時", SessionDate.detail(session.startedAt, timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) }))
                 row("録音時間", session.durationSeconds.map(SessionDate.duration) ?? "—")
-                row("自分の音声", SessionTrackPresentation.text(.me, meta: state.meta))
-                row("相手の音声", SessionTrackPresentation.text(.remote, meta: state.meta))
+                row("自分の音声", SessionTrackPresentation.text(.me, meta: state.meta, state: session.state))
+                row("相手の音声", SessionTrackPresentation.text(.remote, meta: state.meta, state: session.state))
             }
             HStack(spacing: 12) {
                 Button("Finderで表示") { NSWorkspace.shared.activateFileViewerSelecting([session.ref.folder.url]) }
@@ -52,13 +52,14 @@ struct SessionInfoSheet: View {
 }
 
 enum SessionTrackPresentation {
-    static func text(_ track: Track, meta: SessionMeta?) -> String {
+    /// `state` words an unfinished capture: 録音中 only while it is still being recorded, 保存が未完了 after.
+    static func text(_ track: Track, meta: SessionMeta?, state: SessionState) -> String {
         guard let meta else { return "録音情報を読み込んでいます" }
         guard let value = meta.tracks[track] else { return "音声なし" }
         let status: String
         if let failure = value.failure { status = "入力の停止: \(failure.message)" }
         else if let audio = value.audio { status = audio.isEffectivelySilent ? "無音のため文字起こしを省略" : "保存済み" }
-        else { status = meta.capture == .inProgress ? "録音中" : "音声は未保存" }
+        else { status = meta.capture == .inProgress ? state.label : "音声は未保存" }
         return "\(value.source.displayName) / \(status)"
     }
 }

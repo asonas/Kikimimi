@@ -239,11 +239,23 @@ public actor SessionStore {
         try appendLine(JSONEncoder().encode(note), to: ref.folder.notes)
     }
 
-    /// Written while the capture lease is held, like `appendNote`.
-    public func appendLiveLine(_ ref: SessionRef, _ line: LiveLine) throws {
+    /// Written while the capture lease is held, like `appendNote`. One object per line: `LiveLine`'s keys plus
+    /// `transcriber`. Lines from before the model was recorded have none; they came from Whisper large-v3-turbo.
+    public func appendLiveLine(_ ref: SessionRef, _ line: LiveLine, transcriber: TranscriberIdentity) throws {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        try appendLine(encoder.encode(line), to: ref.folder.live)
+        try appendLine(encoder.encode(SavedLiveLine(line: line, transcriber: transcriber)), to: ref.folder.live)
+    }
+
+    private struct SavedLiveLine: Encodable {
+        let line: LiveLine
+        let transcriber: TranscriberIdentity
+        private enum CodingKeys: String, CodingKey { case transcriber }
+        func encode(to encoder: any Encoder) throws {
+            try line.encode(to: encoder)
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(transcriber, forKey: .transcriber)
+        }
     }
 
     /// Like `appendLiveLine`, writable while the capture lease is held.

@@ -11,6 +11,14 @@ struct RecordingPane: View {
     @State private var previewing = false
     @State private var previewFailed = false
 
+    private var previousRemote: String {
+        switch env.settings.settings.remote {
+        case .allSystemAudio: "システム全体の音声"
+        case .app(_, let name): name
+        case nil: "未選択"
+        }
+    }
+
     var body: some View {
         SettingsPage("録音") {
             SettingsSection("録音に必要な許可") {
@@ -18,7 +26,7 @@ struct RecordingPane: View {
                     switch env.readiness.readiness.mic {
                     case .notDetermined: Button("許可する") { Task { await env.readiness.requestMicrophone() } }
                     case .denied, .restricted: Button("システム設定を開く") { openPrivacy("Microphone") }
-                    case .authorized: SettingsStatus(text: "許可済み")
+                    case .authorized: StatusIndicator(text: "許可済み", tone: .ready, subject: "マイク")
                     }
                 }
                 SettingsDivider()
@@ -32,7 +40,7 @@ struct RecordingPane: View {
                         } }
                     case .grantedNeedsRelaunch: Button("再起動") { env.readiness.relaunchApp() }
                     case .grantedButFailing: Button("システム設定を開く") { openPrivacy("ScreenCapture") }
-                    case .ready: SettingsStatus(text: "許可済み")
+                    case .ready: StatusIndicator(text: "許可済み", tone: .ready, subject: "画面収録")
                     }
                 }
             }
@@ -43,14 +51,15 @@ struct RecordingPane: View {
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             if let inputError { Text(inputError).kikimimiText(.small).foregroundStyle(KikimimiColor.danger) }
-            SettingsSection("相手の音声") {
-                SettingsRow("前回選んだアプリ", description: "録音を始めるときに変更できます。") {
-                    switch env.settings.settings.remote {
-                    case .allSystemAudio: Text("システム全体の音声")
-                    case .app(_, let name): Text(name)
-                    case nil: Text("未選択").foregroundStyle(KikimimiColor.secondary)
-                    }
+            // Plain text, not a row in a card: the app is chosen when a recording starts, not here.
+            VStack(alignment: .leading, spacing: 8) {
+                Text("相手の音声").kikimimiText(.heading)
+                HStack(spacing: 8) {
+                    Text("前回選んだアプリ").foregroundStyle(KikimimiColor.secondary)
+                    Text(previousRemote)
                 }
+                .kikimimiText(.body)
+                Text("録音を始めるときに選びます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
         }
         .task {

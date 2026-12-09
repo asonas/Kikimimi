@@ -71,7 +71,7 @@ struct MiniRecorderView: View {
 
     private func header(_ recording: RecordingPhase.Recording) -> some View {
         HStack(spacing: 8) {
-            SettingsStatus(text: "録音中", ready: false, showsDot: true)
+            StatusIndicator(text: "録音中", tone: .recording)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date))
                     .kikimimiText(.heading).monospacedDigit()
@@ -109,8 +109,8 @@ private struct LiveSummaryOff: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("ここまでの要点").kikimimiText(.label)
                 // The summary starts with a recording; settings made now apply from the next one
-                Text(env.liveSummaryBlocker.map { "この録音では要約していません。\($0.reason)。次の録音から要約するには、設定を済ませてください。" }
-                     ?? "この録音では要約していません。設定は整っているので、次の録音から要約します。")
+                Text(env.liveSummaryBlocker.map { "\($0.reason)。次の録音から反映します。" }
+                     ?? "この録音では要約していません。次の録音から要約します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -299,14 +299,14 @@ private struct MiniTimeline: View {
 
     @ViewBuilder private var status: some View {
         switch live.state {
-        case .loading:
-            Text("文字起こしのモデルを読み込んでいます").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        case .off: StatusIndicator(text: "その場の文字起こしは使っていません", tone: .idle)
+        case .loading: StatusIndicator(text: "文字起こしのモデルを読み込み中", tone: .progress)
         case .running where live.dropped > 0:
-            Text("追いつかないため、一部の発言を表示できませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+            StatusIndicator(text: "追いつかず一部の発言を省略", tone: .attention)
         case .failed(let reason):
             Notice(tone: .warning, title: "その場の文字起こしを止めました",
                    message: "録音は続いています。録音を止めた後の文字起こしは、いつも通り行います。（\(reason)）")
-        case .running, .off:
+        case .running:
             EmptyView()
         }
     }

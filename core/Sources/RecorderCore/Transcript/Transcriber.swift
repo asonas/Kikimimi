@@ -14,6 +14,8 @@ public struct TranscribeRequest: Sendable {
 
 public enum TranscriberError: Error, Sendable, Equatable {
     case modelNotInstalled
+    /// The engine is installing or transcribing, so it cannot delete its model.
+    case modelInUse
     case cancelled
     case engine(String)
 }
@@ -33,10 +35,45 @@ public protocol Transcriber: Sendable {
                     progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]>
 }
 
-/// Model install is explicit and user-initiated (1.6 GB, the only network use in the app). Download + prewarm.
+/// What a model takes: bytes to fetch, and bytes left on disk once the install is done.
+public struct ModelSize: Sendable, Equatable {
+    public let downloadBytes: Int64
+    public let diskBytes: Int64
+    public init(downloadBytes: Int64, diskBytes: Int64) { self.downloadBytes = downloadBytes; self.diskBytes = diskBytes }
+}
+
+/// Model install is explicit and user-initiated (the only network use in the app). Download + prewarm.
 public protocol ModelProvider: Sendable {
+    /// Fixed by the model's spec; known before it is installed.
+    nonisolated var size: ModelSize { get }
     func status() async -> ModelStatus
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws
+    /// Deletes this model's files and no other model's. Idempotent: also deletes what a removal cut short or an install
+    /// that did not finish left. Throws `.modelInUse` while this engine installs or transcribes. Waits for the app's
+    /// `ModelSlot`, so no loaded model loses its files, then calls `check` while holding it, before deleting anything:
+    /// the caller's rules may have changed while this waited, and `check` throws to call the removal off.
+    func remove(check: @Sendable () async throws -> Void) async throws
+    /// Whether this model's own folder holds anything, installed or not.
+    func hasFiles() async -> Bool
+}
+
+/// One model's engine: installs and reports its model, transcribes finished sessions, makes live transcribers.
+/// Built with the app's one `ModelSlot`; every load it does, install-time loads included, holds that slot.
+public protocol TranscriptionEngine: Transcriber, ModelProvider {
+    /// A transcriber for one recording. Loads nothing until `load()`.
+    nonisolated func liveTranscriber() -> any LiveTranscriber
+}
+
+/// Exactly one engine per model, made once at launch. One instance per model is what keeps a model's install and
+/// its running work from being duplicated.
+public struct TranscriptionEngines: Sendable {
+    private let engines: [TranscriptionModel: any TranscriptionEngine]
+    /// `make` is the composition root's exhaustive switch, called once for each of `TranscriptionModel.allCases`.
+    public init(_ make: (TranscriptionModel) -> any TranscriptionEngine) {
+        engines = Dictionary(uniqueKeysWithValues: TranscriptionModel.allCases.map { ($0, make($0)) })
+    }
+    /// Core only: the app reaches engines through `TranscriptionService`. Total, as `init` made one per case.
+    subscript(model: TranscriptionModel) -> any TranscriptionEngine { engines[model]! }
 }
 
 // MARK: - Progress (pure)
@@ -80,7 +117,11 @@ public enum TranscriptionJobState: Sendable, Equatable {
     case failed(String)                // user can retry; never auto-retried
     case done
 
-    public enum WaitReason: Sendable, Equatable { case recordingInProgress, modelNotReady }
+    public enum WaitReason: Sendable, Equatable {
+        case recordingInProgress
+        /// The after-recording model, as chosen when the job was last scheduled, is not installed.
+        case modelNotReady(TranscriptionModel)
+    }
 }
 
 /// Why a job was enqueued. Only a just-finished recording may start the automatic summary and export; a re-transcribe
@@ -102,15 +143,50 @@ public struct TranscriptionJob: Sendable, Equatable, Identifiable {
 enum TranscriptionSchedule {
     enum Decision: Equatable { case run(UUID), idle, wait(TranscriptionJobState.WaitReason), cancelRunning }
     /// Rules: recording active => cancelRunning (if one runs) else wait(.recordingInProgress);
-    /// model not ready => wait(.modelNotReady); else first `.queued`/`.waiting` job in FIFO order => run.
-    static func next(jobs: [TranscriptionJob], recordingActive: Bool, modelReady: Bool) -> Decision {
+    /// `model` (the after-recording model) not ready => wait(.modelNotReady(model)); else first `.queued`/`.waiting`
+    /// job in FIFO order => run.
+    static func next(jobs: [TranscriptionJob], recordingActive: Bool,
+                     model: TranscriptionModel, modelReady: Bool) -> Decision {
         let running = jobs.contains { if case .running = $0.state { return true }; return false }
         if recordingActive { return running ? .cancelRunning : .wait(.recordingInProgress) }
-        if !modelReady { return .wait(.modelNotReady) }
+        if !modelReady { return .wait(.modelNotReady(model)) }
         if running { return .idle }
         if let first = jobs.first(where: { $0.state.isPending }) { return .run(first.id) }
         return .idle
     }
+}
+
+/// Why a model cannot be deleted now, for the one that matters most. A recording or a job blocks every model, not just
+/// the one it uses: that keeps the rule independent of which model a running load holds, and the app already refuses
+/// to start a download while recording.
+public enum ModelRemovalBlock: Error, Sendable, Equatable {
+    case removing
+    case installing
+    /// A role's setting names the model.
+    case chosen(live: Bool, after: Bool)
+    case recording
+    case transcribing
+}
+
+/// Tells the service when `load` finds the model missing, before rethrowing, with the model's install generation when
+/// the load started.
+private struct MissingModelReporter: LiveTranscriber {
+    let wrapped: any LiveTranscriber
+    let generation: @MainActor @Sendable () -> Int
+    let missing: @MainActor @Sendable (Int) -> Void
+
+    func identity(language: String) -> TranscriberIdentity { wrapped.identity(language: language) }
+    func load() async throws {
+        let started = await generation()
+        do { try await wrapped.load() } catch TranscriberError.modelNotInstalled {
+            await missing(started)
+            throw TranscriberError.modelNotInstalled
+        }
+    }
+    func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
+        try await wrapped.transcribe(samples, language: language)
+    }
+    func unload() async { await wrapped.unload() }
 }
 
 private extension TranscriptionJobState {
@@ -118,15 +194,19 @@ private extension TranscriptionJobState {
     var isRunning: Bool { if case .running = self { true } else { false } }
 }
 
-/// Owns model status, the job list and the whole session -> transcript.md pipeline.
-/// UI surface: `model`, `jobs`, `enqueue`, `cancel`, `installModel`, `setRecordingActive`. Everything else is hidden.
+/// Owns every model's status, the job list and the whole session -> transcript.md pipeline.
+/// UI surface: `status(of:)`, `size(of:)`, `hasFiles(of:)`, `jobs`, `enqueue`, `cancel`, `installModel`, `removalBlock(of:)`, `removeModel`,
+/// `liveTranscriber(for:)`, `setRecordingActive`.
+/// Everything else is hidden.
 @MainActor @Observable
 public final class TranscriptionService {
     private let store: SessionStore
-    private let transcriber: any Transcriber
-    private let models: any ModelProvider
+    private let engines: TranscriptionEngines
+    private let liveModel: @MainActor () -> LiveModelChoice
+    private let afterModel: @MainActor () -> TranscriptionModel
     private let language: @MainActor () -> String
-    public private(set) var model: ModelStatus = .notInstalled
+    private var statuses: [TranscriptionModel: ModelStatus] = [:]
+    private var filesOnDisk: [TranscriptionModel: Bool] = [:]
     public private(set) var jobs: [TranscriptionJob] = []
     /// Called once per job that saved its transcript and is still in `jobs`. Not called on failure, or when the user
     /// cancelled the job (it is removed even if the save had already committed).
@@ -134,22 +214,74 @@ public final class TranscriptionService {
     private var recordingActive = false
     private var initialized = false
     private var statusTask: Task<Void, Never>?
-    private var installTask: Task<Void, Never>?
-    private var installToken: UUID?
+    private var installs: [TranscriptionModel: Task<Void, Never>] = [:]
+    private var installTokens: [TranscriptionModel: UUID] = [:]
+    private var removals: [TranscriptionModel: Task<Void, any Error>] = [:]
+    /// Per model, how many installs have ended.
+    private var installGenerations: [TranscriptionModel: Int] = [:]
     private var worker: Task<Void, Never>?
     private var currentID: UUID?
     private var currentToken: UUID?
     private var removeWhenCancelled = false
     private var progress: TranscriptionProgress?
 
-    public init(store: SessionStore, transcriber: any Transcriber, models: any ModelProvider, language: @escaping @MainActor () -> String) {
-        self.store = store; self.transcriber = transcriber; self.models = models; self.language = language
-        statusTask = Task { [weak self, models] in
-            let status = await models.status()
+    public init(store: SessionStore, engines: TranscriptionEngines,
+                liveModel: @escaping @MainActor () -> LiveModelChoice,
+                afterModel: @escaping @MainActor () -> TranscriptionModel,
+                language: @escaping @MainActor () -> String) {
+        self.store = store; self.engines = engines
+        self.liveModel = liveModel; self.afterModel = afterModel; self.language = language
+        statusTask = Task { [weak self, engines] in
+            var read: [TranscriptionModel: ModelStatus] = [:], files: [TranscriptionModel: Bool] = [:]
+            for model in TranscriptionModel.allCases {
+                read[model] = await engines[model].status()
+                files[model] = await engines[model].hasFiles()
+            }
             guard let self else { return }
-            self.model = status; self.initialized = true
+            self.statuses = read; self.filesOnDisk = files; self.initialized = true
             self.schedule()
         }
+        followAfterModel()
+    }
+
+    /// Jobs waiting for one model follow a new after-recording choice at once. `onChange` runs before the new value is
+    /// readable, so the schedule runs on the next turn of the main actor.
+    private func followAfterModel() {
+        withObservationTracking { _ = afterModel() } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.followAfterModel()
+                self?.schedule()
+            }
+        }
+    }
+
+    /// Every model's status, read from disk at init. `.notInstalled` until that read finished.
+    public func status(of model: TranscriptionModel) -> ModelStatus { statuses[model] ?? .notInstalled }
+
+    public func size(of model: TranscriptionModel) -> ModelSize { engines[model].size }
+
+    /// Whether the model's folder holds files, as read at launch and when an install or a removal ends. A model that is
+    /// not installed can have some: what a removal cut short or a failed install left, which `removeModel` deletes.
+    public func hasFiles(of model: TranscriptionModel) -> Bool { filesOnDisk[model] ?? false }
+
+    /// The transcriber for one recording, or nil when the choice is off or its model is not ready.
+    /// nil means the recording runs without a live transcript.
+    public func liveTranscriber(for choice: LiveModelChoice) -> (any LiveTranscriber)? {
+        guard case .model(let model) = choice, status(of: model) == .ready else { return nil }
+        return MissingModelReporter(wrapped: engines[model].liveTranscriber(),
+                                    generation: { [weak self] in self?.installGenerations[model, default: 0] ?? 0 },
+                                    missing: { [weak self] generation in
+                                        self?.modelFoundMissing(model, generation: generation)
+                                        self?.schedule()
+                                    })
+    }
+
+    /// From a live load, as a model used only for the live transcript has no job to report it, or from a job, with the
+    /// model's install generation when it started. Not while the model installs, nor after an install that ended since:
+    /// the install reports its own status.
+    private func modelFoundMissing(_ model: TranscriptionModel, generation: Int) {
+        guard installs[model] == nil, installGenerations[model, default: 0] == generation else { return }
+        statuses[model] = .notInstalled
     }
 
     /// Idempotent: enqueueing a session that is already queued/running is a no-op; one that is `.transcribed` re-transcribes
@@ -171,33 +303,86 @@ public final class TranscriptionService {
             schedule()
         }
     }
-    public func installModel() async {
+    /// Per model and idempotent: a call while that model installs waits for it; an installed model returns at once.
+    /// Installing one model never holds back jobs of another.
+    public func installModel(_ model: TranscriptionModel) async {
         await statusTask?.value
-        if let installTask { await installTask.value; return }
-        guard model != .ready else { return }
-        let token = UUID()
-        installToken = token
-        model = .downloading(fraction: 0)
-        let task = Task { [weak self, models] in
+        // The removal re-reads the status when it ends, which would overwrite the one an install had just set.
+        if let removal = removals[model] { _ = try? await removal.value }
+        if let install = installs[model] { await install.value; return }
+        guard status(of: model) != .ready else { return }
+        let token = UUID(), engine = engines[model]
+        installTokens[model] = token
+        statuses[model] = .downloading(fraction: 0)
+        let task = Task { [weak self] in
             let service = self
+            let outcome: ModelStatus
             do {
-                try await models.install { [weak service] status in
+                try await engine.install { [weak service] status in
                     guard let service else { return }
                     Task { @MainActor [weak service = service] in
-                        guard service?.installToken == token else { return }
-                        service?.model = status
+                        guard service?.installTokens[model] == token else { return }
+                        service?.statuses[model] = status
                     }
                 }
-                let status = await models.status()
-                self?.model = status
-            } catch { self?.model = .failed(String(describing: error)) }
-            self?.installToken = nil; self?.installTask = nil
+                outcome = await engine.status()
+            } catch { outcome = .failed(String(describing: error)) }
+            let files = await engine.hasFiles()
+            // With no suspension from here, a progress report still queued cannot overwrite the final status.
+            self?.installTokens[model] = nil
+            self?.statuses[model] = outcome
+            self?.filesOnDisk[model] = files
+            self?.installs[model] = nil
+            self?.installGenerations[model, default: 0] += 1
             self?.schedule()
         }
-        installTask = task
+        installs[model] = task
         schedule()
         await task.value
     }
+    /// Why `removeModel` would refuse now, or nil when the model can go. The UI shows the reason beside the control.
+    public func removalBlock(of model: TranscriptionModel) -> ModelRemovalBlock? {
+        removals[model] != nil ? .removing : blockBesidesRemoval(of: model)
+    }
+
+    private func blockBesidesRemoval(of model: TranscriptionModel) -> ModelRemovalBlock? {
+        if installs[model] != nil { return .installing }
+        let live = liveModel() == .model(model), after = afterModel() == model
+        if live || after { return .chosen(live: live, after: after) }
+        if recordingActive { return .recording }
+        if worker != nil { return .transcribing }
+        return nil
+    }
+
+    /// Deletes the model's files. Throws the `ModelRemovalBlock` when it cannot be done now, or the engine's error.
+    /// `removalBlock` reads `.removing` from the call to the end. The rules are checked again once the engine holds the
+    /// slot: while it waited, a role may have chosen the model, or a recording or a job may have started. Until then the
+    /// model keeps its status, as its files are all there. Once the files go it reads `.notInstalled`, so nothing starts
+    /// to use it, and the engine's own status after.
+    public func removeModel(_ model: TranscriptionModel) async throws {
+        await statusTask?.value
+        if let block = removalBlock(of: model) { throw block }
+        let engine = engines[model]
+        let removal = Task { [weak self] in
+            var failure: (any Error)?
+            do { try await engine.remove(check: { [weak self] in try await self?.confirmRemoval(of: model) }) }
+            catch { failure = error }
+            let status = await engine.status(), files = await engine.hasFiles()
+            self?.statuses[model] = status
+            self?.filesOnDisk[model] = files
+            self?.removals[model] = nil
+            self?.schedule()
+            if let failure { throw failure }
+        }
+        removals[model] = removal
+        try await removal.value
+    }
+
+    private func confirmRemoval(of model: TranscriptionModel) throws {
+        if let block = blockBesidesRemoval(of: model) { throw block }
+        statuses[model] = .notInstalled
+    }
+
     /// Called by the composition root from RecordingController's phase hook.
     public func setRecordingActive(_ active: Bool) {
         recordingActive = active
@@ -210,17 +395,19 @@ public final class TranscriptionService {
             if recordingActive { setPending(.waiting(.recordingInProgress)) }
             return
         }
-        guard initialized, installTask == nil else { setPending(.waiting(.modelNotReady)); return }
-        switch TranscriptionSchedule.next(jobs: jobs, recordingActive: recordingActive, modelReady: model == .ready) {
+        let model = afterModel()
+        guard initialized, installs[model] == nil else { setPending(.waiting(.modelNotReady(model))); return }
+        switch TranscriptionSchedule.next(jobs: jobs, recordingActive: recordingActive,
+                                          model: model, modelReady: status(of: model) == .ready) {
         case .idle: break
         case .cancelRunning: worker?.cancel()
         case .wait(let reason): setPending(.waiting(reason))
         case .run(let id):
             guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
-            let ref = jobs[index].ref, token = UUID()
+            let ref = jobs[index].ref, token = UUID(), generation = installGenerations[model, default: 0]
             jobs[index].state = .running(fraction: 0)
             currentID = id; currentToken = token; removeWhenCancelled = false
-            worker = Task { [weak self] in await self?.run(ref, token: token) }
+            worker = Task { [weak self] in await self?.run(ref, model: model, generation: generation, token: token) }
         }
     }
 
@@ -228,7 +415,9 @@ public final class TranscriptionService {
         for index in jobs.indices where jobs[index].state.isPending { jobs[index].state = state }
     }
 
-    private func run(_ ref: SessionRef, token: UUID) async {
+    /// A job finishes on the model it started with, even if the after-recording model is changed meanwhile.
+    private func run(_ ref: SessionRef, model: TranscriptionModel, generation: Int, token: UUID) async {
+        let engine = engines[model]
         do {
             try Task.checkCancellation()
             let meta = try await store.meta(of: ref)
@@ -246,7 +435,7 @@ public final class TranscriptionService {
             let raw: PerTrack<[EngineSegmentDTO]>
             if audio.present.isEmpty { raw = .init() }
             else {
-                raw = try await transcriber.transcribe(.init(audio: audio, language: language)) { [weak self] track, fraction in
+                raw = try await engine.transcribe(.init(audio: audio, language: language)) { [weak self] track, fraction in
                     Task { @MainActor [weak self] in self?.progressChanged(ref, token: token, track: track, fraction: fraction) }
                 }
             }
@@ -259,7 +448,7 @@ public final class TranscriptionService {
             }
             let segments = try TimelineBuilder.build(tracks: normalized, offsets: SessionTimeline.offsets(of: meta.tracks))
             let file = SegmentsFile(schemaVersion: SegmentsFile.currentSchemaVersion, createdAt: Date(),
-                transcriber: transcriber.identity(language: language), tracks: statuses, segments: segments)
+                transcriber: engine.identity(language: language), tracks: statuses, segments: segments)
             try Task.checkCancellation()
             try await store.saveTranscription(ref, file)
             // Cancellation after the store's commit boundary cannot turn a completed save back into queued work.
@@ -268,7 +457,7 @@ public final class TranscriptionService {
             let cancelled = Task.isCancelled
             if cancelled { finish(ref, token: token, state: .queued, remove: removeWhenCancelled) }
             else if (error as? TranscriberError) == .modelNotInstalled {
-                model = .notInstalled
+                modelFoundMissing(model, generation: generation)
                 finish(ref, token: token, state: .queued)
             } else { finish(ref, token: token, state: .failed(String(describing: error))) }
         }

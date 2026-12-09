@@ -15,8 +15,8 @@ struct CalendarPane: View {
                         Button("システム設定を開く") {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(url) }
                         }
-                    case .restricted: SettingsStatus(text: "アクセスが制限されています", ready: false)
-                    case .authorized: SettingsStatus(text: "許可済み")
+                    case .restricted: StatusIndicator(text: "制限されています", tone: .failed, subject: "カレンダーへのアクセス")
+                    case .authorized: StatusIndicator(text: "許可済み", tone: .ready, subject: "カレンダーへのアクセス")
                     }
                 }
             }

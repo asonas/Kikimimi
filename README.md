@@ -8,7 +8,7 @@
 
 ## インストール
 
-macOS 14 以降が必要です。
+Apple Silicon の Mac で、macOS 15 以降が必要です。
 
 1. [最新のリリース](https://github.com/asonas/Kikimimi/releases/latest)から `Kikimimi.dmg` をダウンロードします。
 2. DMG を開き、Kikimimi をアプリケーションフォルダへドラッグします。

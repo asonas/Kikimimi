@@ -32,6 +32,74 @@ import Testing
     #expect(!loaded.autoSummarizeAndExport)
 }
 
+private func settings(json: String) throws -> Settings { try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
+
+private let olderBlob = #""language":"ja","modelVariant":"openai_whisper-large-v3-v20240930_turbo","screenCaptureRequested":true"#
+
+@Test @MainActor func withoutASettingsFileTheLiveModelIsNanoAndTheAfterModelWhisper() throws {
+    let suite = "interview-recorder-tests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let loaded = SettingsStore(defaults: defaults).settings
+    #expect(loaded.liveModel == .model(.cohereNano))
+    #expect(loaded.afterModel == .whisperTurbo)
+}
+
+private let liveFromLegacyFlag: [(String, LiveModelChoice)] = [
+    (#""liveTranscription":true,"#, .model(.cohereNano)),
+    (#""liveTranscription":false,"#, .off),
+    ("", .off),
+    (#""liveTranscription":"yes","#, .off),
+]
+
+@Test(arguments: liveFromLegacyFlag)
+func aBlobFromBeforePerRoleModelsDerivesTheLiveModelFromLiveTranscription(key: String, live: LiveModelChoice) throws {
+    let loaded = try settings(json: "{\(key)\(olderBlob)}")
+    #expect(loaded.liveModel == live)
+    #expect(loaded.afterModel == .whisperTurbo)
+}
+
+@Test func offSurvivesASaveAndReloadInsteadOfFallingBackToNano() throws {
+    var saved = Settings()
+    saved.liveModel = .off
+    saved.afterModel = .cohere2B
+    let loaded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(saved))
+    #expect(loaded.liveModel == .off)
+    #expect(loaded.afterModel == .cohere2B)
+}
+
+@Test(arguments: [#""liveTranscription":false,"#, ""])
+func aModelThisBuildDoesNotKnowBecomesThatRolesDefaultAndKeepsTheOtherSettings(legacy: String) throws {
+    let mic = #""mic":{"deviceUID":"uid","deviceName":"Mic","channel":2},"#
+    let live = try settings(json: "{\(legacy)\(mic)\(olderBlob),\"liveModel\":\"future\"}")
+    #expect(live.liveModel == .model(.cohereNano))
+    #expect(live.afterModel == .whisperTurbo)
+    #expect(live.mic?.deviceUID == "uid")
+    let after = try settings(json: "{\(mic)\(olderBlob),\"liveModel\":\"off\",\"afterModel\":\"future\"}")
+    #expect(after.afterModel == .whisperTurbo)
+    #expect(after.liveModel == .off)
+    #expect(after.mic?.deviceUID == "uid")
+    #expect(after.screenCaptureRequested)
+}
+
+@Test func buildsFromBeforePerRoleModelsCanStillReadWhatThisBuildWrites() throws {
+    struct OlderReader: Decodable { let language: String; let modelVariant: String; let screenCaptureRequested: Bool }
+    let reader = try JSONDecoder().decode(OlderReader.self, from: JSONEncoder().encode(Settings()))
+    #expect(!reader.modelVariant.isEmpty)
+}
+
+// The settings list the choices in this order, smallest model first.
+@Test func theModelsAreListedNanoThen2BThenWhisper() {
+    #expect(LiveModelChoice.allCases == [.off, .model(.cohereNano), .model(.cohere2B), .model(.whisperTurbo)])
+}
+
+@Test func coherePromisesNoLanguageItCannotTranscribeAndNoAutoDetect() {
+    #expect(TranscriptionModel.cohereNano.transcribes(language: "ja"))
+    #expect(!TranscriptionModel.cohere2B.transcribes(language: "id"))
+    #expect(!TranscriptionModel.cohere2B.transcribes(language: "auto"))
+    #expect(TranscriptionModel.whisperTurbo.transcribes(language: "id"))
+}
+
 @Test func autoFollowUpListsEveryMissingRequirementInOrder() {
     #expect(AutoFollowUpRequirement.missing(modelReady: true, providerReady: true, summaryModel: "gpt", exportFolder: "/n").isEmpty)
     #expect(AutoFollowUpRequirement.missing(modelReady: false, providerReady: false, summaryModel: " \n", exportFolder: nil)
@@ -67,7 +135,7 @@ private struct EmptySetupDevices: InputDeviceCatalog {
 @Test @MainActor func readinessRefreshNeverRequestsPermissionAndRelaunchIsExplicit() async {
     let probe = SetupProbe()
     var relaunches = 0
-    let model = ReadinessModel(probe: probe, devices: EmptySetupDevices(), mic: { nil }, model: { .notInstalled },
+    let model = ReadinessModel(probe: probe, devices: EmptySetupDevices(), mic: { nil },
         requestedScreenBefore: false, relaunch: { relaunches += 1 })
     await model.refresh()
     #expect(model.readiness.screen == .notGranted(requestedBefore: false))

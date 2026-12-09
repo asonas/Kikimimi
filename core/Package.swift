@@ -6,19 +6,23 @@ import PackageDescription
 
 let package = Package(
     name: "RecorderKit",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v15)],
     products: [
         .library(name: "RecorderCore", targets: ["RecorderCore"]),
         .library(name: "RecorderAudio", targets: ["RecorderAudio"]),
         .library(name: "RecorderWhisper", targets: ["RecorderWhisper"]),
         .library(name: "RecorderSummary", targets: ["RecorderSummary"]),
+        .library(name: "RecorderCohere", targets: ["RecorderCohere"]),
     ],
     dependencies: [
         .package(url: "https://github.com/argmaxinc/WhisperKit", from: "1.1.1"),
+        // Exact: RecorderCohere writes this version into every transcript's provenance.
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.33.0"),
     ],
     targets: [
         // Pure domain + storage + orchestration + ports. Foundation and Observation only.
-        // An architecture test fails if its sources import AVFoundation, CoreAudio, ScreenCaptureKit, AppKit, SwiftUI or WhisperKit.
+        // An architecture test fails if its sources import AVFoundation, CoreAudio, ScreenCaptureKit, AppKit, SwiftUI, WhisperKit
+        // or MLX.
         .target(name: "RecorderCore"),
         .target(name: "RecorderSummary", dependencies: ["RecorderCore"]),
         // Hardware adapters: ScreenCaptureKit, AVAudioEngine, CoreAudio, CAF spool, AAC encode, TCC probes.
@@ -28,10 +32,19 @@ let package = Package(
             "RecorderCore",
             .product(name: "WhisperKit", package: "WhisperKit"),
         ]),
+        // The only importer of MLX: Cohere Transcribe 2 (Nano and 2B). Its Metal shaders need Xcode's Metal Toolchain.
+        .target(name: "RecorderCohere", dependencies: [
+            "RecorderCore",
+            .product(name: "MLX", package: "mlx-swift"),
+        ]),
         .testTarget(name: "RecorderCoreTests", dependencies: ["RecorderCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "RecorderSummaryTests", dependencies: ["RecorderSummary"]),
         .testTarget(name: "RecorderAudioTests", dependencies: ["RecorderAudio", "RecorderCore"]),
         .testTarget(name: "RecorderWhisperTests", dependencies: ["RecorderWhisper", "RecorderCore"],
+                    exclude: ["generate-fixtures.sh"], resources: [.copy("Fixtures")]),
+        // RecorderWhisper only to check that a Cohere install leaves the Whisper install ready.
+        .testTarget(name: "RecorderCohereTests", dependencies: ["RecorderCohere", "RecorderCore", "RecorderWhisper",
+                                                               .product(name: "MLX", package: "mlx-swift")],
                     exclude: ["generate-fixtures.sh"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]

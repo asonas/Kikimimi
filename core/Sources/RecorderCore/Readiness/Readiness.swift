@@ -50,9 +50,8 @@ public struct Readiness: Sendable, Equatable {
     public var screen: ScreenCaptureAccess
     public var mic: MicAccess
     public var micDevice: MicResolution
-    public var model: ModelStatus
 
-    /// Blocks *recording*. The model never blocks recording (audio is safe; transcription waits for the model).
+    /// Blocks *recording*. Transcription never does: audio is safe, and transcription waits for its model.
     public var blockers: [ReadinessBlocker] {
         var result: [ReadinessBlocker] = []
         if screen != .ready { result.append(.screenCapture(screen)) }
@@ -88,23 +87,21 @@ public final class ReadinessModel {
     private let probe: any PermissionProbe
     private let devices: any InputDeviceCatalog
     private let mic: @MainActor () -> MicPreference?
-    private let model: @MainActor () -> ModelStatus
     private let relaunch: @MainActor () -> Void
     private let preflightAtLaunch: Bool
     private var requestedScreenBefore: Bool
     private var refreshing = false
     public init(probe: any PermissionProbe, devices: any InputDeviceCatalog, mic: @escaping @MainActor () -> MicPreference?,
-                model: @escaping @MainActor () -> ModelStatus, requestedScreenBefore: Bool, relaunch: @escaping @MainActor () -> Void) {
+                requestedScreenBefore: Bool, relaunch: @escaping @MainActor () -> Void) {
         self.probe = probe
         self.devices = devices
         self.mic = mic
-        self.model = model
         self.relaunch = relaunch
         self.requestedScreenBefore = requestedScreenBefore
         preflightAtLaunch = probe.screenPreflight()
         readiness = Readiness(screen: .derive(preflightAtLaunch: preflightAtLaunch,
             preflightNow: preflightAtLaunch, requestedBefore: requestedScreenBefore, probe: nil),
-            mic: probe.micStatus(), micDevice: .notChosen, model: model())
+            mic: probe.micStatus(), micDevice: .notChosen)
     }
     public func refresh() async {
         guard !refreshing else { return }
@@ -114,8 +111,7 @@ public final class ReadinessModel {
         let result = now ? await probe.screenProbe() : nil
         readiness = Readiness(screen: .derive(preflightAtLaunch: preflightAtLaunch,
             preflightNow: now, requestedBefore: requestedScreenBefore, probe: result),
-            mic: probe.micStatus(), micDevice: .resolve(mic(), available: (try? devices.inputDevices()) ?? []),
-            model: model())
+            mic: probe.micStatus(), micDevice: .resolve(mic(), available: (try? devices.inputDevices()) ?? []))
     }
     // The Setup action persists the flag through SettingsStore before invoking the OS request.
     public func requestScreenCapture() {

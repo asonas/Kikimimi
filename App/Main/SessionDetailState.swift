@@ -42,7 +42,7 @@ final class SessionDetailState {
         do { try await write(); markdownWriteFailed = false }
         catch TranscriptEditError.lineChanged {
             await refresh(store: store)
-            return "この行の文字起こしが変わったため、修正を保存できませんでした。もう一度「修正」から直してください。"
+            return "この行が変わったため保存できませんでした。もう一度「修正」から直してください。"
         }
         // The edit itself is saved, so the row shows it; only the Markdown copy is behind
         catch TranscriptEditError.markdownNotUpdated { markdownWriteFailed = true }

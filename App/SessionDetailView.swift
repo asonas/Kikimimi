@@ -27,8 +27,10 @@ struct SessionDetailView: View {
             if let error = state.metadataError { Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
             if page == .document {
                 documentActions
-                documentTabs
-                MainDivider()
+                VStack(alignment: .leading, spacing: 0) {
+                    documentTabs
+                    MainDivider()
+                }
                 switch state.tab {
                 case .transcript:
                     if state.markdownBehindEdits {
@@ -61,7 +63,7 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $copied) {
             MainSheet {
-                SettingsStatus(text: "Markdownをコピーしました", showsDot: true)
+                StatusIndicator(text: "Markdownをコピーしました", tone: .ready)
                 Button("文字起こしに戻る") { state.tab = .transcript; copied = false }
                     .buttonStyle(KikimimiButtonStyle.primary)
             }
@@ -104,7 +106,7 @@ struct SessionDetailView: View {
     }
     private var documentActions: some View {
         HStack(spacing: 12) {
-            SettingsStatus(text: session.hasSummary ? "要約を作成済み" : "文字起こし済み", showsDot: true)
+            StatusIndicator(text: session.hasSummary ? "要約を作成済み" : "文字起こし済み", tone: .ready)
             Spacer()
             if state.tab == .transcript {
                 Button("Markdownをコピー", action: copyMarkdown).buttonStyle(KikimimiButtonStyle.secondary)
@@ -112,10 +114,9 @@ struct SessionDetailView: View {
             }
             let hasExport = state.meta?.export != nil
             if env.autoFollowUp.isRunning(session.ref) {
-                Text("要約・書き出し中")
-                    .kikimimiText(.label).foregroundStyle(KikimimiColor.secondary)
+                StatusIndicator(text: "要約・書き出し中", tone: .progress)
             } else if hasExport && !state.exportOutdated {
-                SettingsStatus(text: "ノートを書き出し済み", showsDot: true)
+                StatusIndicator(text: "ノートを書き出し済み", tone: .ready)
             }
             if env.settings.settings.exportFolder != nil {
                 Button(hasExport ? "もう一度書き出す" : "ノートを書き出す", action: requestExport)
@@ -130,7 +131,7 @@ struct SessionDetailView: View {
         HStack(spacing: 24) {
             ForEach(SessionDocumentTab.allCases.filter { $0 != .notes || !state.notes.isEmpty }, id: \.self) { tab in
                 Button(tab.rawValue) { state.tab = tab }
-                    .buttonStyle(state.tab == tab ? KikimimiButtonStyle.primary : .text)
+                    .buttonStyle(KikimimiTabStyle(selected: state.tab == tab))
                     .accessibilityAddTraits(state.tab == tab ? .isSelected : [])
             }
             Spacer()
@@ -166,7 +167,7 @@ struct SessionDetailView: View {
                    action: .init(label: "もう一度試す", isEnabled: !env.termination.requested) { env.autoFollowUp.retry(session.ref) })
         case .skipped(let missing):
             Notice(tone: .warning, title: "自動の要約と書き出しをしませんでした",
-                   message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定を済ませてから、要約とノートの書き出しをしてください。",
+                   message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定後に要約と書き出しをしてください。",
                    action: .init(label: "設定を開く") { showSettings(missing.first?.settingsPane ?? .export) })
         case .running, .exportFailed, nil:
             EmptyView()

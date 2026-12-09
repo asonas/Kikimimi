@@ -46,7 +46,7 @@ struct RecordingListRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .kikimimiSelectedRow(selected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -54,19 +54,18 @@ struct RecordingListRow: View {
     }
 
     private var page: SessionPage { .resolve(state: session.state, job: job, localCapture: localCapture) }
-    private var tone: NoticeTone? {
+    private var tone: StatusTone {
         switch (page, session.state, job) {
-        case (.needsAttention, .unusable, _), (.transcribing, _, .failed?): .danger
-        case (.needsAttention, _, _): .warning
-        default: nil
+        case (.recording, _, _): .recording
+        case (.needsAttention, .unusable, _), (.transcribing, _, .failed?): .failed
+        case (.needsAttention, _, _): .attention
+        case (.saving, _, _), (.transcribing, _, .running?): .progress
+        default: .idle
         }
     }
     private var status: some View {
-        HStack(spacing: 4) {
-            if let tone { Image(systemName: tone.symbol).accessibilityHidden(true) }
-            Text(SessionPage.statusText(state: session.state, job: job, localCapture: localCapture, hasSummary: session.hasSummary))
-        }
-        .kikimimiText(.small).foregroundStyle(tone?.foreground ?? KikimimiColor.secondary)
+        StatusIndicator(text: SessionPage.statusText(state: session.state, job: job, localCapture: localCapture,
+                                                     hasSummary: session.hasSummary), tone: tone)
     }
 }
 

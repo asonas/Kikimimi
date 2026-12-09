@@ -21,12 +21,12 @@ final class AutoFollowUp {
 
     init(environment: AppEnvironment) { self.environment = environment }
 
-    /// Shared by the settings switch and the run, so both agree. A folder that was moved or sits on an unplugged volume
-    /// counts as missing: otherwise the export would fail only after the transcript was sent.
+    /// What the settings switch needs; the run checks the same except the model. A folder that was moved or sits on an
+    /// unplugged volume counts as missing: otherwise the export would fail only after the transcript was sent.
     var missingRequirements: [AutoFollowUpRequirement] {
         guard let env = environment else { return AutoFollowUpRequirement.allCases }
         let folder = env.settings.settings.exportFolder
-        return AutoFollowUpRequirement.missing(modelReady: env.transcription.model == .ready,
+        return AutoFollowUpRequirement.missing(modelReady: env.transcription.status(of: env.settings.settings.afterModel) == .ready,
                                                providerReady: env.summaryProviderReady,
                                                summaryModel: env.settings.settings.summaryModel,
                                                exportFolder: Self.folderExists(folder) ? folder : nil)
@@ -74,7 +74,9 @@ final class AutoFollowUp {
             if (needsSwitch && !env.settings.settings.autoSummarizeAndExport) || env.termination.requested {
                 states[ref] = nil; return
             }
-            let missing = missingRequirements
+            // The transcript is saved. The after-recording model may since have changed to one not installed, and it
+            // is needed only for the next transcript.
+            let missing = missingRequirements.filter { $0 != .transcriptionModel }
             // Joining a summary the user started by hand: turning the switch off must not cancel theirs.
             if env.summaryJobs.jobs[ref] == .running { startedBySwitch.remove(ref) }
             guard missing.isEmpty, let summary = env.summaryJobs.start(ref: ref) else {

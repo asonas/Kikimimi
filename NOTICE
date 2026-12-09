@@ -3,7 +3,26 @@ Copyright 2026 Yuya Fujiwara
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-It includes the following third-party software, each under the MIT License:
+It includes the following third-party software. Each package ships the license
+texts named below, and their terms apply to that package's code.
 
 - WhisperKit (https://github.com/argmaxinc/WhisperKit)
+  MIT License (LICENSE). Its NOTICES file adds code derived from
+  swift-transformers (https://github.com/huggingface/swift-transformers),
+  under the Apache License, Version 2.0.
+
 - Sparkle (https://github.com/sparkle-project/Sparkle)
+  MIT License (LICENSE). The EXTERNAL LICENSES section of the same file gives
+  the terms of the code Sparkle includes: bsdiff and bspatch, sais-lite, a
+  portable Ed25519 implementation, and SUSignatureVerifier.
+
+- MLX Swift (https://github.com/ml-explore/mlx-swift)
+  MIT License (LICENSE). Its Cmlx target vendors MLX, MLX-C and fmt (MIT),
+  metal-cpp (Apache License, Version 2.0) and JSON for Modern C++ (MIT), each
+  with its license file under Source/Cmlx. ACKNOWLEDGMENTS.md lists the
+  third-party code MLX leverages with its license texts: PocketFFT
+  (BSD-3-Clause), metal-cpp, gguf-tools (MIT) and JSON for Modern C++.
+
+- swift-numerics (https://github.com/apple/swift-numerics)
+  Apache License, Version 2.0 with the Runtime Library Exception
+  (LICENSE.txt). MLX Swift's MLX target depends on it.

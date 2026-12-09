@@ -103,7 +103,7 @@ final class ChatGPTSignIn {
             let confirmed = try await source.signOut()
             revision += 1
             if !confirmed {
-                error = "サインアウトしましたが、サーバー側の解除は確認できませんでした。ChatGPTの設定で確認してください"
+                error = "サーバー側の解除を確認できませんでした。ChatGPTの設定で確かめてください。"
             }
         } catch { self.error = error.localizedDescription }
         await refresh()
@@ -191,7 +191,7 @@ private final class LoopbackSignIn: @unchecked Sendable {
                     self.respond(connection, message: message, success: true)
                     self.finish(.success(callback), closeConnection: false)
                 } catch {
-                    self.respond(connection, message: "サインインの応答を確認できませんでした。Kikimimi に戻ってやり直してください。", success: false)
+                    self.respond(connection, message: "サインインを確認できませんでした。Kikimimi でやり直してください。", success: false)
                     self.finish(.failure(error), closeConnection: false)
                 }
             } else if buffer.count > 8192 || complete || error != nil {

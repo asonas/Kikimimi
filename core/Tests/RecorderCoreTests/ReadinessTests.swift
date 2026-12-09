@@ -80,7 +80,7 @@ private func micResolutionMatchesUIDAndNeverFallsBack(row: MicCase) {
                 if screen != .ready { expected.append(.screenCapture(screen)) }
                 if permission != .authorized { expected.append(.microphonePermission(permission)) }
                 if let deviceBlocker { expected.append(deviceBlocker) }
-                let readiness = Readiness(screen: screen, mic: permission, micDevice: resolution, model: .ready)
+                let readiness = Readiness(screen: screen, mic: permission, micDevice: resolution)
                 #expect(readiness.blockers == expected)
                 #expect(readiness.canRecord == expected.isEmpty)
             }
@@ -88,21 +88,13 @@ private func micResolutionMatchesUIDAndNeverFallsBack(row: MicCase) {
     }
 }
 
-private let models: [ModelStatus] = [.notInstalled, .downloading(fraction: 0.5), .optimizing, .ready, .failed("error")]
-private func ready(_ model: ModelStatus = .ready) -> Readiness {
-    .init(screen: .ready, mic: .authorized, micDevice: .use(device: rubix, channel: 1), model: model)
-}
-
-@Test(arguments: models)
-private func modelStatusNeverBlocksRecording(model: ModelStatus) {
-    #expect(ready(model).blockers.isEmpty)
-    #expect(ready(model).canRecord)
-    #expect(AppStatus.derive(phase: .idle, jobs: [], readiness: ready(model)) == .idle)
+private func ready() -> Readiness {
+    .init(screen: .ready, mic: .authorized, micDevice: .use(device: rubix, channel: 1))
 }
 
 private let session = SessionRef(id: UUID(), folder: SessionFolder(url: URL(fileURLWithPath: "/tmp/readiness-tests")))
 private let startedAt = Date(timeIntervalSince1970: 100)
-private let blocked = Readiness(screen: .grantedNeedsRelaunch, mic: .denied, micDevice: .notChosen, model: .notInstalled)
+private let blocked = Readiness(screen: .grantedNeedsRelaunch, mic: .denied, micDevice: .notChosen)
 private func job(_ state: TranscriptionJobState) -> TranscriptionJob { .init(ref: session, state: state) }
 private let healths: [TrackHealth] = [.waitingForAudio, .live, .silent, .digitallySilent,
     .failed(.init(code: .deviceLost, message: "unplugged"))]
@@ -129,12 +121,12 @@ private func recordingOutranksJobsAndReadiness(me: TrackHealth, remote: TrackHea
 
 @Test private func idleStatusPriorityTable() {
     let rows: [([TranscriptionJob], Readiness, AppStatus)] = [
-        ([job(.running(fraction: 0.4)), job(.queued), job(.queued), job(.waiting(.modelNotReady)),
+        ([job(.running(fraction: 0.4)), job(.queued), job(.queued), job(.waiting(.modelNotReady(.whisperTurbo))),
             job(.failed("error")), job(.done)], blocked, .transcribing(fraction: 0.4, queued: 2)),
         ([job(.failed("error"))], blocked, .needsAttention("文字起こしに失敗")),
         ([job(.failed("error"))], ready(), .needsAttention("文字起こしに失敗")),
         ([], blocked, .needsAttention("セットアップが必要")),
-        ([job(.queued), job(.waiting(.modelNotReady)), job(.done)], ready(), .idle),
+        ([job(.queued), job(.waiting(.modelNotReady(.whisperTurbo))), job(.done)], ready(), .idle),
         ([], ready(), .idle),
     ]
     for (jobs, readiness, expected) in rows {

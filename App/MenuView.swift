@@ -8,7 +8,11 @@ struct MenuView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Kikimimi").font(.headline)
+            HStack(spacing: 8) {
+                Text("Kikimimi").font(.headline)
+                Spacer(minLength: 0)
+                backgroundStatus
+            }
             switch env.recorder.phase {
             case .idle:
                 Button("新しい録音") {
@@ -17,17 +21,34 @@ struct MenuView: View {
                 }
                     .disabled(env.termination.requested)
                 Button("ウィンドウを開く") { show("main") }
-            case .preparing: Text("録音を準備しています")
+            case .preparing: StatusIndicator(text: "録音を準備しています", tone: .progress)
             case .recording(let recording):
-                HStack { Text("録音中"); Text(recording.startedAt, style: .timer).monospacedDigit() }
+                HStack {
+                    if case .recording(_, trackProblem: true) = env.status {
+                        StatusIndicator(text: "録音中・入力を確認", tone: .attention)
+                    } else {
+                        StatusIndicator(text: "録音中", tone: .recording)
+                    }
+                    Text(recording.startedAt, style: .timer).monospacedDigit()
+                }
                 Button("録音を停止") { Task { await env.recorder.stop() } }
-            case .stopping: Text("録音を保存しています")
+            case .stopping: StatusIndicator(text: "録音を保存しています", tone: .progress)
             }
             Divider()
             Button("終了") { NSApp.terminate(nil) }
         }
         .padding()
         .frame(width: 260)
+    }
+
+    /// What runs or needs a look while no recording is going on. The icon alone does not say it.
+    @ViewBuilder private var backgroundStatus: some View {
+        switch env.status {
+        case .transcribing(let fraction, _):
+            StatusIndicator(text: "文字起こし中 \(Int(min(1, max(0, fraction.isFinite ? fraction : 0)) * 100))%", tone: .progress)
+        case .needsAttention(let message): StatusIndicator(text: message, tone: .attention)
+        case .recording, .preparing, .saving, .idle: EmptyView()
+        }
     }
 
     private func show(_ id: String) {

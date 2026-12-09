@@ -67,14 +67,15 @@ struct SettingsPaneList: View {
                                 Text(item.title).kikimimiText(.label)
                                 Spacer()
                                 if item == .recording, !env.readiness.readiness.canRecord {
-                                    Circle().fill(KikimimiColor.danger).frame(width: 7, height: 7)
+                                    Image(systemName: StatusTone.attention.symbol).font(.system(size: 10))
+                                        .foregroundStyle(StatusTone.attention.color)
                                         .accessibilityLabel("録音の準備が必要です")
                                 }
                             }
                             Text(item.description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(pane == item ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .kikimimiSelectedRow(pane == item)
                         .contentShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(KikimimiButtonStyle.text)
@@ -139,7 +140,7 @@ struct SettingsRefresh: ViewModifier {
             let screen = env.readiness.readiness.screen
             let mic = env.readiness.readiness.mic
             let line =
-                "SETUP screen=\(screen) microphone=\(mic) input=\(env.readiness.readiness.micDevice) model=\(env.transcription.model) variant=\(env.modelVariant) override=\(env.modelVariantOverridden)"
+                "SETUP screen=\(screen) microphone=\(mic) input=\(env.readiness.readiness.micDevice) model=\(env.transcription.status(of: env.settings.settings.afterModel)) variant=\(env.modelVariant) override=\(env.modelVariantOverridden) afterModel=\(env.settings.settings.afterModel.rawValue)"
             if line != lastLoggedRows {
                 lastLoggedRows = line
                 FileHandle.standardError.write(Data((line + "\n").utf8))

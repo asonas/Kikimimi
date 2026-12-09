@@ -38,7 +38,8 @@ struct SessionActivityView: View {
                     }
                 }
                 ForEach([Track.me, .remote], id: \.self) { track in
-                    Text(SessionTrackPresentation.text(track, meta: state.meta)).kikimimiText(.label).textSelection(.enabled)
+                    Text(SessionTrackPresentation.text(track, meta: state.meta, state: session.state))
+                        .kikimimiText(.label).textSelection(.enabled)
                 }
                 Button("Finderで表示") { NSWorkspace.shared.activateFileViewerSelecting([session.ref.folder.url]) }
                     .buttonStyle(KikimimiButtonStyle.secondary)

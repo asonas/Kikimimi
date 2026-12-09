@@ -56,14 +56,14 @@ import Testing
     var settings = Settings()
     settings.screenCaptureRequested = true
     settings.mic = MicPreference(deviceUID: "rubix", deviceName: "Rubix44", channel: 1)
-    settings.modelVariant = "custom-model"
+    settings.liveModel = .off
     let value = try JSONEncoder().encode(settings)
     old.set(value, forKey: SettingsStore.key)
     #expect(LegacyInstallMigration.copySettings(old: old, new: new))
     let migrated = try JSONDecoder().decode(Settings.self, from: #require(new.data(forKey: SettingsStore.key)))
     #expect(!migrated.screenCaptureRequested)
     #expect(migrated.mic == settings.mic)
-    #expect(migrated.modelVariant == settings.modelVariant)
+    #expect(migrated.liveModel == .off)
     settings.screenCaptureRequested = false
     #expect(migrated == settings)
     #expect(old.data(forKey: SettingsStore.key) == value)

@@ -26,19 +26,29 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
-struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View, Accessory: View>: View {
     let title: String
+    @ViewBuilder let accessory: Accessory
     @ViewBuilder let content: Content
-    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    init(_ title: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.title = title; self.accessory = accessory(); self.content = content()
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(title).kikimimiText(.heading)
+            HStack(spacing: 0) {
+                Text(title).kikimimiText(.heading)
+                accessory
+            }
             VStack(alignment: .leading, spacing: 0) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
         }
     }
+}
+
+extension SettingsSection where Accessory == EmptyView {
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.init(title, accessory: { EmptyView() }, content: content) }
 }
 
 struct SettingsRow<Trailing: View>: View {
@@ -63,18 +73,4 @@ struct SettingsRow<Trailing: View>: View {
 
 struct SettingsDivider: View {
     var body: some View { KikimimiColor.line.frame(height: 1) }
-}
-
-struct SettingsStatus: View {
-    let text: String
-    var ready = true
-    var showsDot = false
-    var body: some View {
-        HStack(spacing: 8) {
-            if showsDot { Circle().fill(ready ? KikimimiColor.success : KikimimiColor.danger).frame(width: 7, height: 7) }
-            Text(text).kikimimiText(.label)
-        }
-        .foregroundStyle(ready ? KikimimiColor.success : KikimimiColor.danger)
-        .fixedSize(horizontal: true, vertical: false)
-    }
 }
