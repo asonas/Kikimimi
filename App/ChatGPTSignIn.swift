@@ -103,7 +103,7 @@ final class ChatGPTSignIn {
             let confirmed = try await source.signOut()
             revision += 1
             if !confirmed {
-                error = "サーバー側のサインアウトを確認できませんでした。ChatGPTの設定で確かめてください。"
+                error = "サーバー側の解除を確認できませんでした。ChatGPTの設定で確かめてください。"
             }
         } catch { self.error = error.localizedDescription }
         await refresh()
