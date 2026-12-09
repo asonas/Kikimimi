@@ -455,8 +455,9 @@ private func neighbours(_ base: URL) throws -> [URL] {
     #expect(await !engine.hasFiles())
 }
 
-// The marker may belong to another variant, or point outside `base`: neither is this engine's model to delete.
-@Test func removalLeavesAMarkerThatIsNotThisVariantsOrLeavesBase() async throws {
+// Another variant's marker is not this engine's to delete. This variant's marker goes even when it points outside
+// `base`, and what it points at stays.
+@Test func removalKeepsAnotherVariantsMarkerAndWhatLiesOutsideBase() async throws {
     let root = try modelRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let base = root.appendingPathComponent("base"), outside = root.appendingPathComponent("outside")
     let (folder, tokenizer) = try modelFiles(base)
@@ -471,9 +472,31 @@ private func neighbours(_ base: URL) throws -> [URL] {
 
     try writePathMarker(base, folder: "../outside/model", tokenizer: "../outside/tokenizer")
     try await engine.remove(check: {})
-    #expect(FileManager.default.fileExists(atPath: marker.path))
+    #expect(!FileManager.default.fileExists(atPath: marker.path))
     #expect(FileManager.default.fileExists(atPath: outsideFolder.path))
     #expect(FileManager.default.fileExists(atPath: outsideTokenizer.path))
+}
+
+// A marker that names this variant is its own, whole or not. Here the tokenizer is gone and the marker's old absolute
+// path names another variant's folder. The removal deletes the marker, so the model does not come back with the
+// tokenizer.
+@Test func removalDeletesThisVariantsMarkerOfABrokenInstall() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let other = "models/argmaxinc/whisperkit-coreml/openai_whisper-base"
+    let (folder, tokenizer) = try modelFiles(base, model: other, tokenizer: tokenizerPath)
+    try writePathMarker(base, folder: "file:///old/Library/Application%20Support/InterviewRecorder/Models/\(other)/",
+                        tokenizer: tokenizerPath)
+    let tokenizerFile = tokenizer.appendingPathComponent("tokenizer.json"), held = base.appendingPathComponent("held.json")
+    try FileManager.default.moveItem(at: tokenizerFile, to: held)
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
+    #expect(await engine.status() == .notInstalled)
+    #expect(await engine.hasFiles())
+
+    try await engine.remove(check: {})
+    #expect(await !engine.hasFiles())
+    try FileManager.default.moveItem(at: held, to: tokenizerFile)
+    #expect(await engine.status() == .notInstalled)
+    #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("config.json").path))
 }
 
 private actor Checks {

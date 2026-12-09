@@ -215,9 +215,9 @@ public actor WhisperKitEngine: TranscriptionEngine {
 
     /// Deletes the marker, then the folders WhisperKit downloads this variant to, also when no marker is left. Nothing goes
     /// by a path the marker names: an old absolute path read under `base` can name another variant's folder. The
-    /// tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that does not name an
-    /// installed model of this variant is left alone, as it may belong to another variant. The marker goes first: a
-    /// removal cut short reads as not installed.
+    /// tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that names another variant
+    /// is left alone. One that names this variant goes even when its model is not whole, or it would come back as
+    /// installed once the missing files do. The marker goes first: a removal cut short reads as not installed.
     public func remove(check: @Sendable () async throws -> Void) async throws {
         guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
         try await slot.acquire()
@@ -230,14 +230,22 @@ public actor WhisperKitEngine: TranscriptionEngine {
         await slot.release()
     }
 
-    public func hasFiles() -> Bool { ModelSpec.folders(of: variant).contains { ModelFolder.holdsFiles($0, in: base) } }
+    public func hasFiles() -> Bool {
+        ownMarker() != nil || ModelSpec.folders(of: variant).contains { ModelFolder.holdsFiles($0, in: base) }
+    }
 
     private func removeFolders() throws {
         let folders = try ModelSpec.folders(of: variant).compactMap { try ModelFolder.existing($0, in: base) }
-        if (try? installedModel()) != nil {
-            try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
-        }
+        if ownMarker() != nil { try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker)) }
         for folder in folders { try FileManager.default.removeItem(at: folder) }
+    }
+
+    /// The marker, when it names this variant, whether or not the model it records is whole.
+    private func ownMarker() -> InstalledModel? {
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        guard let data = try? Data(contentsOf: base.appendingPathComponent(ModelSpec.installMarker)),
+              let marker = try? decoder.decode(InstalledModel.self, from: data), marker.variant == variant else { return nil }
+        return marker
     }
 
     struct InstalledModel: Codable, Sendable {
@@ -254,11 +262,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
     }
 
     private func installedModel() throws -> (folder: URL, tokenizerFolder: URL)? {
-        let url = base.appendingPathComponent(ModelSpec.installMarker)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        let marker = try decoder.decode(InstalledModel.self, from: Data(contentsOf: url))
-        guard marker.variant == variant else { return nil }
+        guard let marker = ownMarker() else { return nil }
         let folder = try resolveMarkerPath(marker.folder)
         let tokenizer = try resolveMarkerPath(marker.tokenizerFolder)
         try validate(folder: folder, entries: ModelSpec.requiredEntries)
