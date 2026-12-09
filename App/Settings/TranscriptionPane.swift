@@ -57,10 +57,10 @@ struct TranscriptionPane: View {
     }
     @ViewBuilder private func modelStatus(_ model: TranscriptionModel) -> some View {
         switch env.transcription.status(of: model) {
-        case .ready: SettingsStatus(text: "準備完了")
+        case .ready: StatusIndicator(text: "準備完了", tone: .ready, subject: model.title)
         case .notInstalled:
             VStack(alignment: .trailing, spacing: 8) {
-                Text("未ダウンロード").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                StatusIndicator(text: "未導入", tone: .idle, subject: model.title)
                 installButton("ダウンロード", model)
             }
         case .downloading(let fraction): ProgressView("モデルをダウンロード中 \(Int(fraction * 100))%", value: fraction).frame(maxWidth: 240)
