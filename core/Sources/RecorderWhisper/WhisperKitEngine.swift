@@ -213,10 +213,10 @@ public actor WhisperKitEngine: TranscriptionEngine {
         } catch { installation = nil; throw error }
     }
 
-    /// Deletes only the folders the marker names, as `installedModel()` resolves and checks them (a legacy absolute path
-    /// included): `base` also holds the Cohere models, so nothing here goes by a raw path. A marker that does not name
-    /// an installed model of this variant is left alone, as it may belong to another variant. The marker goes first: a
-    /// removal cut short reads as not installed.
+    /// Deletes the marker, then the folder WhisperKit downloads this variant to. Nothing goes by a path the marker names:
+    /// an old absolute path read under `base` can name another variant's folder. The tokenizer stays, as WhisperKit keeps
+    /// one for every variant of a Whisper model. A marker that does not name an installed model of this variant is left
+    /// alone, as it may belong to another variant. The marker goes first: a removal cut short reads as not installed.
     public func remove() async throws {
         guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
         try await slot.acquire()
@@ -230,12 +230,10 @@ public actor WhisperKitEngine: TranscriptionEngine {
     }
 
     private func removeFolders() throws {
-        guard let found = try? installedModel() else { return }
-        let manager = FileManager.default
-        try manager.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
-        for folder in [found.folder, found.tokenizerFolder] where manager.fileExists(atPath: folder.path) {
-            try manager.removeItem(at: folder)
-        }
+        guard (try? installedModel()) != nil else { return }
+        let folder = try ModelFolder.existing(ModelSpec.path(of: variant), in: base)
+        try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
+        if let folder { try FileManager.default.removeItem(at: folder) }
     }
 
     struct InstalledModel: Codable, Sendable {

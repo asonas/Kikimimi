@@ -11,8 +11,11 @@ private func modelRoot() throws -> URL {
     return root
 }
 
-private func modelFiles(_ base: URL) throws -> (model: URL, tokenizer: URL) {
-    let folder = base.appendingPathComponent("model"), tokenizer = base.appendingPathComponent("tokenizer")
+/// Where WhisperKit puts this variant, and the tokenizer it resolves, under its download base.
+private let variantPath = "models/argmaxinc/whisperkit-coreml/\(variant)", tokenizerPath = "models/openai/whisper-tiny"
+
+private func modelFiles(_ base: URL, model: String = "model", tokenizer: String = "tokenizer") throws -> (model: URL, tokenizer: URL) {
+    let folder = base.appendingPathComponent(model), tokenizer = base.appendingPathComponent(tokenizer)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try FileManager.default.createDirectory(at: tokenizer, withIntermediateDirectories: true)
     for entry in ModelSpec.requiredEntries {
@@ -375,28 +378,48 @@ private func neighbours(_ base: URL) throws -> [URL] {
     return files
 }
 
-@Test func removalDeletesTheMarkedFoldersAndNothingElse() async throws {
-    for (modelPath, tokenizerPath) in [
-        ("model", "tokenizer"),
-        ("file:///old/Library/Application%20Support/InterviewRecorder/Models/model/",
-         "file:///old/Library/Application%20Support/InterviewRecorder/Models/tokenizer/"),
+// The tokenizer is kept: WhisperKit keeps one for every variant of a Whisper model.
+@Test func removalDeletesTheVariantsFolderAndNothingElse() async throws {
+    let legacy = "file:///old/Library/Application%20Support/InterviewRecorder/Models/"
+    for (modelPath, tokenizerMarkerPath) in [
+        (variantPath, tokenizerPath),
+        (legacy + variantPath + "/", legacy + tokenizerPath + "/"),
     ] {
         let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
-        let (folder, tokenizer) = try modelFiles(base)
-        let kept = try neighbours(base)
-        try writePathMarker(base, folder: modelPath, tokenizer: tokenizerPath)
+        let (folder, tokenizer) = try modelFiles(base, model: variantPath, tokenizer: tokenizerPath)
+        let kept = try neighbours(base) + [tokenizer]
+        try writePathMarker(base, folder: modelPath, tokenizer: tokenizerMarkerPath)
         let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
         #expect(await engine.status() == .ready)
 
         try await engine.remove()
         #expect(await engine.status() == .notInstalled)
-        for url in [folder, tokenizer, base.appendingPathComponent(ModelSpec.installMarker)] {
+        for url in [folder, base.appendingPathComponent(ModelSpec.installMarker)] {
             #expect(!FileManager.default.fileExists(atPath: url.path))
         }
         #expect(FileManager.default.fileExists(atPath: base.path))
         for url in kept { #expect(FileManager.default.fileExists(atPath: url.path)) }
         try await engine.remove()
     }
+}
+
+// An old absolute path, read under `base`, can name another variant's folder there. Every variant has the same file
+// names, so that folder passes the install check, but it is not this variant's.
+@Test func removalLeavesAnotherVariantsFolderTheMarkerNames() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let other = "models/argmaxinc/whisperkit-coreml/openai_whisper-base"
+    let (folder, tokenizer) = try modelFiles(base, model: other, tokenizer: tokenizerPath)
+    try writePathMarker(base, folder: "file:///old/Library/Application%20Support/InterviewRecorder/Models/\(other)/",
+                        tokenizer: tokenizerPath)
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
+    #expect(await engine.status() == .ready)
+
+    try await engine.remove()
+    #expect(await engine.status() == .notInstalled)
+    for entry in ModelSpec.requiredEntries {
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(entry).path))
+    }
+    #expect(FileManager.default.fileExists(atPath: tokenizer.path))
 }
 
 // The marker may belong to another variant, or point outside `base`: neither is this engine's model to delete.

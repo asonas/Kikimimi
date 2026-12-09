@@ -12,5 +12,8 @@ enum ModelSpec {
     /// the Core ML folders are used as downloaded, so the download and the disk take the same.
     static let size = ModelSize(downloadBytes: 1_640_000_000, diskBytes: 1_640_000_000)
     static let installMarker = "installed.json"
+    /// Where `WhisperKit.download(variant:downloadBase:)` puts `variant` under the download base: HubApi's
+    /// `models/<repo>/`, then the repo's folder for the variant, which has the variant's name.
+    static func path(of variant: String) -> [String] { ["models", "argmaxinc", "whisperkit-coreml", variant] }
     static let tokenizerEntries = ["tokenizer.json", "tokenizer_config.json"]
 }
