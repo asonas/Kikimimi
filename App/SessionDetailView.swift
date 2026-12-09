@@ -27,8 +27,10 @@ struct SessionDetailView: View {
             if let error = state.metadataError { Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
             if page == .document {
                 documentActions
-                documentTabs
-                MainDivider()
+                VStack(alignment: .leading, spacing: 0) {
+                    documentTabs
+                    MainDivider()
+                }
                 switch state.tab {
                 case .transcript:
                     if state.markdownBehindEdits {
@@ -129,7 +131,7 @@ struct SessionDetailView: View {
         HStack(spacing: 24) {
             ForEach(SessionDocumentTab.allCases.filter { $0 != .notes || !state.notes.isEmpty }, id: \.self) { tab in
                 Button(tab.rawValue) { state.tab = tab }
-                    .buttonStyle(state.tab == tab ? KikimimiButtonStyle.primary : .text)
+                    .buttonStyle(KikimimiTabStyle(selected: state.tab == tab))
                     .accessibilityAddTraits(state.tab == tab ? .isSelected : [])
             }
             Spacer()

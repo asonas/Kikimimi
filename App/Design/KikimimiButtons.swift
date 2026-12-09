@@ -51,27 +51,85 @@ struct KikimimiButtonStyle: ButtonStyle {
                 .overlay { if kind == .secondary { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.control, lineWidth: 1) } }
                 .contentShape(RoundedRectangle(cornerRadius: 8))
                 .opacity(!enabled ? 0.4 : (configuration.isPressed ? 0.75 : 1))
-                .overlay {
-                    if focused {
-                        RoundedRectangle(cornerRadius: 10).stroke(KikimimiColor.ink, lineWidth: 2).padding(-2)
-                        RoundedRectangle(cornerRadius: 12).stroke(KikimimiColor.focus, lineWidth: 2).padding(-5)
-                    }
-                }
-                .focusEffectDisabled()
+                .kikimimiFocusRing(focused)
         }
     }
 }
 
+private extension View {
+    func kikimimiFocusRing(_ focused: Bool) -> some View {
+        overlay {
+            if focused {
+                RoundedRectangle(cornerRadius: 10).stroke(KikimimiColor.ink, lineWidth: 2).padding(-2)
+                RoundedRectangle(cornerRadius: 12).stroke(KikimimiColor.focus, lineWidth: 2).padding(-5)
+            }
+        }
+        .focusEffectDisabled()
+    }
+}
+
+/// One of a few ways to do the same thing. The chosen one is outlined and checked rather than filled, so it reads as
+/// a choice that is in effect, not as a button that runs something.
 struct KikimimiSegmentedChoice<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 4) {
             ForEach(options, id: \.0) { value, label in
                 Button(label) { selection = value }
-                    .buttonStyle(selection == value ? KikimimiButtonStyle.primary : .secondary)
+                    .buttonStyle(SegmentStyle(selected: selection == value))
                     .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
+        }
+        .padding(3)
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(KikimimiColor.line, lineWidth: 1))
+        .fixedSize()
+    }
+
+    private struct SegmentStyle: ButtonStyle {
+        let selected: Bool
+        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, selected: selected) }
+    }
+
+    private struct Segment: View {
+        let configuration: ButtonStyleConfiguration
+        let selected: Bool
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.isFocused) private var focused
+        var body: some View {
+            HStack(spacing: 6) {
+                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).accessibilityHidden(true) }
+                configuration.label
+            }
+            .font(KikimimiFont.label.font)
+            .foregroundStyle(selected ? KikimimiColor.ink : KikimimiColor.secondary)
+            .padding(.horizontal, 14).frame(minHeight: 40)
+            .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { if selected { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.ink, lineWidth: 1.5) } }
+            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .opacity(!enabled ? 0.4 : (configuration.isPressed ? 0.75 : 1))
+            .kikimimiFocusRing(focused)
+        }
+    }
+}
+
+/// A tab over a document: the open one is underlined, so it is not mistaken for a primary button.
+struct KikimimiTabStyle: ButtonStyle {
+    let selected: Bool
+    func makeBody(configuration: Configuration) -> some View { Tab(configuration: configuration, selected: selected) }
+
+    private struct Tab: View {
+        let configuration: ButtonStyleConfiguration
+        let selected: Bool
+        @Environment(\.isFocused) private var focused
+        var body: some View {
+            configuration.label.font(KikimimiFont.label.font)
+                .foregroundStyle(selected ? KikimimiColor.ink : KikimimiColor.secondary)
+                .padding(.horizontal, 4).frame(minHeight: 40)
+                .overlay(alignment: .bottom) { if selected { Rectangle().fill(KikimimiColor.ink).frame(height: 3) } }
+                .contentShape(Rectangle())
+                .opacity(configuration.isPressed ? 0.75 : 1)
+                .kikimimiFocusRing(focused)
         }
     }
 }
