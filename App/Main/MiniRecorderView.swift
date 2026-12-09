@@ -109,7 +109,7 @@ private struct LiveSummaryOff: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("ここまでの要点").kikimimiText(.label)
                 // The summary starts with a recording; settings made now apply from the next one
-                Text(env.liveSummaryBlocker.map { "\($0.reason)。設定は次の録音から使われます。" }
+                Text(env.liveSummaryBlocker.map { "\($0.reason)。次の録音から反映します。" }
                      ?? "この録音では要約していません。次の録音から要約します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     .fixedSize(horizontal: false, vertical: true)
