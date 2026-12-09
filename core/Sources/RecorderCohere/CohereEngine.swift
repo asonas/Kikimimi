@@ -238,6 +238,8 @@ public actor CohereEngine: TranscriptionEngine {
     }
 
     private func performInstall(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
+        // Before anything is written or deleted: through a link, an install would repair or delete what it points at.
+        _ = try ModelFolder.existing(spec.path, in: base)
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
         let marker = folder.appendingPathComponent(CohereInstalled.file)

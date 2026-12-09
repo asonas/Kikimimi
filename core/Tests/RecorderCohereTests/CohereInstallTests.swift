@@ -440,3 +440,30 @@ func removalRefusesAFolderReachedThroughALink(_ linked: String) async throws {
     #expect(await installed.status() == .ready)
     await expectFree(slot)
 }
+
+// An install deletes and writes in the model's folder as a removal does, so a link there would send both to what it
+// points at: here an install that is not whole, whose marker and wrong file the install would delete and replace.
+@Test(arguments: ["Cohere", "Cohere/nano"])
+func installRefusesAFolderReachedThroughALink(_ linked: String) async throws {
+    let root = try modelBase(); defer { try? FileManager.default.removeItem(at: root) }
+    let base = root.appendingPathComponent("base"), outside = root.appendingPathComponent("outside")
+    try await engine(outside, FakeInstaller(base: outside)).install(progress: { _ in })
+    let target = outside.appendingPathComponent("Cohere/nano")
+    try Data("changed".utf8).write(to: target.appendingPathComponent("config.json"))
+    let link = base.appendingPathComponent(linked)
+    try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside.appendingPathComponent(linked))
+    func snapshot() throws -> [String: Data] {
+        try Dictionary(uniqueKeysWithValues: FileManager.default.contentsOfDirectory(atPath: target.path)
+            .map { ($0, try Data(contentsOf: target.appendingPathComponent($0))) })
+    }
+    let before = try snapshot()
+    let fake = FakeInstaller(base: base), slot = ModelSlot(), engine = engine(base, fake, slot: slot)
+    #expect(await engine.status() == .notInstalled)
+
+    await #expect(throws: TranscriberError.self) { try await engine.install(progress: { _ in }) }
+    #expect(try snapshot() == before)
+    #expect(await fake.downloads.isEmpty)
+    #expect(await engine.status() == .notInstalled)
+    await expectFree(slot)
+}
