@@ -1,4 +1,5 @@
 import RecorderCore
+import WhisperKit
 
 enum ModelSpec {
     /// 32 encoder / 4 decoder layers, 128 mels (verified from the repo's config.json) = OpenAI large-v3-turbo.
@@ -15,6 +16,14 @@ enum ModelSpec {
     /// Where `WhisperKit.download(variant:downloadBase:)` puts `variant` under the download base: HubApi's
     /// `models/<repo>/`, then the repo's folder for the variant, which has the variant's name.
     static func path(of variant: String) -> [String] { ["models", "argmaxinc", "whisperkit-coreml", variant] }
+    /// The repo's folder `WhisperKit.download(variant:)` uses for `variant`, or nil when only the repo's listing can say.
+    /// WhisperKit takes the folders whose names end with the variant, and when there are several the one with `openai` in
+    /// it: `large-v3` is `openai_whisper-large-v3`, never `distil-whisper_distil-large-v3`. A name with its prefix is the
+    /// folder's own, and WhisperKit's bare names are openai's. Any other bare name may be a distil folder's.
+    static func folderName(of variant: String) -> String? {
+        if variant.hasPrefix("openai_whisper-") || variant.hasPrefix("distil-whisper_") { return variant }
+        return ModelVariant.allCases.contains { $0.description == variant } ? "openai_whisper-\(variant)" : nil
+    }
     /// Every folder that holds only the files of the variant in folder `name`: its own, and HubApi's cache under the repo,
     /// where the metadata and the partial files of an unfinished download go, named by the same relative paths. None for
     /// a name that is not one folder's: no variant's starts with a dot, and the cache's, `.cache`, does.

@@ -475,20 +475,62 @@ private func neighbours(_ base: URL) throws -> [URL] {
     #expect(FileManager.default.fileExists(atPath: tokenizer.path))
 }
 
-// No variant's folder name starts with a dot, and HubApi keeps every variant's partial downloads in the repo's `.cache`.
-// A variant named so has no folder to delete.
-@Test(arguments: [".cache", ".."])
-func aVariantNamedLikeNoVariantFolderDeletesNothing(_ name: String) async throws {
+/// Where WhisperKit puts the repo's folder `name`, and where HubApi keeps the partial downloads of it.
+private func repoFolder(_ base: URL, _ name: String) throws -> (folder: URL, partials: URL) {
+    let repo = "models/argmaxinc/whisperkit-coreml"
+    let (folder, _) = try modelFiles(base, model: "\(repo)/\(name)", tokenizer: tokenizerPath)
+    let partials = base.appendingPathComponent("\(repo)/.cache/huggingface/download/\(name)")
+    try FileManager.default.createDirectory(at: partials, withIntermediateDirectories: true)
+    try Data("meta".utf8).write(to: partials.appendingPathComponent("config.json.metadata"))
+    return (folder, partials)
+}
+
+private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+// The marker is gone after a removal cut short, or an install that stopped before it was written. The folder is found
+// by the variant alone: `tiny` is openai's, and the default is the repo's folder of the same name.
+@Test(arguments: [("tiny", "openai_whisper-tiny"), ("large-v3", "openai_whisper-large-v3"),
+                  ("distil-whisper_distil-large-v3", "distil-whisper_distil-large-v3"),
+                  (ModelSpec.defaultVariant, "openai_whisper-large-v3-v20240930_turbo")])
+func aVariantWithoutItsMarkerStillFindsItsFolder(_ chosen: String, _ name: String) async throws {
     let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
-    let partial = base.appendingPathComponent(
-        "models/argmaxinc/whisperkit-coreml/.cache/huggingface/download/\(variant)/config.json.metadata")
-    try FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try Data("meta".utf8).write(to: partial)
+    let own = try repoFolder(base, name), other = try repoFolder(base, "openai_whisper-base")
+    let engine = WhisperKitEngine(base: base, variant: chosen, slot: ModelSlot())
+    #expect(await engine.hasFiles())
+
+    try await engine.remove(check: {})
+    #expect(!exists(own.folder) && !exists(own.partials))
+    #expect(exists(other.folder) && exists(other.partials))
+    #expect(await !engine.hasFiles())
+}
+
+// WhisperKit takes openai's folder for `large-v3`, though `distil-whisper_distil-large-v3` ends the same. A marker that
+// is old or edited can name the other one. It is not this variant's to delete.
+@Test func removalLeavesAFolderThatOnlyEndsLikeTheVariant() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let own = try repoFolder(base, "openai_whisper-large-v3"), lookalike = try repoFolder(base, "distil-whisper_distil-large-v3")
+    try writeMarker(base, folder: lookalike.folder, tokenizer: base.appendingPathComponent(tokenizerPath), modelVariant: "large-v3")
+    let engine = WhisperKitEngine(base: base, variant: "large-v3", slot: ModelSlot())
+
+    try await engine.remove(check: {})
+    #expect(!exists(own.folder) && !exists(own.partials))
+    #expect(exists(lookalike.folder) && exists(lookalike.partials))
+    #expect(!exists(base.appendingPathComponent(ModelSpec.installMarker)))
+}
+
+// A variant with no known folder is refused, not guessed: `distil-large-v3` is the distil folder in WhisperKit, which
+// has to be told by the repo's listing. `.cache` holds every variant's partial downloads, and a variant named so is no
+// variant's folder.
+@Test(arguments: [".cache", "..", "distil-large-v3"])
+func aVariantWithNoKnownFolderIsRefused(_ name: String) async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let own = try repoFolder(base, variant), distil = try repoFolder(base, "distil-whisper_distil-large-v3")
     let engine = WhisperKitEngine(base: base, variant: name, slot: ModelSlot())
     #expect(await !engine.hasFiles())
 
-    try await engine.remove(check: {})
-    #expect(FileManager.default.fileExists(atPath: partial.path))
+    await #expect(throws: TranscriberError.self) { try await engine.remove(check: {}) }
+    #expect(exists(own.folder) && exists(own.partials))
+    #expect(exists(distil.folder) && exists(distil.partials))
 }
 
 // Another variant's marker is not this engine's to delete. This variant's marker goes even when it points outside
