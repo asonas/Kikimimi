@@ -20,9 +20,8 @@ struct RecordingSessionView: View {
                 track(.me)
                 track(.remote)
             }
-            if env.live.state != .off {
-                LiveTranscriptPane(live: env.live, meta: meta)
-            }
+            LiveTranscriptPane(live: env.live, meta: meta, offReason: env.settings.settings.liveModel == .off
+                ? "録音中のモデルが「使わない」になっています。" : "録音を始めた時、モデルの準備ができていませんでした。")
             SessionNoteField(env: env, ref: recording.ref)
             RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
                                meta: meta, maxHeight: 180)

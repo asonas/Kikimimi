@@ -6,6 +6,8 @@ import RecorderCore
 struct LiveTranscriptPane: View {
     let live: LiveTranscription
     let meta: SessionMeta?
+    /// Why there is no live transcript in this recording, shown in place of the lanes.
+    let offReason: String
     var height: CGFloat = 260
     @State private var reveal = StreamingReveal()
 
@@ -20,23 +22,26 @@ struct LiveTranscriptPane: View {
                 Notice(tone: .warning, title: "その場の文字起こしを止めました",
                        message: "録音は続いています。録音を止めた後の文字起こしは、いつも通り行います。（\(reason)）")
             }
-            HStack(alignment: .top, spacing: 16) {
-                lane(.remote, title: "相手")
-                lane(.me, title: "自分")
+            if live.state == .off {
+                Text(offReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    lane(.remote, title: "相手")
+                    lane(.me, title: "自分")
+                }
+                .frame(height: height)
             }
-            .frame(height: height)
         }
     }
 
     @ViewBuilder private var status: some View {
         switch live.state {
-        case .loading:
-            Text("モデルを読み込んでいます").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        case .off: StatusIndicator(text: "使っていません", tone: .idle, subject: "その場の文字起こし")
+        case .loading: StatusIndicator(text: "モデルを読み込み中", tone: .progress, subject: "その場の文字起こし")
         case .running where live.dropped > 0:
-            Text("追いつかないため、一部の発言を表示できませんでした")
-                .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
-        case .running, .off, .failed:
-            EmptyView()
+            StatusIndicator(text: "追いつかず、一部の発言を表示できませんでした", tone: .attention, subject: "その場の文字起こし")
+        case .running: StatusIndicator(text: "動作中", tone: .ready, subject: "その場の文字起こし")
+        case .failed: StatusIndicator(text: "停止", tone: .attention, subject: "その場の文字起こし")
         }
     }
 
@@ -48,6 +53,9 @@ struct LiveTranscriptPane: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
+                        if lines.isEmpty, speaking == nil {
+                            Text("まだ発言はありません").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        }
                         ForEach(lines) { line in row(line, color: KikimimiColor.ink) }
                         if let speaking { row(speaking, color: KikimimiColor.secondary) }
                     }
