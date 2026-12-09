@@ -254,8 +254,7 @@ public actor CohereEngine: TranscriptionEngine {
         // A marker over a file that is gone, changed or empty would read as not installed, after the checkpoint is gone.
         var sizes: [String: Int64] = [:]
         for name in CohereSpec.installedFiles {
-            let checked = spec.files.first { $0.name == name }?.size
-            guard let size = size(of: name), size > 0, checked == nil || size == checked else {
+            guard let size = wholeSize(of: name) else {
                 throw TranscriberError.engine("\(name) of \(spec.repository) is missing, empty or changed after its check")
             }
             sizes[name] = size
@@ -274,7 +273,7 @@ public actor CohereEngine: TranscriptionEngine {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(CohereSpec.originalWeights))
     }
 
-    /// The model's folder, when its marker names this spec and this build's weight format and every file is there at the
+    /// The model's folder, when its marker names this spec and this build's weight format and every file is whole at the
     /// size the marker records.
     func installedFolder() -> URL? {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
@@ -282,17 +281,20 @@ public actor CohereEngine: TranscriptionEngine {
               let marker = try? decoder.decode(CohereInstalled.self, from: data),
               marker.repository == spec.repository, marker.revision == spec.revision,
               marker.format == CohereInstalled.currentFormat else { return nil }
+        // A marker from an earlier build may record a file the install now refuses.
         for name in CohereSpec.installedFiles {
-            guard let size = size(of: name), marker.sizes[name] == size else { return nil }
+            guard let size = wholeSize(of: name), marker.sizes[name] == size else { return nil }
         }
         return folder
     }
 
-    /// Bytes of the regular file `name` in the model's folder.
-    private func size(of name: String) -> Int64? {
+    /// Bytes of the regular file `name` in the model's folder, when it is not empty and, for a file kept as downloaded,
+    /// at the size it was checked at.
+    private func wholeSize(of name: String) -> Int64? {
         let values = try? folder.appendingPathComponent(name).resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values?.isRegularFile == true, let size = values?.fileSize else { return nil }
-        return Int64(size)
+        guard values?.isRegularFile == true, let size = values?.fileSize.map(Int64.init), size > 0,
+              spec.files.first(where: { $0.name == name }).map({ $0.size == size }) ?? true else { return nil }
+        return size
     }
 }
 

@@ -49,9 +49,13 @@ private func modelBase(installed: Bool = true) throws -> URL {
     let folder = base.appendingPathComponent("Cohere/nano")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     guard installed else { return base }
-    for name in CohereSpec.installedFiles { try Data("{}".utf8).write(to: folder.appendingPathComponent(name)) }
+    var sizes: [String: Int64] = [:]
+    for name in CohereSpec.installedFiles {
+        let size = CohereSpec.nano.files.first { $0.name == name }?.size ?? 2
+        try Data(count: Int(size)).write(to: folder.appendingPathComponent(name))
+        sizes[name] = size
+    }
     let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
-    let sizes = Dictionary(uniqueKeysWithValues: CohereSpec.installedFiles.map { ($0, Int64(2)) })
     try encoder.encode(CohereInstalled(spec: .nano, sizes: sizes, installedAt: Date()))
         .write(to: folder.appendingPathComponent(CohereInstalled.file))
     return base

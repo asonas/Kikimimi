@@ -227,6 +227,37 @@ func aConversionThatLeavesTheModelIncompleteFailsAndKeepsTheCheckpoint(_ mishap:
     #expect(try Data(contentsOf: weights) == Data("converted".utf8))
 }
 
+// An earlier build wrote the marker without the install's checks, recording empty converted weights or a companion file
+// changed after its check at the size it found. Such a model is not installed, and the checkpoint it left installs it
+// again without fetching it.
+@Test(arguments: [(CohereSpec.convertedWeights, Data()), ("tokenizer.json", Data("{}".utf8))])
+func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data: Data) async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let folder = base.appendingPathComponent("Cohere/nano")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for file in spec.files { try contents[file.name]!.write(to: folder.appendingPathComponent(file.name)) }
+    try Data("converted".utf8).write(to: folder.appendingPathComponent(CohereSpec.convertedWeights))
+    try data.write(to: folder.appendingPathComponent(name))
+    let original = folder.appendingPathComponent(CohereSpec.originalWeights)
+    try contents["model.safetensors"]!.write(to: original)
+    var sizes: [String: Int64] = [:]
+    for file in CohereSpec.installedFiles {
+        sizes[file] = Int64(try Data(contentsOf: folder.appendingPathComponent(file)).count)
+    }
+    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+    try encoder.encode(CohereInstalled(spec: spec, sizes: sizes, installedAt: Date()))
+        .write(to: folder.appendingPathComponent(CohereInstalled.file))
+    let fake = FakeInstaller(base: base), engine = engine(base, fake)
+
+    #expect(await engine.status() == .notInstalled)
+    #expect(FileManager.default.fileExists(atPath: original.path))
+    try await engine.install(progress: { _ in })
+    #expect(await engine.status() == .ready)
+    #expect(await fake.downloads == (name == "tokenizer.json" ? ["tokenizer.json"] : []))
+    #expect(await fake.conversions.count == 1)
+    #expect(!FileManager.default.fileExists(atPath: original.path))
+}
+
 // Cancelling while a finished download is checked leaves it whole on disk. A retry checks it instead of fetching the
 // checkpoint again, and still fetches one that does not match.
 @Test func aRetryChecksADownloadLeftBehindInsteadOfFetchingItAgain() async throws {
