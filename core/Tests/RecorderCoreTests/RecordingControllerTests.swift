@@ -405,7 +405,7 @@ private actor PipelineModels: ModelProvider {
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         Issue.record("E2E must not install a model")
     }
-    func remove() async throws { Issue.record("E2E must not remove a model") }
+    func remove(check: @Sendable () async throws -> Void) async throws { Issue.record("E2E must not remove a model") }
     func hasFiles() async -> Bool { ready }
 }
 
@@ -440,7 +440,7 @@ private struct PipelineEngine: TranscriptionEngine {
     }
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
-    func remove() async throws { try await models.remove() }
+    func remove(check: @Sendable () async throws -> Void) async throws { try await models.remove(check: check) }
     func hasFiles() async -> Bool { await models.hasFiles() }
     func liveTranscriber() -> any LiveTranscriber { StubLiveTranscriber() }
 }

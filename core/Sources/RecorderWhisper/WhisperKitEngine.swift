@@ -218,15 +218,15 @@ public actor WhisperKitEngine: TranscriptionEngine {
     /// tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that does not name an
     /// installed model of this variant is left alone, as it may belong to another variant. The marker goes first: a
     /// removal cut short reads as not installed.
-    public func remove() async throws {
+    public func remove(check: @Sendable () async throws -> Void) async throws {
         guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
         try await slot.acquire()
-        // Checked again: an install or a transcription can start while this waits for the slot. Nothing below suspends.
-        guard installation == nil, !transcribing else {
-            await slot.release()
-            throw TranscriberError.modelInUse
-        }
-        do { try removeFolders() } catch { await slot.release(); throw error }
+        do {
+            try await check()
+            // Checked again: an install or a transcription can start while this waits. Nothing below suspends.
+            guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
+            try removeFolders()
+        } catch { await slot.release(); throw error }
         await slot.release()
     }
 

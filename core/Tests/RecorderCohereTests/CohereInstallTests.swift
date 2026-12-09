@@ -349,13 +349,13 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
         try Data("keep".utf8).write(to: url)
     }
 
-    try await engine.remove()
+    try await engine.remove(check: {})
     #expect(await engine.status() == .notInstalled)
     #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
     for url in others { #expect(FileManager.default.fileExists(atPath: url.path)) }
     await expectFree(slot)
 
-    try await engine.remove()
+    try await engine.remove(check: {})
     try await engine.install(progress: { _ in })
     #expect(await engine.status() == .ready)
 }
@@ -369,23 +369,37 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
     await #expect(throws: TranscriberError.self) { try await engine.install(progress: { _ in }) }
     #expect(try !files(base).isEmpty)
     #expect(await engine.hasFiles())
-    try await engine.remove()
+    try await engine.remove(check: {})
     #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
     #expect(await !engine.hasFiles())
 }
 
-// A loaded model holds the slot, and may still be reading these files.
+// A loaded model holds the slot, and may still be reading these files. The removal asks again once it holds the slot.
 @Test func removalWaitsForTheSlot() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
     let slot = ModelSlot(), engine = engine(base, FakeInstaller(base: base), slot: slot)
     try await engine.install(progress: { _ in })
     try await slot.acquire()
-    let removing = Task { try await engine.remove() }
+    let asked = Counter()
+    let removing = Task { try await engine.remove(check: { asked.add() }) }
     await eventually { await slot.waiting == 1 }
     #expect(await engine.status() == .ready)
+    #expect(asked.value == 0)
     await slot.release()
     try await removing.value
+    #expect(asked.value == 1)
     #expect(await engine.status() == .notInstalled)
+    await expectFree(slot)
+}
+
+@Test func removalCalledOffByItsCheckKeepsTheModel() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let slot = ModelSlot(), engine = engine(base, FakeInstaller(base: base), slot: slot)
+    try await engine.install(progress: { _ in })
+    let before = try files(base)
+    await #expect(throws: TranscriberError.cancelled) { try await engine.remove(check: { throw TranscriberError.cancelled }) }
+    #expect(try files(base) == before)
+    #expect(await engine.status() == .ready)
     await expectFree(slot)
 }
 
@@ -396,7 +410,7 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
     let engine = engine(base, fake, slot: slot)
     let installing = Task { try await engine.install(progress: { _ in }) }
     await eventually { await fake.waiting == .download }
-    await #expect(throws: TranscriberError.modelInUse) { try await engine.remove() }
+    await #expect(throws: TranscriberError.modelInUse) { try await engine.remove(check: {}) }
     #expect(FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
     await fake.open()
     try await installing.value
@@ -419,7 +433,7 @@ func removalRefusesAFolderReachedThroughALink(_ linked: String) async throws {
     let slot = ModelSlot(), engine = engine(base, FakeInstaller(base: base), slot: slot)
     #expect(await engine.status() == .ready)
 
-    await #expect(throws: TranscriberError.self) { try await engine.remove() }
+    await #expect(throws: TranscriberError.self) { try await engine.remove(check: {}) }
     #expect(try files(outside) == before)
     #expect(await installed.status() == .ready)
     await expectFree(slot)

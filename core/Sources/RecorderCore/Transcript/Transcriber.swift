@@ -49,9 +49,10 @@ public protocol ModelProvider: Sendable {
     func status() async -> ModelStatus
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws
     /// Deletes this model's files and no other model's. Idempotent: also deletes what a removal cut short or an install
-    /// that did not finish left. Throws `.modelInUse` while this engine installs or transcribes, and waits for the app's
-    /// `ModelSlot`, so no loaded model loses its files.
-    func remove() async throws
+    /// that did not finish left. Throws `.modelInUse` while this engine installs or transcribes. Waits for the app's
+    /// `ModelSlot`, so no loaded model loses its files, then calls `check` while holding it, before deleting anything:
+    /// the caller's rules may have changed while this waited, and `check` throws to call the removal off.
+    func remove(check: @Sendable () async throws -> Void) async throws
     /// Whether this model's own folder holds anything, installed or not.
     func hasFiles() async -> Bool
 }
@@ -337,7 +338,10 @@ public final class TranscriptionService {
     }
     /// Why `removeModel` would refuse now, or nil when the model can go. The UI shows the reason beside the control.
     public func removalBlock(of model: TranscriptionModel) -> ModelRemovalBlock? {
-        if removals[model] != nil { return .removing }
+        removals[model] != nil ? .removing : blockBesidesRemoval(of: model)
+    }
+
+    private func blockBesidesRemoval(of model: TranscriptionModel) -> ModelRemovalBlock? {
         if installs[model] != nil { return .installing }
         let live = liveModel() == .model(model), after = afterModel() == model
         if live || after { return .chosen(live: live, after: after) }
@@ -347,7 +351,9 @@ public final class TranscriptionService {
     }
 
     /// Deletes the model's files. Throws the `ModelRemovalBlock` when it cannot be done now, or the engine's error. The
-    /// model reads `.notInstalled` while the files go, so nothing starts to use it, and the engine's own status after.
+    /// rules are checked again once the engine holds the slot: while it waited, a role may have chosen the model, or a
+    /// recording or a job may have started. The model reads `.notInstalled` while the files go, so nothing starts to use
+    /// it, and the engine's own status after.
     public func removeModel(_ model: TranscriptionModel) async throws {
         await statusTask?.value
         if let block = removalBlock(of: model) { throw block }
@@ -355,7 +361,11 @@ public final class TranscriptionService {
         statuses[model] = .notInstalled
         let removal = Task { [weak self] in
             var failure: (any Error)?
-            do { try await engine.remove() } catch { failure = error }
+            do {
+                try await engine.remove(check: { [weak self] in
+                    if let block = await self?.blockBesidesRemoval(of: model) { throw block }
+                })
+            } catch { failure = error }
             let status = await engine.status(), files = await engine.hasFiles()
             self?.statuses[model] = status
             self?.filesOnDisk[model] = files

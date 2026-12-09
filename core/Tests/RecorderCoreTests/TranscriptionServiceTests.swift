@@ -66,9 +66,11 @@ private actor FakeModels: ModelProvider {
         ready = true
         progress(.ready)
     }
-    func remove() async throws {
+    /// `holdsRemoval` stands for waiting for the slot.
+    func remove(check: @Sendable () async throws -> Void) async throws {
         removals += 1
         if holdsRemoval { await withCheckedContinuation { removalGate = $0 } }
+        try await check()
         ready = false; files = false
     }
 }
@@ -147,7 +149,7 @@ private struct FakeEngine: TranscriptionEngine {
     }
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
-    func remove() async throws { try await models.remove() }
+    func remove(check: @Sendable () async throws -> Void) async throws { try await models.remove(check: check) }
     func hasFiles() async -> Bool { await models.hasFiles() }
     func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model, failure: liveFailure) }
 }
@@ -878,6 +880,24 @@ private struct FakeEngine: TranscriptionEngine {
     try await removal.value
     await install.value
     #expect(await nanoModels.installs == 1)
+    #expect(service.status(of: .cohereNano) == .ready)
+}
+
+// The removal waits for the slot, as behind another model's conversion. A role can choose the model meanwhile; once
+// the removal holds the slot, it is called off.
+@Test @MainActor func aModelChosenWhileItsRemovalWaitsIsKept() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let nanoModels = FakeModels()
+    await nanoModels.configure(holdsRemoval: true)
+    let choices = AfterChoice(.whisperTurbo)
+    let service = await removalService(SessionStore(root: root), nanoModels: nanoModels, choices: choices)
+    let removal = Task { try await service.removeModel(.cohereNano) }
+    await waitFor { await nanoModels.removalGate != nil }
+    choices.model = .cohereNano
+    await nanoModels.releaseRemoval()
+
+    await #expect(throws: ModelRemovalBlock.chosen(live: false, after: true)) { try await removal.value }
+    #expect(await nanoModels.ready)
     #expect(service.status(of: .cohereNano) == .ready)
 }
 

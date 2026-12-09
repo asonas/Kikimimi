@@ -215,15 +215,15 @@ public actor CohereEngine: TranscriptionEngine {
     /// The model's folder holds only this model's files, so it goes whole. A folder reached through a link is refused
     /// before anything goes. The marker goes first: a removal cut short reads as not installed, not as an install with
     /// files missing.
-    public func remove() async throws {
+    public func remove(check: @Sendable () async throws -> Void) async throws {
         guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
         try await slot.acquire()
-        // Checked again: an install or a transcription can start while this waits for the slot. Nothing below suspends.
-        guard installation == nil, !transcribing else {
-            await slot.release()
-            throw TranscriberError.modelInUse
-        }
-        do { try removeFolder() } catch { await slot.release(); throw error }
+        do {
+            try await check()
+            // Checked again: an install or a transcription can start while this waits. Nothing below suspends.
+            guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
+            try removeFolder()
+        } catch { await slot.release(); throw error }
         await slot.release()
     }
 
