@@ -76,17 +76,19 @@ struct SummaryPane: View {
         VStack(alignment: .leading, spacing: 8) {
             SettingsSection("録音中") {
                 SettingsRow("その場で要約する", description: liveSummaryDescription) {
-                    Toggle("その場で要約する", isOn: Binding(
-                        get: { env.settings.settings.liveSummary },
-                        set: { env.settings.settings.liveSummary = $0 }))
-                        .labelsHidden().toggleStyle(.switch)
-                        .disabled(env.recorder.phase.isCapturing || (!env.settings.settings.liveSummary
-                                  && (!env.liveSummaryJudgeReady || !env.settings.settings.summaryConsent)))
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Toggle("その場で要約する", isOn: Binding(
+                            get: { env.settings.settings.liveSummary },
+                            set: { env.settings.settings.liveSummary = $0 }))
+                            .labelsHidden().toggleStyle(.switch)
+                            .disabled(liveSummaryLockedReason != nil)
+                        if let liveSummaryLockedReason {
+                            Text(liveSummaryLockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                                .multilineTextAlignment(.trailing).frame(maxWidth: 240, alignment: .trailing)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
-            }
-            if !env.settings.settings.summaryConsent {
-                Text("録音を止めた後の要約を一度作成し、送信に同意すると入れられます。")
-                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             if env.settings.settings.liveModel == .off {
                 Text("録音中のモデル（文字起こしの設定）を選んだ録音で動きます。")
@@ -100,8 +102,23 @@ struct SummaryPane: View {
             }))
             .disabled(env.recorder.phase.isCapturing)
             .accessibilityLabel("要点が変わったかの判定に使うサービス")
+            if env.recorder.phase.isCapturing {
+                Text("録音中は変更できません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
             if env.settings.settings.liveSummaryJudge == .jev { jevKeySection } else { decisionsKeySection }
         }
+    }
+
+    /// Why the switch cannot be turned on or off now, in the order the user would fix it. Nil while it can be.
+    private var liveSummaryLockedReason: String? {
+        let settings = env.settings.settings
+        if env.recorder.phase.isCapturing { return "録音中は変更できません。" }
+        if settings.liveSummary { return nil }
+        if !settings.summaryConsent { return "録音後の要約を一度作成し、送信に同意すると入れられます。" }
+        if !env.liveSummaryJudgeReady {
+            return settings.liveSummaryJudge == .jev ? "下でJevのAPIキーを保存すると入れられます。" : "OpenAIのAPIキーを保存すると入れられます。"
+        }
+        return nil
     }
 
     private var liveSummaryDescription: String {
@@ -133,9 +150,6 @@ struct SummaryPane: View {
                 .accessibilityLabel("JevのAPIキー")
             StatusIndicator(text: env.jevCredentials.hasKey ? "保存済み" : "未保存", tone: env.jevCredentials.hasKey ? .ready : .idle,
                             subject: "JevのAPIキー")
-            if !env.jevCredentials.hasKey {
-                Text("キーが無い間は、その場の要約を入れられません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-            }
             HStack(spacing: 12) {
                 Button("キーを保存") {
                     env.jevCredentials.save(jevKey.trimmingCharacters(in: .whitespacesAndNewlines)); jevKey = ""
