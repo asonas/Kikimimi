@@ -1,13 +1,14 @@
 import Foundation
 
-/// A speech model the app installs and runs. The raw value is stored in settings: never rename a case.
+/// A speech model the app installs and runs. The raw value is stored in settings: never rename a case. The settings list
+/// the cases in this order.
 public enum TranscriptionModel: String, Sendable, Codable, CaseIterable {
-    /// Whisper large-v3-turbo through WhisperKit (Core ML).
-    case whisperTurbo
     /// Cohere Transcribe 2 Nano (450M) through MLX.
     case cohereNano
     /// Cohere Transcribe 2 (2B) through MLX.
     case cohere2B
+    /// Whisper large-v3-turbo through WhisperKit (Core ML).
+    case whisperTurbo
 
     /// Whether the model can transcribe `language`. The app's language is always an explicit code, never auto-detected.
     /// Cohere's list is `prompt_slots.language` of both models' processor_config.json at the pinned revision; the engine

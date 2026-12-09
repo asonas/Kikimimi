@@ -192,8 +192,7 @@ struct TranscriptionPane: View {
                     .lineLimit(3).frame(maxWidth: 260, alignment: .trailing)
                 installButton("再試行", model)
                 leftoverControl(model)
-            case .ready: deleteControl(model)
-            case .downloading, .optimizing: EmptyView()
+            case .ready, .downloading, .optimizing: deleteControl(model)
             }
         }
     }
@@ -285,7 +284,7 @@ private extension ModelRemovalBlock {
     var reason: String {
         switch self {
         case .removing: "削除しています。"
-        case .installing: "ダウンロード中は削除できません。"
+        case .installing: "準備中は削除できません。"
         case .chosen(let live, let after):
             switch (live, after) {
             case (true, true): "録音中と録音後のモデルとして使用中です。"

@@ -88,6 +88,11 @@ func aModelThisBuildDoesNotKnowBecomesThatRolesDefaultAndKeepsTheOtherSettings(l
     #expect(!reader.modelVariant.isEmpty)
 }
 
+// The settings list the choices in this order, smallest model first.
+@Test func theModelsAreListedNanoThen2BThenWhisper() {
+    #expect(LiveModelChoice.allCases == [.off, .model(.cohereNano), .model(.cohere2B), .model(.whisperTurbo)])
+}
+
 @Test func coherePromisesNoLanguageItCannotTranscribeAndNoAutoDetect() {
     #expect(TranscriptionModel.cohereNano.transcribes(language: "ja"))
     #expect(!TranscriptionModel.cohere2B.transcribes(language: "id"))
