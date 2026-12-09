@@ -38,7 +38,8 @@ struct KikimimiButtonStyle: ButtonStyle {
             switch kind {
             case .primary: KikimimiColor.surface
             case .danger: .white
-            case .dangerText: KikimimiColor.danger
+            // Disabled, a faded red still reads as a warning.
+            case .dangerText: enabled ? KikimimiColor.danger : KikimimiColor.ink
             case .secondary, .text: KikimimiColor.ink
             }
         }
