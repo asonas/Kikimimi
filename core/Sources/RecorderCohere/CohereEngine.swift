@@ -193,17 +193,17 @@ public actor CohereEngine: TranscriptionEngine {
 
     // MARK: ModelProvider
 
-    public func status() async -> ModelStatus {
-        guard installedFolder() != nil else { return .notInstalled }
-        removeOriginal()
-        return .ready
-    }
+    public func status() async -> ModelStatus { installedFolder() != nil ? .ready : .notInstalled }
 
     /// Downloads the pinned files, checks each against its sha256, converts the weights inside the slot and writes the
     /// marker last. A second call while one runs waits for the first. Downloads stay for a retry, checked or not.
     public func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         if let installation { try await installation.value; return }
-        if installedFolder() != nil { removeOriginal(); progress(.ready); return }
+        if installedFolder() != nil {
+            // Reached through a link, the folder can be another install's, as for a removal.
+            if (try? ModelFolder.existing(spec.path, in: base)) != nil { removeOriginal() }
+            progress(.ready); return
+        }
         let task = Task { try await performInstall(progress: progress) }
         installation = task
         do {
@@ -307,8 +307,8 @@ public actor CohereEngine: TranscriptionEngine {
         progress(.ready)
     }
 
-    /// Cohere's checkpoint, once the model is installed. One left by a quit or a failed removal goes the next time the
-    /// model is found installed.
+    /// Cohere's checkpoint, once the model is installed. One left by a quit or a failed removal goes when the installed
+    /// model is installed again.
     private func removeOriginal() {
         try? FileManager.default.removeItem(at: folder.appendingPathComponent(CohereSpec.originalWeights))
     }

@@ -196,9 +196,9 @@ func aConversionThatLeavesTheModelIncompleteFailsAndKeepsTheCheckpoint(_ mishap:
     #expect(await fake.conversions.count == 2)
 }
 
-// A quit between the marker and the checkpoint's removal, or a removal that failed, leaves up to 4.29 GB that the
-// install never looks at again. Finding the model installed removes it.
-@Test func aCheckpointLeftNextToAnInstalledModelIsRemoved() async throws {
+// A quit between the marker and the checkpoint's removal, or a removal that failed, leaves up to 4.29 GB. Reading the
+// status deletes nothing. Installing the installed model removes it.
+@Test func aCheckpointLeftNextToAnInstalledModelGoesOnInstall() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
     let fake = FakeInstaller(base: base), engine = engine(base, fake)
     try await engine.install(progress: { _ in })
@@ -206,9 +206,8 @@ func aConversionThatLeavesTheModelIncompleteFailsAndKeepsTheCheckpoint(_ mishap:
 
     try contents["model.safetensors"]!.write(to: original)
     #expect(await engine.status() == .ready)
-    #expect(!FileManager.default.fileExists(atPath: original.path))
+    #expect(FileManager.default.fileExists(atPath: original.path))
 
-    try contents["model.safetensors"]!.write(to: original)
     try await engine.install(progress: { _ in })
     #expect(!FileManager.default.fileExists(atPath: original.path))
     #expect(await fake.conversions.count == 1)
@@ -419,13 +418,14 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
 }
 
 // A link the user made can put the model's folder, or the folder above it, on another volume. Deleting through the link
-// would delete what it points at, outside `base`.
+// would delete what it points at, outside `base`: also the checkpoint left next to the install it reaches.
 @Test(arguments: ["Cohere", "Cohere/nano"])
 func removalRefusesAFolderReachedThroughALink(_ linked: String) async throws {
     let root = try modelBase(); defer { try? FileManager.default.removeItem(at: root) }
     let base = root.appendingPathComponent("base"), outside = root.appendingPathComponent("outside")
     let installed = engine(outside, FakeInstaller(base: outside))
     try await installed.install(progress: { _ in })
+    try contents["model.safetensors"]!.write(to: outside.appendingPathComponent("Cohere/nano/\(CohereSpec.originalWeights)"))
     let link = base.appendingPathComponent(linked)
     try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside.appendingPathComponent(linked))
@@ -434,6 +434,8 @@ func removalRefusesAFolderReachedThroughALink(_ linked: String) async throws {
     #expect(await engine.status() == .ready)
 
     await #expect(throws: TranscriberError.self) { try await engine.remove(check: {}) }
+    #expect(await engine.status() == .ready)
+    try await engine.install(progress: { _ in })
     #expect(try files(outside) == before)
     #expect(await installed.status() == .ready)
     await expectFree(slot)
