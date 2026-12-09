@@ -533,6 +533,37 @@ private struct FakeEngine: TranscriptionEngine {
     await waitFor { jobState(service, ref) == .done }
 }
 
+// As above, but the install finishes before the job's report arrives. The report is about the model before that
+// install, so the model stays ready and the job runs again on it.
+@Test @MainActor func aJobsReportFromBeforeAnInstallLeavesTheInstalledModelReady() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let nano = FakeSessionTranscriber(model: "nano")
+    await nano.configure(blocks: true, failure: .modelNotInstalled)
+    let service = makeService(store, engines: [
+        .whisperTurbo: FakeEngine(session: FakeSessionTranscriber(model: "whisper"), models: FakeModels()),
+        .cohereNano: FakeEngine(session: nano, models: FakeModels(), liveFailure: .modelNotInstalled),
+    ], after: AfterChoice(.cohereNano))
+    service.enqueue(ref)
+    await waitFor { await nano.requests.count == 1 }
+    let live = try #require(service.liveTranscriber(for: .model(.cohereNano)))
+    await #expect(throws: TranscriberError.modelNotInstalled) { try await live.load() }
+    await service.installModel(.cohereNano)
+    #expect(service.status(of: .cohereNano) == .ready)
+
+    await nano.release(1)
+    await waitFor {
+        let count = await nano.requests.count
+        return count == 2 || jobState(service, ref) == .waiting(.modelNotReady(.cohereNano))
+    }
+    #expect(service.status(of: .cohereNano) == .ready)
+    #expect(await nano.requests.count == 2)
+
+    await nano.configure()
+    await nano.release(2)
+    await waitFor { jobState(service, ref) == .done }
+}
+
 @Test @MainActor func transcriptionMissingAudioFailsWithoutReplacingPreviousSegments() async throws {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)

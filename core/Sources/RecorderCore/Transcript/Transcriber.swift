@@ -138,15 +138,18 @@ enum TranscriptionSchedule {
     }
 }
 
-/// Tells the service when `load` finds the model missing, before rethrowing.
+/// Tells the service when `load` finds the model missing, before rethrowing, with the model's install generation when
+/// the load started.
 private struct MissingModelReporter: LiveTranscriber {
     let wrapped: any LiveTranscriber
-    let missing: @MainActor @Sendable () -> Void
+    let generation: @MainActor @Sendable () -> Int
+    let missing: @MainActor @Sendable (Int) -> Void
 
     func identity(language: String) -> TranscriberIdentity { wrapped.identity(language: language) }
     func load() async throws {
+        let started = await generation()
         do { try await wrapped.load() } catch TranscriberError.modelNotInstalled {
-            await missing()
+            await missing(started)
             throw TranscriberError.modelNotInstalled
         }
     }
@@ -180,6 +183,8 @@ public final class TranscriptionService {
     private var statusTask: Task<Void, Never>?
     private var installs: [TranscriptionModel: Task<Void, Never>] = [:]
     private var installTokens: [TranscriptionModel: UUID] = [:]
+    /// Per model, how many installs have ended.
+    private var installGenerations: [TranscriptionModel: Int] = [:]
     private var worker: Task<Void, Never>?
     private var currentID: UUID?
     private var currentToken: UUID?
@@ -218,16 +223,19 @@ public final class TranscriptionService {
     /// nil means the recording runs without a live transcript.
     public func liveTranscriber(for choice: LiveModelChoice) -> (any LiveTranscriber)? {
         guard case .model(let model) = choice, status(of: model) == .ready else { return nil }
-        return MissingModelReporter(wrapped: engines[model].liveTranscriber()) { [weak self] in
-            self?.modelFoundMissing(model)
-            self?.schedule()
-        }
+        return MissingModelReporter(wrapped: engines[model].liveTranscriber(),
+                                    generation: { [weak self] in self?.installGenerations[model, default: 0] ?? 0 },
+                                    missing: { [weak self] generation in
+                                        self?.modelFoundMissing(model, generation: generation)
+                                        self?.schedule()
+                                    })
     }
 
-    /// From a live load, as a model used only for the live transcript has no job to report it, or from a job. Not while
-    /// the model installs: the install reports its own status.
-    private func modelFoundMissing(_ model: TranscriptionModel) {
-        guard installs[model] == nil else { return }
+    /// From a live load, as a model used only for the live transcript has no job to report it, or from a job, with the
+    /// model's install generation when it started. Not while the model installs, nor after an install that ended since:
+    /// the install reports its own status.
+    private func modelFoundMissing(_ model: TranscriptionModel, generation: Int) {
+        guard installs[model] == nil, installGenerations[model, default: 0] == generation else { return }
         statuses[model] = .notInstalled
     }
 
@@ -273,6 +281,7 @@ public final class TranscriptionService {
                 self?.statuses[model] = status
             } catch { self?.statuses[model] = .failed(String(describing: error)) }
             self?.installTokens[model] = nil; self?.installs[model] = nil
+            self?.installGenerations[model, default: 0] += 1
             self?.schedule()
         }
         installs[model] = task
@@ -300,10 +309,10 @@ public final class TranscriptionService {
         case .wait(let reason): setPending(.waiting(reason))
         case .run(let id):
             guard let index = jobs.firstIndex(where: { $0.id == id }) else { return }
-            let ref = jobs[index].ref, token = UUID()
+            let ref = jobs[index].ref, token = UUID(), generation = installGenerations[model, default: 0]
             jobs[index].state = .running(fraction: 0)
             currentID = id; currentToken = token; removeWhenCancelled = false
-            worker = Task { [weak self] in await self?.run(ref, model: model, token: token) }
+            worker = Task { [weak self] in await self?.run(ref, model: model, generation: generation, token: token) }
         }
     }
 
@@ -312,7 +321,7 @@ public final class TranscriptionService {
     }
 
     /// A job finishes on the model it started with, even if the after-recording model is changed meanwhile.
-    private func run(_ ref: SessionRef, model: TranscriptionModel, token: UUID) async {
+    private func run(_ ref: SessionRef, model: TranscriptionModel, generation: Int, token: UUID) async {
         let engine = engines[model]
         do {
             try Task.checkCancellation()
@@ -353,7 +362,7 @@ public final class TranscriptionService {
             let cancelled = Task.isCancelled
             if cancelled { finish(ref, token: token, state: .queued, remove: removeWhenCancelled) }
             else if (error as? TranscriberError) == .modelNotInstalled {
-                modelFoundMissing(model)
+                modelFoundMissing(model, generation: generation)
                 finish(ref, token: token, state: .queued)
             } else { finish(ref, token: token, state: .failed(String(describing: error))) }
         }
