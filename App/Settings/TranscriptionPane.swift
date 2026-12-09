@@ -3,6 +3,8 @@ import RecorderCore
 
 struct TranscriptionPane: View {
     let env: AppEnvironment
+    @State private var confirming: TranscriptionModel?
+    @State private var removalFailure: String?
     private var capturing: Bool { env.recorder.phase.isCapturing }
     private var installBlocked: Bool { capturing || env.termination.requested }
 
@@ -131,6 +133,7 @@ struct TranscriptionPane: View {
                     "ダウンロードしたモデルは、このMacに保存します。",
                     "Cohereは14言語に対応します。",
                     "対応しない言語は、Whisperを使ってください。",
+                    "録音中か録音後に選んだモデルは、削除できません。",
                 ])
             }) {
                 ForEach(TranscriptionModel.allCases, id: \.self) { model in
@@ -143,6 +146,15 @@ struct TranscriptionPane: View {
                 }
             }
             if capturing { Text("録音中はダウンロードできません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+            if let removalFailure { Notice(tone: .danger, title: "削除できませんでした", message: removalFailure) }
+        }
+        .confirmationDialog("\(confirming?.title ?? "")を削除しますか？",
+                            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            titleVisibility: .visible, presenting: confirming) { model in
+            Button("削除", role: .destructive) { remove(model) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("もう一度使うには、ダウンロードが必要です。")
         }
     }
 
@@ -165,11 +177,32 @@ struct TranscriptionPane: View {
                     Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
                         .lineLimit(3).frame(maxWidth: 260, alignment: .trailing)
                     installButton("再試行", model)
-                case .downloading, .optimizing, .ready: EmptyView()
+                case .ready: deleteControl(model)
+                case .downloading, .optimizing: EmptyView()
                 }
             }
         }
         .padding(16)
+    }
+
+    /// A model a role chose, or one that is installing, recording or transcribing, cannot go; the reason shows under the button.
+    @ViewBuilder private func deleteControl(_ model: TranscriptionModel) -> some View {
+        let block = env.transcription.removalBlock(of: model)
+        Button("削除") { confirming = model }
+            .buttonStyle(KikimimiButtonStyle.dangerText)
+            .disabled(block != nil)
+        if let block {
+            Text(block.reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        }
+    }
+
+    private func remove(_ model: TranscriptionModel) {
+        removalFailure = nil
+        Task {
+            do { try await env.transcription.removeModel(model) }
+            catch let block as ModelRemovalBlock { removalFailure = block.reason }
+            catch { removalFailure = String(describing: error) }
+        }
     }
 
     private func installButton(_ title: String, _ model: TranscriptionModel) -> some View {
@@ -215,6 +248,23 @@ private extension TranscriptionModel {
         case .whisperTurbo: "日本語の会話に使用するモデルです。"
         case .cohereNano: "小さく速いモデルです。録音中に向きます。"
         case .cohere2B: "大きいモデルです。ダウンロードも大きくなります。"
+        }
+    }
+}
+
+private extension ModelRemovalBlock {
+    var reason: String {
+        switch self {
+        case .removing: "削除しています。"
+        case .installing: "ダウンロード中は削除できません。"
+        case .chosen(let live, let after):
+            switch (live, after) {
+            case (true, true): "録音中と録音後のモデルとして使用中です。"
+            case (true, false): "録音中のモデルとして使用中です。"
+            default: "録音後のモデルとして使用中です。"
+            }
+        case .recording: "録音中は削除できません。"
+        case .transcribing: "文字起こし中は削除できません。"
         }
     }
 }
