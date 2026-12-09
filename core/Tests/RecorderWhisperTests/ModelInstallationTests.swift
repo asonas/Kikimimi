@@ -455,6 +455,42 @@ private func neighbours(_ base: URL) throws -> [URL] {
     #expect(await !engine.hasFiles())
 }
 
+// WhisperKit downloads a variant to the repo's folder whose name ends with it, so a Debug `IR_MODEL_VARIANT` of `tiny`
+// installs openai_whisper-tiny. The removal deletes that folder and its partial downloads.
+@Test func removalDeletesTheFolderWhisperKitPutTheVariantIn() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let (folder, tokenizer) = try modelFiles(base, model: variantPath, tokenizer: tokenizerPath)
+    let partials = base.appendingPathComponent("models/argmaxinc/whisperkit-coreml/.cache/huggingface/download/\(variant)")
+    try FileManager.default.createDirectory(at: partials, withIntermediateDirectories: true)
+    try Data("meta".utf8).write(to: partials.appendingPathComponent("config.json.metadata"))
+    let engine = WhisperKitEngine(base: base, variant: "tiny", slot: ModelSlot(),
+                                  download: { _, _, _ in folder }, prewarm: { _, _ in tokenizer })
+    try await engine.install { _ in }
+    #expect(await engine.status() == .ready)
+
+    try await engine.remove(check: {})
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    #expect(!FileManager.default.fileExists(atPath: partials.path))
+    #expect(await !engine.hasFiles())
+    #expect(FileManager.default.fileExists(atPath: tokenizer.path))
+}
+
+// No variant's folder name starts with a dot, and HubApi keeps every variant's partial downloads in the repo's `.cache`.
+// A variant named so has no folder to delete.
+@Test(arguments: [".cache", ".."])
+func aVariantNamedLikeNoVariantFolderDeletesNothing(_ name: String) async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let partial = base.appendingPathComponent(
+        "models/argmaxinc/whisperkit-coreml/.cache/huggingface/download/\(variant)/config.json.metadata")
+    try FileManager.default.createDirectory(at: partial.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("meta".utf8).write(to: partial)
+    let engine = WhisperKitEngine(base: base, variant: name, slot: ModelSlot())
+    #expect(await !engine.hasFiles())
+
+    try await engine.remove(check: {})
+    #expect(FileManager.default.fileExists(atPath: partial.path))
+}
+
 // Another variant's marker is not this engine's to delete. This variant's marker goes even when it points outside
 // `base`, and what it points at stays.
 @Test func removalKeepsAnotherVariantsMarkerAndWhatLiesOutsideBase() async throws {

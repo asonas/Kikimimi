@@ -214,8 +214,8 @@ public actor WhisperKitEngine: TranscriptionEngine {
     }
 
     /// Deletes the marker, then the folders WhisperKit downloads this variant to, also when no marker is left. Nothing goes
-    /// by a path the marker names: an old absolute path read under `base` can name another variant's folder. The
-    /// tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that names another variant
+    /// by a path the marker names, only by the folder name it records: an old absolute path read under `base` can name
+    /// another variant's folder. The tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that names another variant
     /// is left alone. One that names this variant goes even when its model is not whole, or it would come back as
     /// installed once the missing files do. The marker goes first: a removal cut short reads as not installed.
     public func remove(check: @Sendable () async throws -> Void) async throws {
@@ -231,13 +231,25 @@ public actor WhisperKitEngine: TranscriptionEngine {
     }
 
     public func hasFiles() -> Bool {
-        ownMarker() != nil || ModelSpec.folders(of: variant).contains { ModelFolder.holdsFiles($0, in: base) }
+        let marker = ownMarker()
+        return marker != nil || ModelSpec.folders(of: folderName(marker)).contains { ModelFolder.holdsFiles($0, in: base) }
     }
 
     private func removeFolders() throws {
-        let folders = try ModelSpec.folders(of: variant).compactMap { try ModelFolder.existing($0, in: base) }
-        if ownMarker() != nil { try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker)) }
+        let marker = ownMarker()
+        let folders = try ModelSpec.folders(of: folderName(marker)).compactMap { try ModelFolder.existing($0, in: base) }
+        if marker != nil { try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker)) }
         for folder in folders { try FileManager.default.removeItem(at: folder) }
+    }
+
+    /// The name of the folder WhisperKit downloaded this variant to. It takes the repo's folder whose name ends with the
+    /// variant, so a Debug `IR_MODEL_VARIANT` of `tiny` installs `openai_whisper-tiny`, and the marker records which. A
+    /// recorded name that does not end with the variant is another variant's.
+    private func folderName(_ marker: InstalledModel?) -> String {
+        guard let marker, let name = try? resolveMarkerPath(marker.folder).lastPathComponent, name.hasSuffix(variant) else {
+            return variant
+        }
+        return name
     }
 
     /// The marker, when it names this variant, whether or not the model it records is whole.
