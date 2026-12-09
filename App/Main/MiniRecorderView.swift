@@ -302,7 +302,7 @@ private struct MiniTimeline: View {
         case .off: StatusIndicator(text: "その場の文字起こしは使っていません", tone: .idle)
         case .loading: StatusIndicator(text: "文字起こしのモデルを読み込み中", tone: .progress)
         case .running where live.dropped > 0:
-            StatusIndicator(text: "追いつかず、一部の発言を表示できませんでした", tone: .attention)
+            StatusIndicator(text: "追いつかず一部の発言を省略", tone: .attention)
         case .failed(let reason):
             Notice(tone: .warning, title: "その場の文字起こしを止めました",
                    message: "録音は続いています。録音を止めた後の文字起こしは、いつも通り行います。（\(reason)）")

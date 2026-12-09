@@ -39,7 +39,7 @@ struct LiveTranscriptPane: View {
         case .off: StatusIndicator(text: "使っていません", tone: .idle, subject: "その場の文字起こし")
         case .loading: StatusIndicator(text: "モデルを読み込み中", tone: .progress, subject: "その場の文字起こし")
         case .running where live.dropped > 0:
-            StatusIndicator(text: "追いつかず、一部の発言を表示できませんでした", tone: .attention, subject: "その場の文字起こし")
+            StatusIndicator(text: "追いつかず一部を省略", tone: .attention, subject: "その場の文字起こし")
         case .running: StatusIndicator(text: "動作中", tone: .ready, subject: "その場の文字起こし")
         case .failed: StatusIndicator(text: "停止", tone: .attention, subject: "その場の文字起こし")
         }

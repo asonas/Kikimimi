@@ -25,7 +25,7 @@ struct MenuView: View {
             case .recording(let recording):
                 HStack {
                     if case .recording(_, trackProblem: true) = env.status {
-                        StatusIndicator(text: env.status.description, tone: .attention)
+                        StatusIndicator(text: "録音中・入力を確認", tone: .attention)
                     } else {
                         StatusIndicator(text: "録音中", tone: .recording)
                     }
