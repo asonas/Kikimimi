@@ -213,6 +213,31 @@ public actor WhisperKitEngine: TranscriptionEngine {
         } catch { installation = nil; throw error }
     }
 
+    /// Deletes only the folders the marker names, as `installedModel()` resolves and checks them (a legacy absolute path
+    /// included): `base` also holds the Cohere models, so nothing here goes by a raw path. A marker that does not name
+    /// an installed model of this variant is left alone, as it may belong to another variant. The marker goes first: a
+    /// removal cut short reads as not installed.
+    public func remove() async throws {
+        guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
+        try await slot.acquire()
+        // Checked again: an install or a transcription can start while this waits for the slot. Nothing below suspends.
+        guard installation == nil, !transcribing else {
+            await slot.release()
+            throw TranscriberError.modelInUse
+        }
+        do { try removeFolders() } catch { await slot.release(); throw error }
+        await slot.release()
+    }
+
+    private func removeFolders() throws {
+        guard let found = try? installedModel() else { return }
+        let manager = FileManager.default
+        try manager.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
+        for folder in [found.folder, found.tokenizerFolder] where manager.fileExists(atPath: folder.path) {
+            try manager.removeItem(at: folder)
+        }
+    }
+
     struct InstalledModel: Codable, Sendable {
         let variant: String
         let folder: String

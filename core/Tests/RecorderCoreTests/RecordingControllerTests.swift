@@ -405,6 +405,7 @@ private actor PipelineModels: ModelProvider {
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         Issue.record("E2E must not install a model")
     }
+    func remove() async throws { Issue.record("E2E must not remove a model") }
 }
 
 private actor PipelineTranscriber: Transcriber {
@@ -438,6 +439,7 @@ private struct PipelineEngine: TranscriptionEngine {
     }
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
+    func remove() async throws { try await models.remove() }
     func liveTranscriber() -> any LiveTranscriber { StubLiveTranscriber() }
 }
 
@@ -445,7 +447,7 @@ private struct PipelineEngine: TranscriptionEngine {
                                         ready: Bool = true) -> TranscriptionService {
     let models = PipelineModels(ready: ready)
     return TranscriptionService(store: rig.store, engines: .init { _ in PipelineEngine(transcriber: transcriber, models: models) },
-                                afterModel: { .whisperTurbo }, language: { "ja" })
+                                liveModel: { .off }, afterModel: { .whisperTurbo }, language: { "ja" })
 }
 
 @MainActor private func pipelineController(_ rig: ControllerRig, _ service: TranscriptionService) -> RecordingController {

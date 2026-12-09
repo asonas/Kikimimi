@@ -39,14 +39,20 @@ private func finalizedSession(_ store: SessionStore) async throws -> SessionRef 
 private actor FakeModels: ModelProvider {
     var ready: Bool
     var installs = 0
+    var removals = 0
     var delay = false
     var failure = false
+    var holdsRemoval = false
     var gate: CheckedContinuation<Void, Never>?
+    var removalGate: CheckedContinuation<Void, Never>?
     init(ready: Bool = true) { self.ready = ready }
     nonisolated let size = ModelSize(downloadBytes: 1_000, diskBytes: 500)
     func status() async -> ModelStatus { ready ? .ready : .notInstalled }
-    func configure(delay: Bool = false, failure: Bool = false) { self.delay = delay; self.failure = failure }
+    func configure(delay: Bool = false, failure: Bool = false, holdsRemoval: Bool = false) {
+        self.delay = delay; self.failure = failure; self.holdsRemoval = holdsRemoval
+    }
     func release() { gate?.resume(); gate = nil }
+    func releaseRemoval() { removalGate?.resume(); removalGate = nil }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         installs += 1
         progress(.downloading(fraction: 0.5))
@@ -55,6 +61,11 @@ private actor FakeModels: ModelProvider {
         if failure { throw TranscriberError.engine("install failed") }
         ready = true
         progress(.ready)
+    }
+    func remove() async throws {
+        removals += 1
+        if holdsRemoval { await withCheckedContinuation { removalGate = $0 } }
+        ready = false
     }
 }
 
@@ -132,6 +143,7 @@ private struct FakeEngine: TranscriptionEngine {
     }
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
+    func remove() async throws { try await models.remove() }
     func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model, failure: liveFailure) }
 }
 
@@ -146,12 +158,13 @@ private struct FakeEngine: TranscriptionEngine {
                                     after: AfterChoice) -> TranscriptionService {
     TranscriptionService(store: store, engines: .init { model in
         engines[model] ?? FakeEngine(session: FakeSessionTranscriber(model: model.rawValue), models: FakeModels(ready: false))
-    }, afterModel: { after.model }, language: { "ja" })
+    }, liveModel: { after.live }, afterModel: { after.model }, language: { "ja" })
 }
 
-/// The after-recording setting, observable as the app's settings are.
+/// The role settings, observable as the app's settings are. `model` is the after-recording one; live is off unless set.
 @MainActor @Observable private final class AfterChoice {
     var model: TranscriptionModel
+    var live = LiveModelChoice.off
     init(_ model: TranscriptionModel) { self.model = model }
 }
 
@@ -747,4 +760,118 @@ private struct FakeEngine: TranscriptionEngine {
     #expect(try await store.segments(of: ref)?.segments.first?.text == "committed")
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("committed"))
     #expect(try String(contentsOf: ref.folder.transcriptBackup, encoding: .utf8) == "previous")
+}
+
+// MARK: Removing a model
+
+/// Whisper and Nano, both installed; the role settings are `choices`.
+@MainActor private func removalService(_ store: SessionStore, whisper: FakeSessionTranscriber = FakeSessionTranscriber(model: "whisper"),
+                                       whisperModels: FakeModels = FakeModels(), nanoModels: FakeModels = FakeModels(),
+                                       choices: AfterChoice) async -> TranscriptionService {
+    let service = makeService(store, engines: [.whisperTurbo: FakeEngine(session: whisper, models: whisperModels),
+                                               .cohereNano: FakeEngine(session: FakeSessionTranscriber(model: "nano"), models: nanoModels)],
+                              after: choices)
+    await waitFor { service.status(of: .whisperTurbo) != .notInstalled || service.status(of: .cohereNano) != .notInstalled }
+    return service
+}
+
+@Test @MainActor func aModelEitherRoleChoseIsNotRemoved() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let whisperModels = FakeModels(), nanoModels = FakeModels()
+    let choices = AfterChoice(.whisperTurbo)
+    choices.live = .model(.cohereNano)
+    let service = await removalService(SessionStore(root: root), whisperModels: whisperModels, nanoModels: nanoModels, choices: choices)
+    #expect(service.removalBlock(of: .whisperTurbo) == .chosen(live: false, after: true))
+    #expect(service.removalBlock(of: .cohereNano) == .chosen(live: true, after: false))
+    await #expect(throws: ModelRemovalBlock.chosen(live: false, after: true)) { try await service.removeModel(.whisperTurbo) }
+    await #expect(throws: ModelRemovalBlock.chosen(live: true, after: false)) { try await service.removeModel(.cohereNano) }
+    choices.live = .model(.whisperTurbo)
+    #expect(service.removalBlock(of: .whisperTurbo) == .chosen(live: true, after: true))
+    #expect(await whisperModels.removals == 0)
+    #expect(await nanoModels.removals == 0)
+    #expect(service.status(of: .whisperTurbo) == .ready)
+    #expect(service.status(of: .cohereNano) == .ready)
+}
+
+@Test @MainActor func aModelThatInstallsIsNotRemoved() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let nanoModels = FakeModels(ready: false)
+    await nanoModels.configure(delay: true)
+    let service = await removalService(SessionStore(root: root), nanoModels: nanoModels, choices: AfterChoice(.whisperTurbo))
+    let install = Task { await service.installModel(.cohereNano) }
+    await waitFor { await nanoModels.gate != nil }
+    #expect(service.removalBlock(of: .cohereNano) == .installing)
+    await #expect(throws: ModelRemovalBlock.installing) { try await service.removeModel(.cohereNano) }
+    #expect(await nanoModels.removals == 0)
+    await nanoModels.release()
+    await install.value
+    #expect(service.status(of: .cohereNano) == .ready)
+    try await service.removeModel(.cohereNano)
+    #expect(service.status(of: .cohereNano) == .notInstalled)
+}
+
+// The job started on Whisper; the role then moved to Nano. Whisper is no longer chosen, but its files are in use.
+@Test @MainActor func aModelIsNotRemovedWhileAJobRunsEvenAfterTheRoleMovedOn() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let whisper = FakeSessionTranscriber(model: "whisper"), whisperModels = FakeModels()
+    await whisper.configure(blocks: true)
+    let choices = AfterChoice(.whisperTurbo)
+    let service = await removalService(store, whisper: whisper, whisperModels: whisperModels, choices: choices)
+    service.enqueue(ref)
+    await waitFor { await whisper.gates[1] != nil }
+    choices.model = .cohereNano
+    for _ in 0..<100 { await Task.yield() }
+    #expect(service.removalBlock(of: .whisperTurbo) == .transcribing)
+    await #expect(throws: ModelRemovalBlock.transcribing) { try await service.removeModel(.whisperTurbo) }
+    #expect(await whisperModels.removals == 0)
+    await whisper.release(1)
+    await waitFor { jobState(service, ref) == .done }
+    try await service.removeModel(.whisperTurbo)
+    #expect(service.status(of: .whisperTurbo) == .notInstalled)
+}
+
+@Test @MainActor func aModelIsNotRemovedWhileRecording() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let nanoModels = FakeModels()
+    let service = await removalService(SessionStore(root: root), nanoModels: nanoModels, choices: AfterChoice(.whisperTurbo))
+    service.setRecordingActive(true)
+    #expect(service.removalBlock(of: .cohereNano) == .recording)
+    await #expect(throws: ModelRemovalBlock.recording) { try await service.removeModel(.cohereNano) }
+    #expect(await nanoModels.removals == 0)
+    service.setRecordingActive(false)
+    #expect(service.removalBlock(of: .cohereNano) == nil)
+}
+
+@Test @MainActor func aRemovedModelReadsNotInstalledAndInstallsAgain() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let nanoModels = FakeModels()
+    let service = await removalService(SessionStore(root: root), nanoModels: nanoModels, choices: AfterChoice(.whisperTurbo))
+    #expect(service.liveTranscriber(for: .model(.cohereNano)) != nil)
+    try await service.removeModel(.cohereNano)
+    #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(service.liveTranscriber(for: .model(.cohereNano)) == nil)
+    #expect(await nanoModels.removals == 1)
+    await service.installModel(.cohereNano)
+    #expect(service.status(of: .cohereNano) == .ready)
+}
+
+// The removal re-reads the status when it ends. An install asked meanwhile waits for it, and so is not overwritten.
+@Test @MainActor func anInstallAskedDuringARemovalRunsAfterIt() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let nanoModels = FakeModels()
+    await nanoModels.configure(holdsRemoval: true)
+    let service = await removalService(SessionStore(root: root), nanoModels: nanoModels, choices: AfterChoice(.whisperTurbo))
+    let removal = Task { try await service.removeModel(.cohereNano) }
+    await waitFor { await nanoModels.removalGate != nil }
+    #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(service.removalBlock(of: .cohereNano) == .removing)
+    let install = Task { await service.installModel(.cohereNano) }
+    for _ in 0..<100 { await Task.yield() }
+    #expect(await nanoModels.installs == 0)
+    await nanoModels.releaseRemoval()
+    try await removal.value
+    await install.value
+    #expect(await nanoModels.installs == 1)
+    #expect(service.status(of: .cohereNano) == .ready)
 }

@@ -17,6 +17,7 @@ Cohere は Core ML ではなく MLX Swift で動かすので、WhisperKit のア
 - モデルが未導入の時、録音中は Live transcript を付けずに録音を始める。録音後のジョブは、そのモデルの導入を待つ。ジョブは始まった時点の録音後のモデルで終わり、`segments.json` の出所もそのモデルになる。
 - ポートは変えない。モデルごとにエンジンのインスタンスが1つ対応し、組み立ての1つの `switch` で作る。モデルごとの状態と導入は、今までと同じ `TranscriptionService` が持つ。Cohere は新しい `RecorderCohere` ターゲットに置き、RecorderCore は MLX に依存しない。
 - 二つのモデルを同時に載せない規則は、全エンジンで保つ。`ModelSlot` を RecorderCore に移して公開し、組み立てで1つ作って全エンジンに渡す。導入時の読み込み（Whisper の prewarm、Cohere の 8-bit への変換）も枠を取り、枠を待つ間の状態は `optimizing` のままにする。
+- 設定画面から、使っていないモデルのファイルを削除できる。録音中・録音後のどちらかに選ばれているモデル、導入中のモデル、録音中または文字起こし中のあいだは削除できない（録音と文字起こしは、どのモデルを読み込んでいるかによらず全モデルを止める）。エンジンは `ModelSlot` を待ってから、マーカーを先に消し、そのモデルのファイルだけを消す。Whisper は `base` に Cohere のモデルも入っているので、マーカーが指す検証済みのフォルダだけを消す。
 - Cohere の重みは、Cohere の原本（bf16）を固定したリビジョンと sha256 で取り、導入時に1回だけ 8-bit（affine、group 64）に変換して手元に置く。
 - 出所は、`segments.json` の形を変えず、`TranscriberIdentity` の文字列で Cohere を表す。`live.jsonl` は、各行に作った transcriber の出所を持つ。
 - 対象を macOS 15 以降の Apple Silicon に限る。MLX は Intel の Mac で動かず、Cohere のための `#available` や `#if arch` の分岐を書かずに済む。

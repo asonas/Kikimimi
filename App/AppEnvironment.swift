@@ -105,7 +105,7 @@ final class AppEnvironment {
             case .cohere2B: CohereMLX.twoB(base: models, slot: slot)
             }
         }
-        let transcription = TranscriptionService(store: store, engines: engines,
+        let transcription = TranscriptionService(store: store, engines: engines, liveModel: { settings.settings.liveModel },
             afterModel: { settings.settings.afterModel }, language: { settings.settings.language })
         let devices = LiveAudio.devices()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,

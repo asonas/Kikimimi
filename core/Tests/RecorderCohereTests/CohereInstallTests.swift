@@ -337,3 +337,67 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
     #expect(await whisper.status() == .ready)
     #expect(try Data(contentsOf: base.appendingPathComponent(ModelSpec.installMarker)) == before)
 }
+
+@Test func removalDeletesOnlyThisModelsFolder() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let slot = ModelSlot(), engine = engine(base, FakeInstaller(base: base), slot: slot)
+    try await engine.install(progress: { _ in })
+    let others = [base.appendingPathComponent("Cohere/2b/installed.json"), base.appendingPathComponent("installed.json"),
+                  base.appendingPathComponent("models/whisper/AudioEncoder.mlmodelc")]
+    for url in others {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: url)
+    }
+
+    try await engine.remove()
+    #expect(await engine.status() == .notInstalled)
+    #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
+    for url in others { #expect(FileManager.default.fileExists(atPath: url.path)) }
+    await expectFree(slot)
+
+    try await engine.remove()
+    try await engine.install(progress: { _ in })
+    #expect(await engine.status() == .ready)
+}
+
+// Also what an install left behind that never became a model.
+@Test func removalClearsDownloadsOfAnInstallThatDidNotFinish() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let fake = FakeInstaller(base: base)
+    await fake.configure(failing: [.convert])
+    let engine = engine(base, fake)
+    await #expect(throws: TranscriberError.self) { try await engine.install(progress: { _ in }) }
+    #expect(try !files(base).isEmpty)
+    try await engine.remove()
+    #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
+}
+
+// A loaded model holds the slot, and may still be reading these files.
+@Test func removalWaitsForTheSlot() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let slot = ModelSlot(), engine = engine(base, FakeInstaller(base: base), slot: slot)
+    try await engine.install(progress: { _ in })
+    try await slot.acquire()
+    let removing = Task { try await engine.remove() }
+    for _ in 0..<200 { await Task.yield() }
+    #expect(await engine.status() == .ready)
+    await slot.release()
+    try await removing.value
+    #expect(await engine.status() == .notInstalled)
+    await expectFree(slot)
+}
+
+@Test func removalIsRefusedWhileTheModelInstalls() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let fake = FakeInstaller(base: base), slot = ModelSlot()
+    await fake.configure(gated: .download)
+    let engine = engine(base, fake, slot: slot)
+    let installing = Task { try await engine.install(progress: { _ in }) }
+    await eventually { await fake.waiting == .download }
+    await #expect(throws: TranscriberError.modelInUse) { try await engine.remove() }
+    #expect(FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
+    await fake.open()
+    try await installing.value
+    #expect(await engine.status() == .ready)
+    await expectFree(slot)
+}

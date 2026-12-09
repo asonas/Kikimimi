@@ -359,3 +359,88 @@ private func writeTokenizer(to base: URL, specials: [String] = whisperSpecials) 
     let error = await #expect(throws: TranscriberError.self) { try await LocalWhisperTokenizer.load(from: tokenizer) }
     #expect(error != nil && error != .modelNotInstalled)
 }
+
+/// `base` also holds the Cohere models and, in an old install, other folders. Whatever else is in it is kept.
+private func neighbours(_ base: URL) throws -> [URL] {
+    let cohere = base.appendingPathComponent("Cohere/nano"), other = base.appendingPathComponent("other")
+    for folder in [cohere, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+    let files = [cohere.appendingPathComponent("model.safetensors"), cohere.appendingPathComponent("installed.json"),
+                 other.appendingPathComponent("keep.txt")]
+    for file in files { try Data("keep".utf8).write(to: file) }
+    return files
+}
+
+@Test func removalDeletesTheMarkedFoldersAndNothingElse() async throws {
+    for (modelPath, tokenizerPath) in [
+        ("model", "tokenizer"),
+        ("file:///old/Library/Application%20Support/InterviewRecorder/Models/model/",
+         "file:///old/Library/Application%20Support/InterviewRecorder/Models/tokenizer/"),
+    ] {
+        let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+        let (folder, tokenizer) = try modelFiles(base)
+        let kept = try neighbours(base)
+        try writePathMarker(base, folder: modelPath, tokenizer: tokenizerPath)
+        let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
+        #expect(await engine.status() == .ready)
+
+        try await engine.remove()
+        #expect(await engine.status() == .notInstalled)
+        for url in [folder, tokenizer, base.appendingPathComponent(ModelSpec.installMarker)] {
+            #expect(!FileManager.default.fileExists(atPath: url.path))
+        }
+        #expect(FileManager.default.fileExists(atPath: base.path))
+        for url in kept { #expect(FileManager.default.fileExists(atPath: url.path)) }
+        try await engine.remove()
+    }
+}
+
+// The marker may belong to another variant, or point outside `base`: neither is this engine's model to delete.
+@Test func removalLeavesAMarkerThatIsNotThisVariantsOrLeavesBase() async throws {
+    let root = try modelRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let base = root.appendingPathComponent("base"), outside = root.appendingPathComponent("outside")
+    let (folder, tokenizer) = try modelFiles(base)
+    let (outsideFolder, outsideTokenizer) = try modelFiles(outside)
+    let marker = base.appendingPathComponent(ModelSpec.installMarker)
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
+
+    try writeMarker(base, folder: folder, tokenizer: tokenizer, modelVariant: "another-variant")
+    try await engine.remove()
+    #expect(FileManager.default.fileExists(atPath: marker.path))
+    #expect(FileManager.default.fileExists(atPath: folder.path))
+
+    try writePathMarker(base, folder: "../outside/model", tokenizer: "../outside/tokenizer")
+    try await engine.remove()
+    #expect(FileManager.default.fileExists(atPath: marker.path))
+    #expect(FileManager.default.fileExists(atPath: outsideFolder.path))
+    #expect(FileManager.default.fileExists(atPath: outsideTokenizer.path))
+}
+
+// Its load holds the slot, so removal waits for it instead of deleting files a loaded model may still read.
+@Test func removalWaitsForTheSlot() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let (folder, tokenizer) = try modelFiles(base)
+    try writeMarker(base, folder: folder, tokenizer: tokenizer)
+    let slot = ModelSlot(), engine = WhisperKitEngine(base: base, variant: variant, slot: slot)
+    try await slot.acquire()
+    let removing = Task { try await engine.remove() }
+    for _ in 0..<200 { await Task.yield() }
+    #expect(await engine.status() == .ready)
+    await slot.release()
+    try await removing.value
+    #expect(await engine.status() == .notInstalled)
+}
+
+@Test func removalIsRefusedWhileTheModelInstalls() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let (folder, tokenizer) = try modelFiles(base)
+    let fake = FakeInstaller(folder: folder, tokenizer: tokenizer), gate = InstallerGate()
+    await fake.configure(prewarmGate: gate)
+    let engine = engine(base, fake)
+    let installing = Task { try await engine.install { _ in } }
+    await waitForGate(gate)
+    await #expect(throws: TranscriberError.modelInUse) { try await engine.remove() }
+    #expect(FileManager.default.fileExists(atPath: folder.path))
+    await gate.release()
+    try await installing.value
+    #expect(await engine.status() == .ready)
+}

@@ -207,6 +207,27 @@ public actor CohereEngine: TranscriptionEngine {
         } catch { installation = nil; throw error }
     }
 
+    /// The model's folder holds only this model's files, so it goes whole. The marker goes first: a removal cut short
+    /// reads as not installed, not as an install with files missing.
+    public func remove() async throws {
+        guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
+        try await slot.acquire()
+        // Checked again: an install or a transcription can start while this waits for the slot. Nothing below suspends.
+        guard installation == nil, !transcribing else {
+            await slot.release()
+            throw TranscriberError.modelInUse
+        }
+        do { try removeFolder() } catch { await slot.release(); throw error }
+        await slot.release()
+    }
+
+    private func removeFolder() throws {
+        let manager = FileManager.default
+        let marker = folder.appendingPathComponent(CohereInstalled.file)
+        if manager.fileExists(atPath: marker.path) { try manager.removeItem(at: marker) }
+        if manager.fileExists(atPath: folder.path) { try manager.removeItem(at: folder) }
+    }
+
     private func performInstall(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         let manager = FileManager.default
         try manager.createDirectory(at: folder, withIntermediateDirectories: true)
