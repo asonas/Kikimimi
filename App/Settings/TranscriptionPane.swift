@@ -78,8 +78,14 @@ struct TranscriptionPane: View {
                     switch selection.wrappedValue {
                     case .off: StatusIndicator(text: "使わない", tone: .idle, subject: label)
                     case .model(let model):
-                        ModelStatusView(model: model, status: env.transcription.status(of: model), needed: true, removing: removing(model))
+                        ModelStatusView(model: model, status: env.transcription.status(of: model), needed: true,
+                                        removing: removing(model), showsBar: false)
                     }
+                }
+                // Under the row, so the bar does not take the menu's width.
+                if case .model(let model) = selection.wrappedValue, !removing(model),
+                   case .downloading(let fraction) = env.transcription.status(of: model) {
+                    DownloadBar(fraction: fraction)
                 }
                 if let lockedReason { Text(lockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
             }
@@ -247,6 +253,7 @@ private struct ModelStatusView: View {
     let status: ModelStatus
     let needed: Bool
     let removing: Bool
+    var showsBar = true
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
@@ -258,13 +265,19 @@ private struct ModelStatusView: View {
                 case .notInstalled: StatusIndicator(text: "未導入", tone: needed ? .attention : .idle, subject: model.title)
                 case .downloading(let fraction):
                     StatusIndicator(text: "ダウンロード中 \(Int(fraction * 100))%", tone: .progress, subject: model.title)
-                    ProgressView(value: fraction).frame(width: 160).accessibilityHidden(true)
+                    if showsBar { DownloadBar(fraction: fraction) }
                 case .optimizing: StatusIndicator(text: model == .whisperTurbo ? "最適化中" : "変換中", tone: .progress, subject: model.title)
                 case .failed: StatusIndicator(text: "エラー", tone: .failed, subject: model.title)
                 }
             }
         }
     }
+}
+
+/// The status says the percentage, so VoiceOver skips the bar.
+private struct DownloadBar: View {
+    let fraction: Double
+    var body: some View { ProgressView(value: fraction).frame(width: 160).accessibilityHidden(true) }
 }
 
 private extension TranscriptionModel {
