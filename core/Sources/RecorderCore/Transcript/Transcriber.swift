@@ -350,22 +350,19 @@ public final class TranscriptionService {
         return nil
     }
 
-    /// Deletes the model's files. Throws the `ModelRemovalBlock` when it cannot be done now, or the engine's error. The
-    /// rules are checked again once the engine holds the slot: while it waited, a role may have chosen the model, or a
-    /// recording or a job may have started. The model reads `.notInstalled` while the files go, so nothing starts to use
-    /// it, and the engine's own status after.
+    /// Deletes the model's files. Throws the `ModelRemovalBlock` when it cannot be done now, or the engine's error.
+    /// `removalBlock` reads `.removing` from the call to the end. The rules are checked again once the engine holds the
+    /// slot: while it waited, a role may have chosen the model, or a recording or a job may have started. Until then the
+    /// model keeps its status, as its files are all there. Once the files go it reads `.notInstalled`, so nothing starts
+    /// to use it, and the engine's own status after.
     public func removeModel(_ model: TranscriptionModel) async throws {
         await statusTask?.value
         if let block = removalBlock(of: model) { throw block }
         let engine = engines[model]
-        statuses[model] = .notInstalled
         let removal = Task { [weak self] in
             var failure: (any Error)?
-            do {
-                try await engine.remove(check: { [weak self] in
-                    if let block = await self?.blockBesidesRemoval(of: model) { throw block }
-                })
-            } catch { failure = error }
+            do { try await engine.remove(check: { [weak self] in try await self?.confirmRemoval(of: model) }) }
+            catch { failure = error }
             let status = await engine.status(), files = await engine.hasFiles()
             self?.statuses[model] = status
             self?.filesOnDisk[model] = files
@@ -375,6 +372,11 @@ public final class TranscriptionService {
         }
         removals[model] = removal
         try await removal.value
+    }
+
+    private func confirmRemoval(of model: TranscriptionModel) throws {
+        if let block = blockBesidesRemoval(of: model) { throw block }
+        statuses[model] = .notInstalled
     }
 
     /// Called by the composition root from RecordingController's phase hook.

@@ -864,6 +864,7 @@ private struct FakeEngine: TranscriptionEngine {
 }
 
 // The removal re-reads the status when it ends. An install asked meanwhile waits for it, and so is not overwritten.
+// While the removal waits for the slot, every file is still there: the model reads ready, and its removal under way.
 @Test @MainActor func anInstallAskedDuringARemovalRunsAfterIt() async throws {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let nanoModels = FakeModels()
@@ -871,7 +872,7 @@ private struct FakeEngine: TranscriptionEngine {
     let service = await removalService(SessionStore(root: root), nanoModels: nanoModels, choices: AfterChoice(.whisperTurbo))
     let removal = Task { try await service.removeModel(.cohereNano) }
     await waitFor { await nanoModels.removalGate != nil }
-    #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(service.status(of: .cohereNano) == .ready)
     #expect(service.removalBlock(of: .cohereNano) == .removing)
     let install = Task { await service.installModel(.cohereNano) }
     for _ in 0..<100 { await Task.yield() }

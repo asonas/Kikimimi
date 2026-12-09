@@ -77,7 +77,8 @@ struct TranscriptionPane: View {
                     .disabled(lockedReason != nil)
                     switch selection.wrappedValue {
                     case .off: StatusIndicator(text: "使わない", tone: .idle, subject: label)
-                    case .model(let model): ModelStatusView(model: model, status: env.transcription.status(of: model), needed: true)
+                    case .model(let model):
+                        ModelStatusView(model: model, status: env.transcription.status(of: model), needed: true, removing: removing(model))
                     }
                 }
                 if let lockedReason { Text(lockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
@@ -89,6 +90,7 @@ struct TranscriptionPane: View {
     private func pickerTitle(_ choice: LiveModelChoice) -> String {
         switch choice {
         case .off: "使わない"
+        case .model(let model) where removing(model): "\(model.title)（削除中）"
         case .model(let model):
             switch env.transcription.status(of: model) {
             case .ready: model.title
@@ -105,10 +107,10 @@ struct TranscriptionPane: View {
             case .notInstalled:
                 Notice(tone: .warning, title: "\(role)のモデルが未導入です",
                        message: capturing ? "録音中はダウンロードできません。" : waiting,
-                       action: .init(label: "ダウンロード", isEnabled: !installBlocked) { install(model) })
+                       action: .init(label: "ダウンロード", isEnabled: !installDisabled(model)) { install(model) })
             case .failed(let message):
                 Notice(tone: .danger, title: "ダウンロードできませんでした", message: message,
-                       action: .init(label: "再試行", isEnabled: !installBlocked) { install(model) })
+                       action: .init(label: "再試行", isEnabled: !installDisabled(model)) { install(model) })
             case .downloading, .optimizing, .ready: EmptyView()
             }
         }
@@ -170,34 +172,46 @@ struct TranscriptionPane: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 8) {
-                ModelStatusView(model: model, status: status, needed: needed)
-                switch status {
-                case .notInstalled:
-                    installButton("ダウンロード", model)
-                    leftoverControl(model)
-                case .failed(let message):
-                    Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
-                        .lineLimit(3).frame(maxWidth: 260, alignment: .trailing)
-                    installButton("再試行", model)
-                    leftoverControl(model)
-                case .ready: deleteControl(model)
-                case .downloading, .optimizing: EmptyView()
-                }
+                ModelStatusView(model: model, status: status, needed: needed, removing: removing(model))
+                actions(model, status: status)
             }
         }
         .padding(16)
     }
 
-    /// A model a role chose, or one that is installing, recording or transcribing, cannot go; the reason shows under the button.
+    @ViewBuilder private func actions(_ model: TranscriptionModel, status: ModelStatus) -> some View {
+        if removing(model) {
+            deleteControl(model)
+        } else {
+            switch status {
+            case .notInstalled:
+                installButton("ダウンロード", model)
+                leftoverControl(model)
+            case .failed(let message):
+                Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
+                    .lineLimit(3).frame(maxWidth: 260, alignment: .trailing)
+                installButton("再試行", model)
+                leftoverControl(model)
+            case .ready: deleteControl(model)
+            case .downloading, .optimizing: EmptyView()
+            }
+        }
+    }
+
+    /// A model a role chose, or one that is installing, recording or transcribing, cannot go; the reason shows under the
+    /// button. A removal under way says so in the status instead.
     @ViewBuilder private func deleteControl(_ model: TranscriptionModel) -> some View {
         let block = env.transcription.removalBlock(of: model)
         Button("削除") { confirming = model }
             .buttonStyle(KikimimiButtonStyle.dangerText)
             .disabled(block != nil)
-        if let block {
+        if let block, block != .removing {
             Text(block.reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
         }
     }
+
+    /// From the request until the files are gone, which can wait for another model's load or conversion to end.
+    private func removing(_ model: TranscriptionModel) -> Bool { env.transcription.removalBlock(of: model) == .removing }
 
     /// What a removal cut short or a failed install left. A failed install keeps its downloads for a retry.
     @ViewBuilder private func leftoverControl(_ model: TranscriptionModel) -> some View {
@@ -214,8 +228,10 @@ struct TranscriptionPane: View {
     }
 
     private func installButton(_ title: String, _ model: TranscriptionModel) -> some View {
-        Button(title) { install(model) }.disabled(installBlocked)
+        Button(title) { install(model) }.disabled(installDisabled(model))
     }
+
+    private func installDisabled(_ model: TranscriptionModel) -> Bool { installBlocked || removing(model) }
 
     private func install(_ model: TranscriptionModel) {
         Task { await env.transcription.installModel(model) }
@@ -227,17 +243,22 @@ private struct ModelStatusView: View {
     let model: TranscriptionModel
     let status: ModelStatus
     let needed: Bool
+    let removing: Bool
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            switch status {
-            case .ready: StatusIndicator(text: "準備完了", tone: .ready, subject: model.title)
-            case .notInstalled: StatusIndicator(text: "未導入", tone: needed ? .attention : .idle, subject: model.title)
-            case .downloading(let fraction):
-                StatusIndicator(text: "ダウンロード中 \(Int(fraction * 100))%", tone: .progress, subject: model.title)
-                ProgressView(value: fraction).frame(width: 160).accessibilityHidden(true)
-            case .optimizing: StatusIndicator(text: model == .whisperTurbo ? "最適化中" : "変換中", tone: .progress, subject: model.title)
-            case .failed: StatusIndicator(text: "エラー", tone: .failed, subject: model.title)
+            if removing {
+                StatusIndicator(text: "削除中", tone: .progress, subject: model.title)
+            } else {
+                switch status {
+                case .ready: StatusIndicator(text: "準備完了", tone: .ready, subject: model.title)
+                case .notInstalled: StatusIndicator(text: "未導入", tone: needed ? .attention : .idle, subject: model.title)
+                case .downloading(let fraction):
+                    StatusIndicator(text: "ダウンロード中 \(Int(fraction * 100))%", tone: .progress, subject: model.title)
+                    ProgressView(value: fraction).frame(width: 160).accessibilityHidden(true)
+                case .optimizing: StatusIndicator(text: model == .whisperTurbo ? "最適化中" : "変換中", tone: .progress, subject: model.title)
+                case .failed: StatusIndicator(text: "エラー", tone: .failed, subject: model.title)
+                }
             }
         }
     }
