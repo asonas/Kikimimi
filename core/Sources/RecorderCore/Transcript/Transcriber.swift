@@ -316,6 +316,7 @@ public final class TranscriptionService {
         statuses[model] = .downloading(fraction: 0)
         let task = Task { [weak self] in
             let service = self
+            let outcome: ModelStatus
             do {
                 try await engine.install { [weak service] status in
                     guard let service else { return }
@@ -324,11 +325,14 @@ public final class TranscriptionService {
                         service?.statuses[model] = status
                     }
                 }
-                let status = await engine.status()
-                self?.statuses[model] = status
-            } catch { self?.statuses[model] = .failed(String(describing: error)) }
-            self?.filesOnDisk[model] = await engine.hasFiles()
-            self?.installTokens[model] = nil; self?.installs[model] = nil
+                outcome = await engine.status()
+            } catch { outcome = .failed(String(describing: error)) }
+            let files = await engine.hasFiles()
+            // With no suspension from here, a progress report still queued cannot overwrite the final status.
+            self?.installTokens[model] = nil
+            self?.statuses[model] = outcome
+            self?.filesOnDisk[model] = files
+            self?.installs[model] = nil
             self?.installGenerations[model, default: 0] += 1
             self?.schedule()
         }

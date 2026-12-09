@@ -45,19 +45,33 @@ private actor FakeModels: ModelProvider {
     var delay = false
     var failure = false
     var holdsRemoval = false
+    /// The next `hasFiles` after an install waits for `releaseFiles`.
+    var holdsFilesAfterInstall = false
+    private var holdsFiles = false
     var gate: CheckedContinuation<Void, Never>?
     var removalGate: CheckedContinuation<Void, Never>?
+    var filesGate: CheckedContinuation<Void, Never>?
+    private var progress: (@Sendable (ModelStatus) -> Void)?
     init(ready: Bool = true, files: Bool? = nil) { self.ready = ready; self.files = files ?? ready }
     nonisolated let size = ModelSize(downloadBytes: 1_000, diskBytes: 500)
     func status() async -> ModelStatus { ready ? .ready : .notInstalled }
-    func hasFiles() -> Bool { files }
-    func configure(delay: Bool = false, failure: Bool = false, holdsRemoval: Bool = false) {
+    func hasFiles() async -> Bool {
+        if holdsFiles { holdsFiles = false; await withCheckedContinuation { filesGate = $0 } }
+        return files
+    }
+    func configure(delay: Bool = false, failure: Bool = false, holdsRemoval: Bool = false, holdsFilesAfterInstall: Bool = false) {
         self.delay = delay; self.failure = failure; self.holdsRemoval = holdsRemoval
+        self.holdsFilesAfterInstall = holdsFilesAfterInstall
     }
     func release() { gate?.resume(); gate = nil }
     func releaseRemoval() { removalGate?.resume(); removalGate = nil }
+    func releaseFiles() { filesGate?.resume(); filesGate = nil }
+    /// A report the last install sent that reaches the service only now.
+    func reportLate(_ status: ModelStatus) { progress?(status) }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         installs += 1
+        self.progress = progress
+        holdsFiles = holdsFilesAfterInstall
         files = true
         progress(.downloading(fraction: 0.5))
         if delay { await withCheckedContinuation { gate = $0 } }
@@ -404,6 +418,24 @@ private struct FakeEngine: TranscriptionEngine {
     #expect(service.status(of: .whisperTurbo) == .ready)
     #expect(service.liveTranscriber(for: .model(.whisperTurbo)) != nil)
     #expect(service.liveTranscriber(for: .off) == nil)
+}
+
+// A progress report can reach the service after the install failed, while it reads which files are left. The failure
+// stays, so the retry is offered.
+@Test @MainActor func aLateProgressReportLeavesTheFailedInstall() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let models = FakeModels(ready: false)
+    await models.configure(failure: true, holdsFilesAfterInstall: true)
+    let service = makeService(SessionStore(root: root), FakeSessionTranscriber(), models)
+    let install = Task { await service.installModel(.whisperTurbo) }
+    await waitFor { await models.filesGate != nil }
+    await models.reportLate(.downloading(fraction: 0.9))
+    await waitFor { service.status(of: .whisperTurbo) == .downloading(fraction: 0.9) }
+    await models.releaseFiles()
+    await install.value
+    guard case .failed = service.status(of: .whisperTurbo) else {
+        Issue.record("expected the install failure, got \(service.status(of: .whisperTurbo))"); return
+    }
 }
 
 // MARK: - Two models
