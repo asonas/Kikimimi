@@ -13,9 +13,9 @@ enum ModelSpec {
     /// the Core ML folders are used as downloaded, so the download and the disk take the same.
     static let size = ModelSize(downloadBytes: 1_640_000_000, diskBytes: 1_640_000_000)
     static let installMarker = "installed.json"
-    /// Where `WhisperKit.download(variant:downloadBase:)` puts `variant` under the download base: HubApi's
-    /// `models/<repo>/`, then the repo's folder for the variant, which has the variant's name.
-    static func path(of variant: String) -> [String] { ["models", "argmaxinc", "whisperkit-coreml", variant] }
+    /// The repo folder `name` under the download base, where `WhisperKit.download(variant:downloadBase:)` puts files:
+    /// HubApi's `models/<repo>/`, then the folder `folderName(of:)` gives for the variant.
+    static func path(of name: String) -> [String] { ["models", "argmaxinc", "whisperkit-coreml", name] }
     /// The repo's folder `WhisperKit.download(variant:)` uses for `variant`, or nil when only the repo's listing can say.
     /// WhisperKit takes the folders whose names end with the variant, and when there are several the one with `openai` in
     /// it: `large-v3` is `openai_whisper-large-v3`, never `distil-whisper_distil-large-v3`. A name with its prefix is the
