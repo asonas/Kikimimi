@@ -313,23 +313,22 @@ private func waitForGate(_ gate: InstallerGate) async {
 private let whisperSpecials = ["<|endoftext|>", "<|en|>", "<|ja|>", "<|nospeech|>", "<|notimestamps|>",
                                 "<|startofprev|>", "<|startoftranscript|>", "<|transcribe|>", "<|translate|>", "<|0.00|>"]
 
-/// Writes a tokenizer with `specials` from id 256, after the complete GPT-2 byte alphabet with no merges, which
-/// exercises multi-token Japanese UTF-8.
+/// Writes a tokenizer laid out as Whisper's: `specials` from id 256 only as added tokens, after the complete GPT-2 byte
+/// alphabet with no merges, which exercises multi-token Japanese UTF-8, and `<|endoftext|>` as the unknown token.
 private func writeTokenizer(to base: URL, specials: [String] = whisperSpecials) throws {
     let direct = Array(33...126) + Array(161...172) + Array(174...255)
     var alphabet = Dictionary(uniqueKeysWithValues: direct.map { ($0, $0) })
     var next = 256
     for byte in 0..<256 where alphabet[byte] == nil { alphabet[byte] = next; next += 1 }
-    var vocab = Dictionary(uniqueKeysWithValues: alphabet.map { (String(UnicodeScalar($0.value)!), $0.key) })
-    for (index, token) in specials.enumerated() { vocab[token] = index + 256 }
+    let vocab = Dictionary(uniqueKeysWithValues: alphabet.map { (String(UnicodeScalar($0.value)!), $0.key) })
     let data: [String: Any] = [
-        "model": ["type": "BPE", "vocab": vocab, "merges": [], "unk_token": "<|endoftext|>"],
+        "model": ["type": "BPE", "vocab": vocab, "merges": []],
         "added_tokens": specials.enumerated().map { ["id": $0.offset + 256, "content": $0.element, "special": true] as [String: Any] },
         "pre_tokenizer": ["type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true],
         "decoder": ["type": "ByteLevel"]
     ]
     try JSONSerialization.data(withJSONObject: data).write(to: base.appendingPathComponent("tokenizer.json"))
-    try Data(#"{"tokenizer_class":"WhisperTokenizer","clean_up_tokenization_spaces":false}"#.utf8)
+    try Data(#"{"tokenizer_class":"WhisperTokenizer","clean_up_tokenization_spaces":false,"unk_token":"<|endoftext|>"}"#.utf8)
         .write(to: base.appendingPathComponent("tokenizer_config.json"))
 }
 

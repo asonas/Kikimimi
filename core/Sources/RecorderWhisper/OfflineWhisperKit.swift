@@ -32,7 +32,10 @@ struct LocalWhisperTokenizer: WhisperTokenizer {
 
     private init(_ tokenizer: TokenizerWrapper) throws {
         func token(_ name: String) throws -> Int {
-            guard let id = tokenizer.convertTokenToId(name) else { throw TranscriberError.engine("The Whisper tokenizer has no \(name)") }
+            // A missing token converts to the unknown token's id when tokenizer_config.json names one.
+            guard let id = tokenizer.convertTokenToId(name), tokenizer.convertIdToToken(id) == name else {
+                throw TranscriberError.engine("The Whisper tokenizer has no \(name)")
+            }
             return id
         }
         let end = try token("<|endoftext|>"), time = try token("<|0.00|>")
