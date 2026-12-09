@@ -201,11 +201,15 @@ struct TranscriptionPane: View {
     /// button. A removal under way says so in the status instead.
     @ViewBuilder private func deleteControl(_ model: TranscriptionModel) -> some View {
         let block = env.transcription.removalBlock(of: model)
-        Button("削除") { confirming = model }
-            .buttonStyle(KikimimiButtonStyle.dangerText)
-            .disabled(block != nil)
-        if let block, block != .removing {
-            Text(block.reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        // The label lines up with the status and sits right over the reason. The button's padding stays as hit area.
+        VStack(alignment: .trailing, spacing: -8) {
+            Button("削除") { confirming = model }
+                .buttonStyle(KikimimiButtonStyle.dangerText)
+                .disabled(block != nil)
+                .padding(.trailing, -16)
+            if let block, block != .removing {
+                Text(block.reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
         }
     }
 
