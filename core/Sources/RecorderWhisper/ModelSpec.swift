@@ -15,5 +15,10 @@ enum ModelSpec {
     /// Where `WhisperKit.download(variant:downloadBase:)` puts `variant` under the download base: HubApi's
     /// `models/<repo>/`, then the repo's folder for the variant, which has the variant's name.
     static func path(of variant: String) -> [String] { ["models", "argmaxinc", "whisperkit-coreml", variant] }
+    /// Every folder that holds only `variant`'s files: its own, and HubApi's cache under the repo, where the metadata
+    /// and the partial files of an unfinished download go, named by the same relative paths.
+    static func folders(of variant: String) -> [[String]] {
+        [path(of: variant), ["models", "argmaxinc", "whisperkit-coreml", ".cache", "huggingface", "download", variant]]
+    }
     static let tokenizerEntries = ["tokenizer.json", "tokenizer_config.json"]
 }

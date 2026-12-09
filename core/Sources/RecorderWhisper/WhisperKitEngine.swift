@@ -213,7 +213,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
         } catch { installation = nil; throw error }
     }
 
-    /// Deletes the marker, then the folder WhisperKit downloads this variant to, also when no marker is left. Nothing goes
+    /// Deletes the marker, then the folders WhisperKit downloads this variant to, also when no marker is left. Nothing goes
     /// by a path the marker names: an old absolute path read under `base` can name another variant's folder. The
     /// tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that does not name an
     /// installed model of this variant is left alone, as it may belong to another variant. The marker goes first: a
@@ -230,14 +230,14 @@ public actor WhisperKitEngine: TranscriptionEngine {
         await slot.release()
     }
 
-    public func hasFiles() -> Bool { ModelFolder.holdsFiles(ModelSpec.path(of: variant), in: base) }
+    public func hasFiles() -> Bool { ModelSpec.folders(of: variant).contains { ModelFolder.holdsFiles($0, in: base) } }
 
     private func removeFolders() throws {
-        let folder = try ModelFolder.existing(ModelSpec.path(of: variant), in: base)
+        let folders = try ModelSpec.folders(of: variant).compactMap { try ModelFolder.existing($0, in: base) }
         if (try? installedModel()) != nil {
             try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
         }
-        if let folder { try FileManager.default.removeItem(at: folder) }
+        for folder in folders { try FileManager.default.removeItem(at: folder) }
     }
 
     struct InstalledModel: Codable, Sendable {

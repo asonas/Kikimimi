@@ -436,6 +436,25 @@ private func neighbours(_ base: URL) throws -> [URL] {
     #expect(FileManager.default.fileExists(atPath: tokenizer.path))
 }
 
+// A failed download leaves its partial files and their metadata in HubApi's cache, beside the variant's folder.
+@Test func removalDeletesTheVariantsPartialDownloads() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let cache = base.appendingPathComponent("models/argmaxinc/whisperkit-coreml/.cache/huggingface/download")
+    let partial = cache.appendingPathComponent("\(variant)/AudioEncoder.mlmodelc/weights/weight.bin.0a1b.incomplete")
+    let others = cache.appendingPathComponent("openai_whisper-base/AudioEncoder.mlmodelc/weights/weight.bin.2c3d.incomplete")
+    for url in [partial, others] {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("part".utf8).write(to: url)
+    }
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
+    #expect(await engine.hasFiles())
+
+    try await engine.remove(check: {})
+    #expect(!FileManager.default.fileExists(atPath: cache.appendingPathComponent(variant).path))
+    #expect(FileManager.default.fileExists(atPath: others.path))
+    #expect(await !engine.hasFiles())
+}
+
 // The marker may belong to another variant, or point outside `base`: neither is this engine's model to delete.
 @Test func removalLeavesAMarkerThatIsNotThisVariantsOrLeavesBase() async throws {
     let root = try modelRoot(); defer { try? FileManager.default.removeItem(at: root) }
