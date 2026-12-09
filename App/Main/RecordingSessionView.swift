@@ -7,14 +7,10 @@ struct RecordingSessionView: View {
     let meta: SessionMeta?
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            HStack(spacing: 24) {
-                StatusIndicator(text: "録音中", tone: .recording)
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date)).kikimimiText(.time)
-                }
-                Spacer()
-                Button("小さく表示") { env.recorderWindows.showMini() }.buttonStyle(KikimimiButtonStyle.secondary)
-                Button("録音を停止") { Task { await env.recorder.stop() } }.buttonStyle(KikimimiButtonStyle.danger)
+            // At the window's default width the detail column is too narrow for one row, and the time would wrap.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 24) { elapsed; Spacer(minLength: 0); actions }
+                VStack(alignment: .leading, spacing: 16) { elapsed; actions }
             }
             VStack(alignment: .leading, spacing: 16) {
                 track(.me)
@@ -34,6 +30,22 @@ struct RecordingSessionView: View {
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
         }
+    }
+    private var elapsed: some View {
+        HStack(spacing: 24) {
+            StatusIndicator(text: "録音中", tone: .recording)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date)).kikimimiText(.time)
+                    .lineLimit(1).fixedSize()
+            }
+        }
+    }
+    private var actions: some View {
+        HStack(spacing: 12) {
+            Button("小さく表示") { env.recorderWindows.showMini() }.buttonStyle(KikimimiButtonStyle.secondary)
+            Button("録音を停止") { Task { await env.recorder.stop() } }.buttonStyle(KikimimiButtonStyle.danger)
+        }
+        .fixedSize()
     }
     @ViewBuilder private func track(_ track: Track) -> some View {
         let health = recording.health[track]

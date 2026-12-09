@@ -44,7 +44,11 @@ struct PrepareRecordingView: View {
             .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 16) {
                 Text("録音する音声").kikimimiText(.heading)
-                HStack(alignment: .top, spacing: 24) { microphoneCard; remoteCard }
+                // Side by side only where each card keeps room for the meter's scale.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 24) { microphoneCard; remoteCard }.frame(minWidth: 640)
+                    VStack(alignment: .leading, spacing: 16) { microphoneCard; remoteCard }
+                }
                 HStack(spacing: 12) {
                     StatusIndicator(text: env.readiness.readiness.mic == .authorized ? "マイクの許可済み" : "マイクの許可が必要です",
                                     tone: env.readiness.readiness.mic == .authorized ? .ready : .attention)
