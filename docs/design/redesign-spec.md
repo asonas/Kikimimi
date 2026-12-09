@@ -125,7 +125,7 @@ Figma 変数コレクション「Kikimimi / Color & Space」(モードは Light 
 | Secondary (枠付き) | surface #ffffff | 1px control #78716c | ink | 「録音を準備」「キャンセル」「Finderで表示」「Markdownをコピー」 |
 | Danger | danger #a62e25 | 無し | 白 | 「録音を停止」(03, 13, 16) |
 | Text (枠なし) | 無し | 無し | ink | 「設定」「録音一覧」「開く」「変更」「録音の情報」「閉じる」 |
-| 選択中タブ / 選択中セグメント | ink | 無し | 白 | 05, 06, 14 のタブ、10, 15 のプロバイダ選択 (選択中が Primary 見た目、非選択が Secondary または Text 見た目) |
+| 選択中タブ / 選択中セグメント | ink | 無し | 白 | 05, 06, 14 のタブ、10, 15 のプロバイダ選択 (選択中が Primary 見た目、非選択が Secondary または Text 見た目)。2026-12-09 に 1.12 の形へ替えた |
 
 ホバー: プロトタイプ上、Primary / Secondary / Text のホバーは Figma の共通 Button コンポーネント (Simple Design System) の variant に差し替える設定になっている。Primary ホバーの塗りは #1e1e1e、Neutral ホバーは #cdcdcd、Subtle ホバーは塗り無し + 1px #d9d9d9 枠。これらの色は Kikimimi のトークンではなく共通テンプレート由来で、Kikimimi 色との整合は未検討に見える (曖昧)。無効 (disabled)・フォーカスの Kikimimi 版デザインは無い。
 
@@ -174,18 +174,29 @@ Figma 変数コレクション「Kikimimi / Color & Space」(モードは Light 
 - Page heading: 幅 992、横並び、間隔 16、左に Title ブロック (幅 700。title + small 補足、間隔 4)、右端に主ボタン (任意)。
 - Field: ラベル (label ink) + 間隔 8 + 入力欄 (surface、1px control 枠、角丸 8、padding 12、文字 body 16/28)。
 - Grouped rows (設定): 背景 paper、角丸 8、行 padding 16、行間 1px Divider。
-- State (状態ドット): 7px 円 + 間隔 8 + label 文字。円と文字は同色 (success または danger)。
+- State (状態ドット): 7px 円 + 間隔 8 + label 文字。円と文字は同色 (success または danger)。2026-12-09 に全画面で 1.11 の Status indicator へ置き換え、実装の `SettingsStatus` は削除した。
 - Notice: 背景 {successBg | warningBg | dangerBg}、padding 16、角丸 8、縦間隔 4。見出し行 (label 14/22 Medium、状態色、右端に任意の secondary ボタン) + 説明 (small secondary)。アイコンは無い。
 - ダイアログ / メニューバーカード: 背景 surface、1px line 枠、角丸 12、padding 32、縦間隔 24。スクリム・影の描画は frame 内に無い。
 
 ### 1.11 Status indicator (2026-12-09 に実装。Figma 未反映)
 
-State (状態ドット) の置き換え。色だけに頼らず、記号と短い語を並べる。`StatusIndicator` (`App/Design/StatusIndicator.swift`) が持ち、まず文字起こしページで使う。ほかのページは段階 3 で替える。
+State (状態ドット) の置き換え。色だけに頼らず、記号と短い語を並べる。`StatusIndicator` (`App/Design/StatusIndicator.swift`) が持つ。段階 3 (2026-12-09) で、状態を示す所はすべてこれにそろえた: 許可済み、サインイン済み、APIキーの保存済み / 未保存、録音一覧の行の状態、文書の「要約を作成済み」など、録音中、その場の文字起こしの状態、メニューの状態。
 
 - 構成: 記号 (幅 14、10pt) + 間隔 6 + 語 (label 14/22、数字は等幅)。記号と語は同じ色。折り返さない。
-- 5 つの調子と記号: ready (success、塗りの丸) / progress (ink、半分塗りの丸) / idle (secondary、白抜きの丸) / attention (warning、三角に !) / failed (danger、丸に ×)。ライト・ダークとも、色が違っても記号で区別できる。
+- 6 つの調子と記号: ready (success、塗りの丸) / progress (ink、半分塗りの丸) / idle (secondary、白抜きの丸) / attention (warning、三角に !) / failed (danger、丸に ×) / recording (danger、二重丸 `record.circle`。「録音中」だけに使う)。ライト・ダークとも、色が違っても記号で区別できる。
 - 語は 8 字ほどまで。文字起こしでは「準備完了」「未導入」「ダウンロード中 nn%」「最適化中」「変換中」「削除中」「使わない」「エラー」。進捗は語の下に細い ProgressView を添える。
 - VoiceOver には「対象、語」の 1 つの要素として読ませる (例「Cohere Transcribe 2 Nano、未導入」)。
+
+### 1.12 段階 3 で替えた部品 (2026-12-09 に実装。Figma 未反映)
+
+- 選択中セグメント (`KikimimiSegmentedChoice`): 全体を 1px line 枠 (角丸 11、内側 padding 3) で囲み、項目は高さ 40、間隔 4。選択中は selected の塗り + 1.5px ink 枠 (角丸 8) + 先頭に「✓」、文字 ink。非選択は塗り無し、文字 secondary。Primary ボタンの見た目は使わない。
+- 文書のタブ (`KikimimiTabStyle`): 塗り無し、高さ 40。開いているタブは文字 ink + 下端に 3px の ink の線で、タブ行の下の区切り線に重ねる。ほかのタブは文字 secondary。
+- 一覧の選択中の行 (`kikimimiSelectedRow`): selected の塗り (角丸 8) に加え、左端に幅 3 の ink の縦線 (上下 10 内側) を置く。サイドバー、録音一覧、予定一覧、設定のページ一覧で共通。
+- 操作できない時の理由: 欄のすぐ下に small secondary の 1 文で出す。「その場で要約する」は、録音中 → 送信の同意 → 判定サービスのキーの順に 1 つだけ出す。録音中の「要点が変わったかの判定」も同じ。
+- 説明文: 1 欄 40 字ほどの 1 文。仕組み、送る内容、料金などは見出し横の「?」 (HelpPopover) に置く。要約 (録音中、参照URL、判定、末尾の送信の 1 文) と書き出し (自動で処理)、文字起こし (録音後) に「?」がある。
+- 状態を示す場所の追加: 録音中画面はその場の文字起こしの欄を常に出し、「使っていません」(理由の 1 文つき) / 「モデルを読み込み中」/「動作中」/「停止」を示す。動作中で発言が無い間は各欄に「まだ発言はありません」。メニューの見出しの右に「文字起こし中 nn%」か要注意の語を出す。
+- 「前回選んだアプリ」(07) はカードの行をやめ、見出しの下の文 (secondary のラベル + 値) と「録音を始めるときに選びます。」にした。
+- 狭い幅: 録音中画面は 1 行に収まらない時、ボタンを経過時間の下に回す。録音の準備画面は 2 枚のカードが横に 640 未満なら縦に積む。
 
 ---
 
