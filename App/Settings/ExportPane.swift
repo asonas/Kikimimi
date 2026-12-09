@@ -18,7 +18,14 @@ struct ExportPane: View {
                     }.disabled(env.settings.settings.exportFolder == nil)
                 }
             }
-            SettingsSection("自動で処理") {
+            SettingsSection("自動で処理", accessory: {
+                HelpPopover(label: "自動で処理の説明", lines: [
+                    "オンにした後の、新しい録音が対象です。",
+                    "送るのは\(sendContents)です。",
+                    "送り先は「要約」で選んだOpenAIの接続です。",
+                    "音声ファイルは送信しません。",
+                ])
+            }) {
                 SettingsRow("文字起こしが終わったら、要約してノートを書き出す", description: autoDescription) {
                     Toggle(isOn: Binding(get: { autoEnabled }, set: { on in
                         if on { confirmingAuto = true } else {
@@ -31,6 +38,12 @@ struct ExportPane: View {
                     .disabled(!autoEnabled && !missing.isEmpty)
                     .accessibilityLabel("文字起こしが終わったら、要約してノートを書き出す")
                 }
+            }
+            if !missing.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(missing.map(\.instruction), id: \.self) { Text($0) }
+                }
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             VStack(alignment: .leading, spacing: 24) {
                 Text("書き出す内容").kikimimiText(.heading)
@@ -51,8 +64,12 @@ struct ExportPane: View {
         .sheet(isPresented: $confirmingAuto) {
             MainSheet {
                 Text("文字起こしが終わるたびに送信します").kikimimiText(.heading)
-                Text("新しい録音の文字起こしが終わると、\(sendContents)を設定しているモデルプロバイダーへ送信して要約し、ノートに書き出します。\n音声ファイルは送信しません。")
-                    .kikimimiText(.body)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("新しい録音の文字起こしが終わると、要約してノートに書き出します。")
+                    Text("送るのは\(sendContents)です。")
+                    Text("音声ファイルは送信しません。")
+                }
+                .kikimimiText(.body)
                 Text("あとから設定でオフにできます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 HStack {
                     Button("キャンセル") { confirmingAuto = false }.buttonStyle(KikimimiButtonStyle.secondary)
@@ -75,12 +92,11 @@ struct ExportPane: View {
     private var missing: [AutoFollowUpRequirement] { env.autoFollowUp.missingRequirements }
     private var autoDescription: String {
         guard !missing.isEmpty else {
-            return autoEnabled ? "新しい録音が対象です。\(sendContents)を、設定しているモデルプロバイダーに送信します。"
-                : "オンにすると、新しい録音の\(sendContents)を、設定しているモデルプロバイダーに送信します。"
+            return autoEnabled ? "新しい録音の内容を、要約のために自動で送信します。" : "オンにすると、新しい録音の内容を自動で送信します。"
         }
+        // What to do about each missing setting follows below the section, one line each.
         let panes = AutoFollowUpRequirement.paneNames(missing)
-        return (autoEnabled ? "\(panes)の設定がまだのため、自動では行いません。" : "\(panes)の設定がまだのため使えません。")
-            + missing.map(\.instruction).joined()
+        return autoEnabled ? "\(panes)の設定がまだのため、自動では行いません。" : "\(panes)の設定がまだのため使えません。"
     }
     private func chooseFolder() {
         let panel = NSOpenPanel()
