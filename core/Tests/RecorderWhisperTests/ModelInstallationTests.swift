@@ -422,6 +422,20 @@ private func neighbours(_ base: URL) throws -> [URL] {
     #expect(FileManager.default.fileExists(atPath: tokenizer.path))
 }
 
+// A removal cut short after the marker went leaves the variant's folder with no marker. Removing again deletes it.
+@Test func removalDeletesWhatARemovalCutShortLeft() async throws {
+    let base = try modelRoot(); defer { try? FileManager.default.removeItem(at: base) }
+    let (folder, tokenizer) = try modelFiles(base, model: variantPath, tokenizer: tokenizerPath)
+    let engine = WhisperKitEngine(base: base, variant: variant, slot: ModelSlot())
+    #expect(await engine.status() == .notInstalled)
+    #expect(await engine.hasFiles())
+
+    try await engine.remove()
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+    #expect(await !engine.hasFiles())
+    #expect(FileManager.default.fileExists(atPath: tokenizer.path))
+}
+
 // The marker may belong to another variant, or point outside `base`: neither is this engine's model to delete.
 @Test func removalLeavesAMarkerThatIsNotThisVariantsOrLeavesBase() async throws {
     let root = try modelRoot(); defer { try? FileManager.default.removeItem(at: root) }

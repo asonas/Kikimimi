@@ -48,9 +48,12 @@ public protocol ModelProvider: Sendable {
     nonisolated var size: ModelSize { get }
     func status() async -> ModelStatus
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws
-    /// Deletes this model's files and no other model's. Idempotent. Throws `.modelInUse` while this engine installs or
-    /// transcribes, and waits for the app's `ModelSlot`, so no loaded model loses its files.
+    /// Deletes this model's files and no other model's. Idempotent: also deletes what a removal cut short or an install
+    /// that did not finish left. Throws `.modelInUse` while this engine installs or transcribes, and waits for the app's
+    /// `ModelSlot`, so no loaded model loses its files.
     func remove() async throws
+    /// Whether this model's own folder holds anything, installed or not.
+    func hasFiles() async -> Bool
 }
 
 /// One model's engine: installs and reports its model, transcribes finished sessions, makes live transcribers.
@@ -191,7 +194,7 @@ private extension TranscriptionJobState {
 }
 
 /// Owns every model's status, the job list and the whole session -> transcript.md pipeline.
-/// UI surface: `status(of:)`, `size(of:)`, `jobs`, `enqueue`, `cancel`, `installModel`, `removalBlock(of:)`, `removeModel`,
+/// UI surface: `status(of:)`, `size(of:)`, `hasFiles(of:)`, `jobs`, `enqueue`, `cancel`, `installModel`, `removalBlock(of:)`, `removeModel`,
 /// `liveTranscriber(for:)`, `setRecordingActive`.
 /// Everything else is hidden.
 @MainActor @Observable
@@ -202,6 +205,7 @@ public final class TranscriptionService {
     private let afterModel: @MainActor () -> TranscriptionModel
     private let language: @MainActor () -> String
     private var statuses: [TranscriptionModel: ModelStatus] = [:]
+    private var filesOnDisk: [TranscriptionModel: Bool] = [:]
     public private(set) var jobs: [TranscriptionJob] = []
     /// Called once per job that saved its transcript and is still in `jobs`. Not called on failure, or when the user
     /// cancelled the job (it is removed even if the save had already committed).
@@ -227,10 +231,13 @@ public final class TranscriptionService {
         self.store = store; self.engines = engines
         self.liveModel = liveModel; self.afterModel = afterModel; self.language = language
         statusTask = Task { [weak self, engines] in
-            var read: [TranscriptionModel: ModelStatus] = [:]
-            for model in TranscriptionModel.allCases { read[model] = await engines[model].status() }
+            var read: [TranscriptionModel: ModelStatus] = [:], files: [TranscriptionModel: Bool] = [:]
+            for model in TranscriptionModel.allCases {
+                read[model] = await engines[model].status()
+                files[model] = await engines[model].hasFiles()
+            }
             guard let self else { return }
-            self.statuses = read; self.initialized = true
+            self.statuses = read; self.filesOnDisk = files; self.initialized = true
             self.schedule()
         }
         followAfterModel()
@@ -251,6 +258,10 @@ public final class TranscriptionService {
     public func status(of model: TranscriptionModel) -> ModelStatus { statuses[model] ?? .notInstalled }
 
     public func size(of model: TranscriptionModel) -> ModelSize { engines[model].size }
+
+    /// Whether the model's folder holds files, as read at launch and when an install or a removal ends. A model that is
+    /// not installed can have some: what a removal cut short or a failed install left, which `removeModel` deletes.
+    public func hasFiles(of model: TranscriptionModel) -> Bool { filesOnDisk[model] ?? false }
 
     /// The transcriber for one recording, or nil when the choice is off or its model is not ready.
     /// nil means the recording runs without a live transcript.
@@ -315,6 +326,7 @@ public final class TranscriptionService {
                 let status = await engine.status()
                 self?.statuses[model] = status
             } catch { self?.statuses[model] = .failed(String(describing: error)) }
+            self?.filesOnDisk[model] = await engine.hasFiles()
             self?.installTokens[model] = nil; self?.installs[model] = nil
             self?.installGenerations[model, default: 0] += 1
             self?.schedule()
@@ -344,8 +356,9 @@ public final class TranscriptionService {
         let removal = Task { [weak self] in
             var failure: (any Error)?
             do { try await engine.remove() } catch { failure = error }
-            let status = await engine.status()
+            let status = await engine.status(), files = await engine.hasFiles()
             self?.statuses[model] = status
+            self?.filesOnDisk[model] = files
             self?.removals[model] = nil
             self?.schedule()
             if let failure { throw failure }

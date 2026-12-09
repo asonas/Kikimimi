@@ -17,4 +17,10 @@ public enum ModelFolder {
         }
         return url
     }
+
+    /// Whether the folder at `path` under `base` holds anything.
+    public static func holdsFiles(_ path: [String], in base: URL) -> Bool {
+        let folder = path.reduce(base) { $0.appendingPathComponent($1) }
+        return !((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).isEmpty
+    }
 }

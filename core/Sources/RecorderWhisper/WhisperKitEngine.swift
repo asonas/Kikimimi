@@ -213,10 +213,11 @@ public actor WhisperKitEngine: TranscriptionEngine {
         } catch { installation = nil; throw error }
     }
 
-    /// Deletes the marker, then the folder WhisperKit downloads this variant to. Nothing goes by a path the marker names:
-    /// an old absolute path read under `base` can name another variant's folder. The tokenizer stays, as WhisperKit keeps
-    /// one for every variant of a Whisper model. A marker that does not name an installed model of this variant is left
-    /// alone, as it may belong to another variant. The marker goes first: a removal cut short reads as not installed.
+    /// Deletes the marker, then the folder WhisperKit downloads this variant to, also when no marker is left. Nothing goes
+    /// by a path the marker names: an old absolute path read under `base` can name another variant's folder. The
+    /// tokenizer stays, as WhisperKit keeps one for every variant of a Whisper model. A marker that does not name an
+    /// installed model of this variant is left alone, as it may belong to another variant. The marker goes first: a
+    /// removal cut short reads as not installed.
     public func remove() async throws {
         guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
         try await slot.acquire()
@@ -229,10 +230,13 @@ public actor WhisperKitEngine: TranscriptionEngine {
         await slot.release()
     }
 
+    public func hasFiles() -> Bool { ModelFolder.holdsFiles(ModelSpec.path(of: variant), in: base) }
+
     private func removeFolders() throws {
-        guard (try? installedModel()) != nil else { return }
         let folder = try ModelFolder.existing(ModelSpec.path(of: variant), in: base)
-        try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
+        if (try? installedModel()) != nil {
+            try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker))
+        }
         if let folder { try FileManager.default.removeItem(at: folder) }
     }
 

@@ -227,6 +227,8 @@ public actor CohereEngine: TranscriptionEngine {
         await slot.release()
     }
 
+    public func hasFiles() -> Bool { ModelFolder.holdsFiles(spec.path, in: base) }
+
     private func removeFolder() throws {
         guard let folder = try ModelFolder.existing(spec.path, in: base) else { return }
         let manager = FileManager.default

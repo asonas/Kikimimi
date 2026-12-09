@@ -38,6 +38,8 @@ private func finalizedSession(_ store: SessionStore) async throws -> SessionRef 
 
 private actor FakeModels: ModelProvider {
     var ready: Bool
+    /// An install leaves files even when it fails; a removal deletes them.
+    var files: Bool
     var installs = 0
     var removals = 0
     var delay = false
@@ -45,9 +47,10 @@ private actor FakeModels: ModelProvider {
     var holdsRemoval = false
     var gate: CheckedContinuation<Void, Never>?
     var removalGate: CheckedContinuation<Void, Never>?
-    init(ready: Bool = true) { self.ready = ready }
+    init(ready: Bool = true, files: Bool? = nil) { self.ready = ready; self.files = files ?? ready }
     nonisolated let size = ModelSize(downloadBytes: 1_000, diskBytes: 500)
     func status() async -> ModelStatus { ready ? .ready : .notInstalled }
+    func hasFiles() -> Bool { files }
     func configure(delay: Bool = false, failure: Bool = false, holdsRemoval: Bool = false) {
         self.delay = delay; self.failure = failure; self.holdsRemoval = holdsRemoval
     }
@@ -55,6 +58,7 @@ private actor FakeModels: ModelProvider {
     func releaseRemoval() { removalGate?.resume(); removalGate = nil }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         installs += 1
+        files = true
         progress(.downloading(fraction: 0.5))
         if delay { await withCheckedContinuation { gate = $0 } }
         progress(.optimizing)
@@ -65,7 +69,7 @@ private actor FakeModels: ModelProvider {
     func remove() async throws {
         removals += 1
         if holdsRemoval { await withCheckedContinuation { removalGate = $0 } }
-        ready = false
+        ready = false; files = false
     }
 }
 
@@ -144,6 +148,7 @@ private struct FakeEngine: TranscriptionEngine {
     func status() async -> ModelStatus { await models.status() }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
     func remove() async throws { try await models.remove() }
+    func hasFiles() async -> Bool { await models.hasFiles() }
     func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model, failure: liveFailure) }
 }
 
@@ -874,4 +879,27 @@ private struct FakeEngine: TranscriptionEngine {
     await install.value
     #expect(await nanoModels.installs == 1)
     #expect(service.status(of: .cohereNano) == .ready)
+}
+
+// A failed install keeps its downloads for a retry, and a removal cut short leaves files behind. Settings offers to
+// delete them, so the service tells which models have files.
+@Test @MainActor func filesOfAModelThatIsNotInstalledAreReported() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let nanoModels = FakeModels(ready: false, files: true), twoBModels = FakeModels(ready: false)
+    await twoBModels.configure(failure: true)
+    let service = makeService(SessionStore(root: root), engines: [
+        .cohereNano: FakeEngine(session: FakeSessionTranscriber(model: "nano"), models: nanoModels),
+        .cohere2B: FakeEngine(session: FakeSessionTranscriber(model: "2b"), models: twoBModels),
+    ], after: AfterChoice(.whisperTurbo))
+    await waitFor { service.hasFiles(of: .cohereNano) }
+    #expect(service.status(of: .cohereNano) == .notInstalled)
+    #expect(!service.hasFiles(of: .cohere2B))
+
+    await service.installModel(.cohere2B)
+    #expect(service.status(of: .cohere2B) != .ready)
+    #expect(service.hasFiles(of: .cohere2B))
+
+    try await service.removeModel(.cohereNano)
+    #expect(!service.hasFiles(of: .cohereNano))
+    #expect(await nanoModels.removals == 1)
 }

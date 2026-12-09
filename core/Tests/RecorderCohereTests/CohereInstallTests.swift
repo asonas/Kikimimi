@@ -368,8 +368,10 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
     let engine = engine(base, fake)
     await #expect(throws: TranscriberError.self) { try await engine.install(progress: { _ in }) }
     #expect(try !files(base).isEmpty)
+    #expect(await engine.hasFiles())
     try await engine.remove()
     #expect(!FileManager.default.fileExists(atPath: base.appendingPathComponent("Cohere/nano").path))
+    #expect(await !engine.hasFiles())
 }
 
 // A loaded model holds the slot, and may still be reading these files.

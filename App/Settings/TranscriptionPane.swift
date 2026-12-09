@@ -172,11 +172,14 @@ struct TranscriptionPane: View {
             VStack(alignment: .trailing, spacing: 8) {
                 ModelStatusView(model: model, status: status, needed: needed)
                 switch status {
-                case .notInstalled: installButton("ダウンロード", model)
+                case .notInstalled:
+                    installButton("ダウンロード", model)
+                    leftoverControl(model)
                 case .failed(let message):
                     Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
                         .lineLimit(3).frame(maxWidth: 260, alignment: .trailing)
                     installButton("再試行", model)
+                    leftoverControl(model)
                 case .ready: deleteControl(model)
                 case .downloading, .optimizing: EmptyView()
                 }
@@ -194,6 +197,11 @@ struct TranscriptionPane: View {
         if let block {
             Text(block.reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
         }
+    }
+
+    /// What a removal cut short or a failed install left. A failed install keeps its downloads for a retry.
+    @ViewBuilder private func leftoverControl(_ model: TranscriptionModel) -> some View {
+        if env.transcription.hasFiles(of: model) { deleteControl(model) }
     }
 
     private func remove(_ model: TranscriptionModel) {
