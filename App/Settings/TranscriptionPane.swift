@@ -73,7 +73,7 @@ struct TranscriptionPane: View {
                     Picker(label, selection: selection) {
                         ForEach(options, id: \.self) { Text(pickerTitle($0)).tag($0) }
                     }
-                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40)
+                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
                     .disabled(lockedReason != nil)
                     switch selection.wrappedValue {
                     case .off: StatusIndicator(text: "使わない", tone: .idle, subject: label)
