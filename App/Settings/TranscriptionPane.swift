@@ -3,49 +3,115 @@ import RecorderCore
 
 struct TranscriptionPane: View {
     let env: AppEnvironment
+    private var capturing: Bool { env.recorder.phase.isCapturing }
+    private var installBlocked: Bool { capturing || env.termination.requested }
+
     var body: some View {
         SettingsPage("文字起こし", description: "音声を外部に送らず、このMacで文字にします。") {
-            SettingsSection("文字起こしモデル") {
-                ForEach(TranscriptionModel.allCases, id: \.self) { model in
-                    if model != TranscriptionModel.allCases.first { SettingsDivider() }
-                    SettingsRow(model.title, description: model.summary) { modelStatus(model) }
-                    if model == .whisperTurbo, env.modelVariantOverridden {
-                        SettingsDivider()
-                        SettingsRow("検証用のモデル", description: "\(env.modelVariant)（IR_MODEL_VARIANT）。通常のモデル設定は変更していません") { EmptyView() }
-                    }
-                }
-            }
-            SettingsSection("録音中") {
-                SettingsRow("録音中のモデル",
-                            description: "録音しながら、相手と自分の発言を文字で表示します。表示した文は録音のフォルダに保存しますが、録音を止めた後の文字起こし・要約・書き出しには使いません。"
-                                + "このMacの負荷が上がり、通話が重くなる事があります。相手の声がマイクに入らないよう、ヘッドホンを使ってください。") {
-                    Picker("録音中のモデル", selection: Binding(
-                        get: { env.settings.settings.liveModel },
-                        set: { env.settings.settings.liveModel = $0 })) {
-                        ForEach(LiveModelChoice.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40)
-                    .disabled(env.recorder.phase.isCapturing)
-                }
-                if case .model(let model) = env.settings.settings.liveModel { languageNotice(model) }
-            }
-            SettingsSection("録音後") {
-                SettingsRow("録音後のモデル", description: "録音を止めた後の文字起こしに使います。") {
-                    Picker("録音後のモデル", selection: Binding(
-                        get: { env.settings.settings.afterModel },
-                        set: { env.settings.settings.afterModel = $0 })) {
-                        ForEach(TranscriptionModel.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40)
-                }
-                languageNotice(env.settings.settings.afterModel)
-            }
+            liveSection
+            afterSection
+            modelsSection
             VStack(alignment: .leading, spacing: 0) {
                 Text("録音を止めると、保存に続いて文字起こしが始まります。").kikimimiText(.body)
                 Text("ほかの録音中は待機し、録音が終わると再開します。").kikimimiText(.body)
             }.foregroundStyle(KikimimiColor.secondary)
         }
     }
+
+    // MARK: Roles
+
+    private var liveSection: some View {
+        let choice = env.settings.settings.liveModel
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("録音中", accessory: {
+                HelpPopover(label: "録音中のモデルの説明", lines: [
+                    "録音しながら、相手と自分の発言を文字にします。",
+                    "表示した文は録音のフォルダに保存します。",
+                    "録音を止めた後の文字起こしには使いません。",
+                    "Macの負荷が上がり、通話が重くなる事があります。",
+                    "相手の声がマイクに入らないよう、ヘッドホンを使ってください。",
+                ])
+            }) {
+                choiceRow("録音中のモデル", description: "録音しながら文字にします。ヘッドホンの使用を勧めます。",
+                          options: LiveModelChoice.allCases,
+                          selection: Binding(get: { env.settings.settings.liveModel }, set: { env.settings.settings.liveModel = $0 }),
+                          lockedReason: capturing ? "録音中は変更できません。" : nil)
+                if case .model(let model) = choice { languageNotice(model) }
+            }
+            missingNotice(choice, role: "録音中", waiting: "ダウンロードするまで、録音中の文字は出ません。")
+        }
+    }
+
+    private var afterSection: some View {
+        let model = env.settings.settings.afterModel
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("録音後", accessory: {
+                HelpPopover(label: "録音後のモデルの説明", lines: [
+                    "録音を止めた後の文字起こしに使います。",
+                    "始まった文字起こしは、途中でモデルを変えても元のモデルで終わります。",
+                ])
+            }) {
+                choiceRow("録音後のモデル", description: "録音を止めた後の文字起こしに使います。",
+                          options: TranscriptionModel.allCases.map(LiveModelChoice.model),
+                          selection: Binding(get: { .model(env.settings.settings.afterModel) }, set: {
+                              if case .model(let model) = $0 { env.settings.settings.afterModel = model }
+                          }),
+                          lockedReason: nil)
+                languageNotice(model)
+            }
+            missingNotice(.model(model), role: "録音後", waiting: "ダウンロードするまで、文字起こしは待機します。")
+        }
+    }
+
+    private func choiceRow(_ label: String, description: String, options: [LiveModelChoice],
+                           selection: Binding<LiveModelChoice>, lockedReason: String?) -> some View {
+        SettingsRow(label, description: description) {
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 12) {
+                    Picker(label, selection: selection) {
+                        ForEach(options, id: \.self) { Text(pickerTitle($0)).tag($0) }
+                    }
+                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40)
+                    .disabled(lockedReason != nil)
+                    switch selection.wrappedValue {
+                    case .off: StatusIndicator(text: "使わない", tone: .idle, subject: label)
+                    case .model(let model): ModelStatusView(model: model, status: env.transcription.status(of: model), needed: true)
+                    }
+                }
+                if let lockedReason { Text(lockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+            }
+        }
+    }
+
+    /// The menu shows only text, so a model that is not ready says so in its name, also while it is the closed menu's value.
+    private func pickerTitle(_ choice: LiveModelChoice) -> String {
+        switch choice {
+        case .off: "使わない"
+        case .model(let model):
+            switch env.transcription.status(of: model) {
+            case .ready: model.title
+            case .notInstalled, .failed: "\(model.title)（未導入）"
+            case .downloading, .optimizing: "\(model.title)（準備中）"
+            }
+        }
+    }
+
+    /// The chosen model cannot run yet. Where the choice is made, say so and offer the download.
+    @ViewBuilder private func missingNotice(_ choice: LiveModelChoice, role: String, waiting: String) -> some View {
+        if case .model(let model) = choice {
+            switch env.transcription.status(of: model) {
+            case .notInstalled:
+                Notice(tone: .warning, title: "\(role)のモデルが未導入です",
+                       message: capturing ? "録音中はダウンロードできません。" : waiting,
+                       action: .init(label: "ダウンロード", isEnabled: !installBlocked) { install(model) })
+            case .failed(let message):
+                Notice(tone: .danger, title: "ダウンロードできませんでした", message: message,
+                       action: .init(label: "再試行", isEnabled: !installBlocked) { install(model) })
+            case .downloading, .optimizing, .ready: EmptyView()
+            }
+        }
+    }
+
     /// The language setting has no screen, so this only shows for a value written by hand.
     @ViewBuilder private func languageNotice(_ model: TranscriptionModel) -> some View {
         let language = env.settings.settings.language
@@ -55,26 +121,84 @@ struct TranscriptionPane: View {
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.danger).padding(16)
         }
     }
-    @ViewBuilder private func modelStatus(_ model: TranscriptionModel) -> some View {
-        switch env.transcription.status(of: model) {
-        case .ready: StatusIndicator(text: "準備完了", tone: .ready, subject: model.title)
-        case .notInstalled:
-            VStack(alignment: .trailing, spacing: 8) {
-                StatusIndicator(text: "未導入", tone: .idle, subject: model.title)
-                installButton("ダウンロード", model)
+
+    // MARK: Models
+
+    private var modelsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsSection("モデル", accessory: {
+                HelpPopover(label: "モデルの説明", lines: [
+                    "ダウンロードしたモデルは、このMacに保存します。",
+                    "Cohereは14言語に対応します。",
+                    "対応しない言語は、Whisperを使ってください。",
+                ])
+            }) {
+                ForEach(TranscriptionModel.allCases, id: \.self) { model in
+                    if model != TranscriptionModel.allCases.first { SettingsDivider() }
+                    modelRow(model)
+                    if model == .whisperTurbo, env.modelVariantOverridden {
+                        SettingsDivider()
+                        SettingsRow("検証用のモデル", description: "IR_MODEL_VARIANTで\(env.modelVariant)を使用中") { EmptyView() }
+                    }
+                }
             }
-        case .downloading(let fraction): ProgressView("モデルをダウンロード中 \(Int(fraction * 100))%", value: fraction).frame(maxWidth: 240)
-        case .optimizing: ProgressView("モデルを最適化しています。しばらくお待ちください")
-        case .failed(let message):
-            VStack(alignment: .trailing, spacing: 8) {
-                Text("ダウンロードできませんでした: \(message)").kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
-                installButton("再試行", model)
-            }
+            if capturing { Text("録音中はダウンロードできません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
         }
     }
+
+    private func modelRow(_ model: TranscriptionModel) -> some View {
+        let status = env.transcription.status(of: model)
+        let settings = env.settings.settings
+        let needed = settings.liveModel == .model(model) || settings.afterModel == model
+        return HStack(alignment: .top, spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(model.title).kikimimiText(.label)
+                Text(model.summary).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                Text(env.transcription.size(of: model).text).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: 8) {
+                ModelStatusView(model: model, status: status, needed: needed)
+                switch status {
+                case .notInstalled: installButton("ダウンロード", model)
+                case .failed(let message):
+                    Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger)
+                        .lineLimit(3).frame(maxWidth: 260, alignment: .trailing)
+                    installButton("再試行", model)
+                case .downloading, .optimizing, .ready: EmptyView()
+                }
+            }
+        }
+        .padding(16)
+    }
+
     private func installButton(_ title: String, _ model: TranscriptionModel) -> some View {
-        Button(title) { Task { await env.transcription.installModel(model) } }
-            .disabled(env.recorder.phase.isCapturing || env.termination.requested)
+        Button(title) { install(model) }.disabled(installBlocked)
+    }
+
+    private func install(_ model: TranscriptionModel) {
+        Task { await env.transcription.installModel(model) }
+    }
+}
+
+/// A model's state as a word. A model a role chose and that is not installed asks for attention.
+private struct ModelStatusView: View {
+    let model: TranscriptionModel
+    let status: ModelStatus
+    let needed: Bool
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            switch status {
+            case .ready: StatusIndicator(text: "準備完了", tone: .ready, subject: model.title)
+            case .notInstalled: StatusIndicator(text: "未導入", tone: needed ? .attention : .idle, subject: model.title)
+            case .downloading(let fraction):
+                StatusIndicator(text: "ダウンロード中 \(Int(fraction * 100))%", tone: .progress, subject: model.title)
+                ProgressView(value: fraction).frame(width: 160).accessibilityHidden(true)
+            case .optimizing: StatusIndicator(text: model == .whisperTurbo ? "最適化中" : "変換中", tone: .progress, subject: model.title)
+            case .failed: StatusIndicator(text: "エラー", tone: .failed, subject: model.title)
+            }
+        }
     }
 }
 
@@ -95,11 +219,11 @@ private extension TranscriptionModel {
     }
 }
 
-private extension LiveModelChoice {
-    var title: String {
-        switch self {
-        case .off: "使わない"
-        case .model(let model): model.title
-        }
+private extension ModelSize {
+    /// One figure when the download and the disk take the same.
+    var text: String {
+        let gigabytes = { (bytes: Int64) in String(format: "%.2fGB", Double(bytes) / 1_000_000_000) }
+        if downloadBytes == diskBytes { return "サイズ 約\(gigabytes(diskBytes))" }
+        return "ダウンロード \(gigabytes(downloadBytes))、保存後 約\(gigabytes(diskBytes))"
     }
 }
