@@ -13,10 +13,6 @@ struct TranscriptionPane: View {
             liveSection
             afterSection
             modelsSection
-            VStack(alignment: .leading, spacing: 0) {
-                Text("録音を止めると、保存に続いて文字起こしが始まります。").kikimimiText(.body)
-                Text("ほかの録音中は待機し、録音が終わると再開します。").kikimimiText(.body)
-            }.foregroundStyle(KikimimiColor.secondary)
         }
     }
 
@@ -49,7 +45,8 @@ struct TranscriptionPane: View {
         return VStack(alignment: .leading, spacing: 12) {
             SettingsSection("録音後", accessory: {
                 HelpPopover(label: "録音後のモデルの説明", lines: [
-                    "録音を止めた後の文字起こしに使います。",
+                    "録音を止めると、保存に続いて文字起こしが始まります。",
+                    "ほかの録音中は待機し、録音が終わると再開します。",
                     "始まった文字起こしは、途中でモデルを変えても元のモデルで終わります。",
                 ])
             }) {
