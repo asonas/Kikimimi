@@ -35,7 +35,7 @@ struct SessionSummaryView: View {
                 SummaryMarkdownView(markdown: summary).frame(maxWidth: 888, alignment: .leading)
                 MainDivider()
                 HStack(spacing: 12) {
-                    Text("要約はOpenAIのモデルが書いた文章です。気になるところは文字起こしで確かめてください。")
+                    Text("OpenAIのモデルが書いた要約です。文字起こしで確かめてください。")
                         .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     Spacer()
                     Button("作り直す", action: requestSummary).buttonStyle(KikimimiButtonStyle.secondary)

@@ -167,7 +167,7 @@ struct SessionDetailView: View {
                    action: .init(label: "もう一度試す", isEnabled: !env.termination.requested) { env.autoFollowUp.retry(session.ref) })
         case .skipped(let missing):
             Notice(tone: .warning, title: "自動の要約と書き出しをしませんでした",
-                   message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定を済ませてから、要約とノートの書き出しをしてください。",
+                   message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定後に要約と書き出しをしてください。",
                    action: .init(label: "設定を開く") { showSettings(missing.first?.settingsPane ?? .export) })
         case .running, .exportFailed, nil:
             EmptyView()
