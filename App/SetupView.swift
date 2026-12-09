@@ -73,7 +73,7 @@ struct SettingsPaneList: View {
                             Text(item.description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .background(pane == item ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+                        .kikimimiSelectedRow(pane == item)
                     }
                     .buttonStyle(KikimimiButtonStyle.text)
                     .accessibilityAddTraits(pane == item ? .isSelected : [])

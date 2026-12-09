@@ -46,7 +46,7 @@ struct RecordingListRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
+            .kikimimiSelectedRow(selected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
