@@ -20,7 +20,8 @@ private func pinned(_ name: String) -> CohereFile {
 
 private let spec = CohereSpec(repository: "test/cohere", revision: "0123456789abcdef0123456789abcdef01234567", folder: "nano",
                               weights: pinned("model.safetensors"),
-                              files: [pinned("config.json"), pinned("processor_config.json"), pinned("tokenizer.json")])
+                              files: [pinned("config.json"), pinned("processor_config.json"), pinned("tokenizer.json")],
+                              diskBytes: 2_048)
 
 enum InstallStep: String, Sendable { case download, convert }
 /// A conversion that returns but leaves the model incomplete.

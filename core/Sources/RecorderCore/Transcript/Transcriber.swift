@@ -33,8 +33,17 @@ public protocol Transcriber: Sendable {
                     progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]>
 }
 
-/// Model install is explicit and user-initiated (1.6 GB, the only network use in the app). Download + prewarm.
+/// What a model takes: bytes to fetch, and bytes left on disk once the install is done.
+public struct ModelSize: Sendable, Equatable {
+    public let downloadBytes: Int64
+    public let diskBytes: Int64
+    public init(downloadBytes: Int64, diskBytes: Int64) { self.downloadBytes = downloadBytes; self.diskBytes = diskBytes }
+}
+
+/// Model install is explicit and user-initiated (the only network use in the app). Download + prewarm.
 public protocol ModelProvider: Sendable {
+    /// Fixed by the model's spec; known before it is installed.
+    nonisolated var size: ModelSize { get }
     func status() async -> ModelStatus
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws
 }
@@ -218,6 +227,8 @@ public final class TranscriptionService {
 
     /// Every model's status, read from disk at init. `.notInstalled` until that read finished.
     public func status(of model: TranscriptionModel) -> ModelStatus { statuses[model] ?? .notInstalled }
+
+    public func size(of model: TranscriptionModel) -> ModelSize { engines[model].size }
 
     /// The transcriber for one recording, or nil when the choice is off or its model is not ready.
     /// nil means the recording runs without a live transcript.

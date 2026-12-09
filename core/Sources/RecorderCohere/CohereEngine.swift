@@ -20,6 +20,12 @@ struct CohereSpec: Sendable, Equatable {
     let weights: CohereFile
     /// Everything else the model reads, kept as downloaded.
     let files: [CohereFile]
+    /// What the installed folder takes, converted weights included. Only an estimate: the conversion's output has no pinned size.
+    let diskBytes: Int64
+
+    var size: ModelSize {
+        ModelSize(downloadBytes: files.reduce(weights.size) { $0 + $1.size }, diskBytes: diskBytes)
+    }
 
     // The small files' checksums were taken from copies whose git blob ids match the pinned revision's tree. The 2B
     // repository's processor_config.json and tokenizer.json are byte-identical to Nano's.
@@ -29,14 +35,16 @@ struct CohereSpec: Sendable, Equatable {
                        sha256: "4b59b6cec716eb988ac7e2e519293d42c5ddd6c615f58914849508f6d2bedc14"),
         files: [.init(name: "config.json", size: 1_936,
                       sha256: "257e3681520efc671c34dc065cb04efdb93cb0688ace7654ea2662e5ee506d95"),
-                .processorConfig, .tokenizer])
+                .processorConfig, .tokenizer],
+        diskBytes: 490_000_000)
     static let twoB = CohereSpec(
         repository: "CohereLabs/cohere-transcribe-2.0", revision: "48365bd792a8542f8a833ee468c261106a9dc80d", folder: "2b",
         weights: .init(name: "model.safetensors", size: 4_294_823_566,
                        sha256: "fa297096a0ca09110b7d21c89a8987ed5e8bfbd377809221dd45f0da11319e30"),
         files: [.init(name: "config.json", size: 1_938,
                       sha256: "ef82fbeab78cb16d616784ca68a0b718c1fefde75bb22de1703fb7a9fa006a68"),
-                .processorConfig, .tokenizer])
+                .processorConfig, .tokenizer],
+        diskBytes: 2_280_000_000)
 
     /// Files an installed model's folder holds, besides the marker.
     static let installedFiles = ["model.safetensors", "config.json", "tokenizer.json", "processor_config.json"]
@@ -109,6 +117,8 @@ public actor CohereEngine: TranscriptionEngine {
         self.download = download; self.convert = convert
         folder = base.appendingPathComponent("Cohere").appendingPathComponent(spec.folder)
     }
+
+    public nonisolated var size: ModelSize { spec.size }
 
     public nonisolated func identity(language: String) -> TranscriberIdentity {
         spec.identity(language: language, chunking: CohereWindows.chunking)

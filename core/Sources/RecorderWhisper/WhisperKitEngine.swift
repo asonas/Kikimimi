@@ -119,6 +119,8 @@ public actor WhisperKitEngine: TranscriptionEngine {
         WhisperKitLiveTranscriber(slot: slot, variant: variant, folders: { try await self.installedFolders() })
     }
 
+    public nonisolated var size: ModelSize { ModelSpec.size }
+
     // MARK: Transcriber
 
     public nonisolated func identity(language: String) -> TranscriberIdentity {

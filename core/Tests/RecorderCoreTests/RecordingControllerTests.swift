@@ -400,6 +400,7 @@ private actor FakeControllerAudio: AudioFinalizer {
 private actor PipelineModels: ModelProvider {
     let ready: Bool
     init(ready: Bool = true) { self.ready = ready }
+    nonisolated let size = ModelSize(downloadBytes: 1_000, diskBytes: 500)
     func status() async -> ModelStatus { ready ? .ready : .notInstalled }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
         Issue.record("E2E must not install a model")
@@ -429,6 +430,7 @@ private actor PipelineTranscriber: Transcriber {
 private struct PipelineEngine: TranscriptionEngine {
     let transcriber: PipelineTranscriber
     let models: PipelineModels
+    var size: ModelSize { models.size }
     func identity(language: String) -> TranscriberIdentity { transcriber.identity(language: language) }
     func transcribe(_ request: TranscribeRequest,
                     progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]> {
