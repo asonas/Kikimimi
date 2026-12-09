@@ -66,7 +66,8 @@ struct SettingsPaneList: View {
                                 Text(item.title).kikimimiText(.label)
                                 Spacer()
                                 if item == .recording, !env.readiness.readiness.canRecord {
-                                    Circle().fill(KikimimiColor.danger).frame(width: 7, height: 7)
+                                    Image(systemName: StatusTone.attention.symbol).font(.system(size: 10))
+                                        .foregroundStyle(StatusTone.attention.color)
                                         .accessibilityLabel("録音の準備が必要です")
                                 }
                             }
