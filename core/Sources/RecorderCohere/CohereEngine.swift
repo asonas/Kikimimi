@@ -27,6 +27,9 @@ struct CohereSpec: Sendable, Equatable {
         ModelSize(downloadBytes: files.reduce(weights.size) { $0 + $1.size }, diskBytes: diskBytes)
     }
 
+    /// The model's folder under `base`. Only this model's files are in it.
+    var path: [String] { ["Cohere", folder] }
+
     // The small files' checksums were taken from copies whose git blob ids match the pinned revision's tree. The 2B
     // repository's processor_config.json and tokenizer.json are byte-identical to Nano's.
     static let nano = CohereSpec(
@@ -95,6 +98,7 @@ protocol CohereSession: Sendable {
 /// before returning, also on throw and cancel.
 public actor CohereEngine: TranscriptionEngine {
     private let spec: CohereSpec
+    private let base: URL
     private let folder: URL
     nonisolated let slot: ModelSlot
     private let loader: @Sendable (URL) async throws -> any CohereSession
@@ -115,7 +119,8 @@ public actor CohereEngine: TranscriptionEngine {
          convert: @escaping @Sendable (URL, URL) async throws -> Void = { try CohereConversion.convert($0, to: $1) }) {
         self.spec = spec; self.slot = slot; self.loader = loader; self.audio = audio
         self.download = download; self.convert = convert
-        folder = base.appendingPathComponent("Cohere").appendingPathComponent(spec.folder)
+        self.base = base
+        folder = spec.path.reduce(base) { $0.appendingPathComponent($1) }
     }
 
     public nonisolated var size: ModelSize { spec.size }
@@ -207,8 +212,9 @@ public actor CohereEngine: TranscriptionEngine {
         } catch { installation = nil; throw error }
     }
 
-    /// The model's folder holds only this model's files, so it goes whole. The marker goes first: a removal cut short
-    /// reads as not installed, not as an install with files missing.
+    /// The model's folder holds only this model's files, so it goes whole. A folder reached through a link is refused
+    /// before anything goes. The marker goes first: a removal cut short reads as not installed, not as an install with
+    /// files missing.
     public func remove() async throws {
         guard installation == nil, !transcribing else { throw TranscriberError.modelInUse }
         try await slot.acquire()
@@ -222,10 +228,11 @@ public actor CohereEngine: TranscriptionEngine {
     }
 
     private func removeFolder() throws {
+        guard let folder = try ModelFolder.existing(spec.path, in: base) else { return }
         let manager = FileManager.default
         let marker = folder.appendingPathComponent(CohereInstalled.file)
         if manager.fileExists(atPath: marker.path) { try manager.removeItem(at: marker) }
-        if manager.fileExists(atPath: folder.path) { try manager.removeItem(at: folder) }
+        try manager.removeItem(at: folder)
     }
 
     private func performInstall(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {

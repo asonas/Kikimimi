@@ -401,3 +401,24 @@ func aMarkerOverAFileTheInstallRefusesKeepsTheCheckpoint(_ name: String, _ data:
     #expect(await engine.status() == .ready)
     await expectFree(slot)
 }
+
+// A link the user made can put the model's folder, or the folder above it, on another volume. Deleting through the link
+// would delete what it points at, outside `base`.
+@Test(arguments: ["Cohere", "Cohere/nano"])
+func removalRefusesAFolderReachedThroughALink(_ linked: String) async throws {
+    let root = try modelBase(); defer { try? FileManager.default.removeItem(at: root) }
+    let base = root.appendingPathComponent("base"), outside = root.appendingPathComponent("outside")
+    let installed = engine(outside, FakeInstaller(base: outside))
+    try await installed.install(progress: { _ in })
+    let link = base.appendingPathComponent(linked)
+    try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside.appendingPathComponent(linked))
+    let before = try files(outside)
+    let slot = ModelSlot(), engine = engine(base, FakeInstaller(base: base), slot: slot)
+    #expect(await engine.status() == .ready)
+
+    await #expect(throws: TranscriberError.self) { try await engine.remove() }
+    #expect(try files(outside) == before)
+    #expect(await installed.status() == .ready)
+    await expectFree(slot)
+}
