@@ -10,7 +10,7 @@ struct SummaryPane: View {
 
     var body: some View {
         SettingsPage(usesChatGPT ? "要約" : "APIキーで要約する",
-                     description: usesChatGPT ? "\(sendContents)をOpenAIへ送り、会話の要点をまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
+                     description: usesChatGPT ? "会話の要点をOpenAIでまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""
@@ -20,26 +20,26 @@ struct SummaryPane: View {
             if usesChatGPT { chatGPTSection } else { apiKeySection }
             SettingsSection("要約に使うモデル") { SummaryModelPicker(env: env) }
             liveSummarySection
-            SettingsSection("参照URL") {
-                SettingsRow("要約のときにURLの内容を取得する", description: "収録中に入力したURLのページを要約の直前に取得し、参照資料として送信します。ログインが必要なページは取得できません。") {
+            SettingsSection("参照URL", accessory: {
+                HelpPopover(label: "参照URLの説明", lines: [
+                    "収録中に入力したURLのページを、要約の直前に取得します。",
+                    "ログインが必要なページは取得できません。",
+                ])
+            }) {
+                SettingsRow("要約のときにURLの内容を取得する", description: "入力したURLのページも、参照資料として送ります。") {
                     Toggle("要約のときにURLの内容を取得する", isOn: Binding(
                         get: { env.settings.settings.fetchReferenceURLs },
                         set: { env.settings.settings.fetchReferenceURLs = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                 }
             }
-            VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
                 Text(env.settings.settings.autoSummarizeAndExport
-                     ? "録音を止めた後、新しい録音の文字起こしが終わると、\(sendContents)を自動で送信します。"
-                     : "録音を止めた後は、「要約を作成」を押したときだけ、\(sendContents)を送信します。").kikimimiText(.body)
-                if env.settings.settings.liveSummary {
-                    Text("録音中は、「その場で要約する」により操作なしで送信します。").kikimimiText(.body)
-                }
-                Text("音声ファイルは送信しません。").kikimimiText(.body)
-                if env.settings.settings.fetchReferenceURLs {
-                    Text("入力したURLのページは、要約の直前に取得します。").kikimimiText(.body)
-                }
-            }.foregroundStyle(KikimimiColor.secondary)
+                     ? "文字起こしが終わると自動で送信します。音声は送りません。"
+                     : "「要約を作成」を押した時だけ送信します。音声は送りません。")
+                    .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
+                HelpPopover(label: "送信する内容", lines: sendingLines)
+            }
             Text(usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。")
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
@@ -72,9 +72,19 @@ struct SummaryPane: View {
         }
     }
 
+    private var sendingLines: [String] {
+        let settings = env.settings.settings
+        return ["送るのは\(sendContents)です。"]
+            + (settings.liveSummary ? ["録音中は「その場で要約する」で、操作なしで送ります。"] : [])
+            + (settings.fetchReferenceURLs ? ["入力したURLのページは、要約の直前に取得します。"] : [])
+            + ["音声ファイルは送信しません。"]
+    }
+
     private var liveSummarySection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SettingsSection("録音中") {
+            SettingsSection("録音中", accessory: {
+                HelpPopover(label: "その場で要約する仕組み", lines: liveSummaryMechanism)
+            }) {
                 SettingsRow("その場で要約する", description: liveSummaryDescription) {
                     VStack(alignment: .trailing, spacing: 4) {
                         Toggle("その場で要約する", isOn: Binding(
@@ -94,7 +104,15 @@ struct SummaryPane: View {
                 Text("録音中のモデル（文字起こしの設定）を選んだ録音で動きます。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
-            Text("要点が変わったかの判定").kikimimiText(.label).padding(.top, 8)
+            HStack(spacing: 0) {
+                Text("要点が変わったかの判定").kikimimiText(.label)
+                HelpPopover(label: "要点が変わったかの判定の説明", lines: [
+                    "20秒ごとに、要点を作り直すかを決めるサービスです。",
+                    "Decisions APIは、OpenAIのAPIキーで呼び出します。",
+                    "どちらを選んでも、要約に使う方法は変わりません。",
+                ])
+            }
+            .padding(.top, 8)
             KikimimiSegmentedChoice(options: [(LiveSummaryJudge.jev, "Jev（TypeSafe）"), (.decisions, "OpenAI Decisions API")],
                                     selection: Binding(get: { env.settings.settings.liveSummaryJudge }, set: {
                 env.settings.settings.liveSummaryJudge = $0
@@ -122,19 +140,26 @@ struct SummaryPane: View {
     }
 
     private var liveSummaryDescription: String {
-        let judge = env.settings.settings.liveSummaryJudge == .jev ? "Jev（TypeSafe）" : "OpenAI Decisions API"
-        let sending = env.settings.settings.liveSummaryJudge == .jev
-            ? "通話中に会話の文字が2つのサービスへ送られます。Jevの利用料金もかかります。"
-            : "通話中に会話の文字がOpenAIへ送られます。Decisions APIの利用料金もかかります。"
-        return "録音中、操作なしで送信します。その場の文字起こしで確定した文が3つたまるとOpenAIで最初の要点を作り、その後は前の要点と新しい文を20秒ごとに\(judge)へ送ります。要点が変わったと判定された時と、判定を待つ文が約8,000字を超えた時に、前の要点と新しい文をOpenAIへ送って作り直します。\(sending)"
+        env.settings.settings.liveSummaryJudge == .jev
+            ? "録音中も会話の文字をOpenAIとJevへ送り、要点を更新します。" : "録音中も会話の文字をOpenAIへ送り、要点を更新します。"
+    }
+
+    private var liveSummaryMechanism: [String] {
+        let jev = env.settings.settings.liveSummaryJudge == .jev
+        return [
+            "その場の文字起こしで確定した文が3つたまると、最初の要点を作ります。",
+            "その後は20秒ごとに、前の要点と新しい文を\(jev ? "Jev（TypeSafe）" : "OpenAI Decisions API")へ送ります。",
+            "要点が変わったと判定された時に、OpenAIで作り直します。",
+            "判定を待つ文が約8,000字を超えた時も作り直します。",
+            jev ? "Jevの利用料金もかかります。" : "Decisions APIの利用料金もかかります。",
+        ]
     }
 
     /// The Decisions API takes the OpenAI API key, so it is the same key as 「APIキーを使う」.
     @ViewBuilder private var decisionsKeySection: some View {
         if usesChatGPT {
-            Text(env.summaryCredentials.hasKey
-                 ? "Decisions APIは、保存したOpenAIのAPIキーで呼び出します。要約はこれまで通りChatGPTで作ります。"
-                 : "Decisions APIはOpenAIのAPIキーで呼び出します。キーを保存してください。要約はこれまで通りChatGPTで作ります。")
+            Text(env.summaryCredentials.hasKey ? "Decisions APIには、保存したOpenAIのAPIキーを使います。"
+                 : "Decisions APIには、OpenAIのAPIキーを保存してください。")
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             apiKeySection
         } else {
