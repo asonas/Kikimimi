@@ -15,7 +15,8 @@ struct SavedSessionView: View {
                        action: .init(label: "ダウンロード", isEnabled: {
                            switch env.transcription.status(of: model) {
                            case .downloading, .optimizing: false
-                           default: !env.recorder.phase.isCapturing && !env.termination.requested
+                           default: env.transcription.removalBlock(of: model) != .removing
+                               && !env.recorder.phase.isCapturing && !env.termination.requested
                            }
                        }()) { Task { await env.transcription.installModel(model) } })
             case .waiting(.recordingInProgress):
