@@ -74,17 +74,3 @@ struct SettingsRow<Trailing: View>: View {
 struct SettingsDivider: View {
     var body: some View { KikimimiColor.line.frame(height: 1) }
 }
-
-struct SettingsStatus: View {
-    let text: String
-    var ready = true
-    var showsDot = false
-    var body: some View {
-        HStack(spacing: 8) {
-            if showsDot { Circle().fill(ready ? KikimimiColor.success : KikimimiColor.danger).frame(width: 7, height: 7) }
-            Text(text).kikimimiText(.label)
-        }
-        .foregroundStyle(ready ? KikimimiColor.success : KikimimiColor.danger)
-        .fixedSize(horizontal: true, vertical: false)
-    }
-}

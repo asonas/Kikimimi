@@ -46,11 +46,11 @@ struct PrepareRecordingView: View {
                 Text("録音する音声").kikimimiText(.heading)
                 HStack(alignment: .top, spacing: 24) { microphoneCard; remoteCard }
                 HStack(spacing: 12) {
-                    SettingsStatus(text: env.readiness.readiness.mic == .authorized ? "マイクの許可済み" : "マイクの許可が必要です",
-                                   ready: env.readiness.readiness.mic == .authorized, showsDot: true)
+                    StatusIndicator(text: env.readiness.readiness.mic == .authorized ? "マイクの許可済み" : "マイクの許可が必要です",
+                                    tone: env.readiness.readiness.mic == .authorized ? .ready : .attention)
                     Text("・").foregroundStyle(KikimimiColor.secondary)
-                    SettingsStatus(text: env.readiness.readiness.screen == .ready ? "画面収録の許可済み" : "画面収録の準備が必要です",
-                                   ready: env.readiness.readiness.screen == .ready, showsDot: true)
+                    StatusIndicator(text: env.readiness.readiness.screen == .ready ? "画面収録の許可済み" : "画面収録の準備が必要です",
+                                    tone: env.readiness.readiness.screen == .ready ? .ready : .attention)
                 }
             }
             if !env.readiness.readiness.canRecord {

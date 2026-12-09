@@ -18,7 +18,7 @@ struct RecordingPane: View {
                     switch env.readiness.readiness.mic {
                     case .notDetermined: Button("許可する") { Task { await env.readiness.requestMicrophone() } }
                     case .denied, .restricted: Button("システム設定を開く") { openPrivacy("Microphone") }
-                    case .authorized: SettingsStatus(text: "許可済み")
+                    case .authorized: StatusIndicator(text: "許可済み", tone: .ready, subject: "マイク")
                     }
                 }
                 SettingsDivider()
@@ -32,7 +32,7 @@ struct RecordingPane: View {
                         } }
                     case .grantedNeedsRelaunch: Button("再起動") { env.readiness.relaunchApp() }
                     case .grantedButFailing: Button("システム設定を開く") { openPrivacy("ScreenCapture") }
-                    case .ready: SettingsStatus(text: "許可済み")
+                    case .ready: StatusIndicator(text: "許可済み", tone: .ready, subject: "画面収録")
                     }
                 }
             }

@@ -61,7 +61,7 @@ struct SessionDetailView: View {
         }
         .sheet(isPresented: $copied) {
             MainSheet {
-                SettingsStatus(text: "Markdownをコピーしました", showsDot: true)
+                StatusIndicator(text: "Markdownをコピーしました", tone: .ready)
                 Button("文字起こしに戻る") { state.tab = .transcript; copied = false }
                     .buttonStyle(KikimimiButtonStyle.primary)
             }
@@ -104,7 +104,7 @@ struct SessionDetailView: View {
     }
     private var documentActions: some View {
         HStack(spacing: 12) {
-            SettingsStatus(text: session.hasSummary ? "要約を作成済み" : "文字起こし済み", showsDot: true)
+            StatusIndicator(text: session.hasSummary ? "要約を作成済み" : "文字起こし済み", tone: .ready)
             Spacer()
             if state.tab == .transcript {
                 Button("Markdownをコピー", action: copyMarkdown).buttonStyle(KikimimiButtonStyle.secondary)
@@ -112,10 +112,9 @@ struct SessionDetailView: View {
             }
             let hasExport = state.meta?.export != nil
             if env.autoFollowUp.isRunning(session.ref) {
-                Text("要約・書き出し中")
-                    .kikimimiText(.label).foregroundStyle(KikimimiColor.secondary)
+                StatusIndicator(text: "要約・書き出し中", tone: .progress)
             } else if hasExport && !state.exportOutdated {
-                SettingsStatus(text: "ノートを書き出し済み", showsDot: true)
+                StatusIndicator(text: "ノートを書き出し済み", tone: .ready)
             }
             if env.settings.settings.exportFolder != nil {
                 Button(hasExport ? "もう一度書き出す" : "ノートを書き出す", action: requestExport)

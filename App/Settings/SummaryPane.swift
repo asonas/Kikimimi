@@ -60,7 +60,7 @@ struct SummaryPane: View {
                         Button("サインイン") { env.chatGPT.signIn() }.disabled(env.chatGPT.signingOut)
                     }
                     if env.chatGPT.signedIn {
-                        Text("サインイン済み")
+                        StatusIndicator(text: "サインイン済み", tone: .ready, subject: "ChatGPT")
                         Button(env.chatGPT.signingOut ? "サインアウト中…" : "サインアウト") { Task { await env.chatGPT.signOut() } }
                             .disabled(env.chatGPT.waiting || env.chatGPT.signingOut)
                     }
@@ -131,8 +131,11 @@ struct SummaryPane: View {
             Text("JevのAPIキー").kikimimiText(.label).padding(.top, 8)
             SecureField("保存済みのキーは表示しません。", text: $jevKey).kikimimiField()
                 .accessibilityLabel("JevのAPIキー")
-            Text(env.jevCredentials.hasKey ? "JevのAPIキーを保存済み" : "JevのAPIキーは未保存。キーが無い間は、その場の要約を入れられません")
-                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            StatusIndicator(text: env.jevCredentials.hasKey ? "保存済み" : "未保存", tone: env.jevCredentials.hasKey ? .ready : .idle,
+                            subject: "JevのAPIキー")
+            if !env.jevCredentials.hasKey {
+                Text("キーが無い間は、その場の要約を入れられません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
             HStack(spacing: 12) {
                 Button("キーを保存") {
                     env.jevCredentials.save(jevKey.trimmingCharacters(in: .whitespacesAndNewlines)); jevKey = ""
@@ -156,8 +159,8 @@ struct SummaryPane: View {
                 .accessibilityLabel("OpenAI APIキー")
             Text("キーはmacOSのキーチェーンに保存します。")
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-            Text(env.summaryCredentials.hasKey ? "APIキーを保存済み" : "APIキーは未保存")
-                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            StatusIndicator(text: env.summaryCredentials.hasKey ? "保存済み" : "未保存",
+                            tone: env.summaryCredentials.hasKey ? .ready : .idle, subject: "OpenAIのAPIキー")
             HStack(spacing: 12) {
                 Button("キーを保存") {
                     env.summaryCredentials.save(key.trimmingCharacters(in: .whitespacesAndNewlines)); key = ""

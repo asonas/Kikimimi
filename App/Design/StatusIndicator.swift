@@ -3,7 +3,7 @@ import SwiftUI
 /// What a status says, by its symbol as well as its color: the shapes differ, so a reader who cannot tell the colors
 /// apart still reads the state.
 enum StatusTone {
-    case ready, progress, idle, attention, failed
+    case ready, progress, idle, attention, failed, recording
 
     var symbol: String {
         switch self {
@@ -12,6 +12,7 @@ enum StatusTone {
         case .idle: "circle"
         case .attention: "exclamationmark.triangle.fill"
         case .failed: "xmark.circle.fill"
+        case .recording: "record.circle"
         }
     }
 
@@ -21,7 +22,7 @@ enum StatusTone {
         case .progress: KikimimiColor.ink
         case .idle: KikimimiColor.secondary
         case .attention: KikimimiColor.warning
-        case .failed: KikimimiColor.danger
+        case .failed, .recording: KikimimiColor.danger
         }
     }
 }

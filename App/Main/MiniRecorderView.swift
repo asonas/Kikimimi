@@ -71,7 +71,7 @@ struct MiniRecorderView: View {
 
     private func header(_ recording: RecordingPhase.Recording) -> some View {
         HStack(spacing: 8) {
-            SettingsStatus(text: "録音中", ready: false, showsDot: true)
+            StatusIndicator(text: "録音中", tone: .recording)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date))
                     .kikimimiText(.heading).monospacedDigit()
