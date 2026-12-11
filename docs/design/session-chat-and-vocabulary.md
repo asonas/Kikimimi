@@ -492,7 +492,7 @@ approve(proposal) -> Approval:                         // as edited on the card
 - `SessionNoteRenderer.render` は、`## 要約` のすぐ後に `## チャット` を置く。節の順は、要約、チャット、書き起こし、参照URL になる。要約が無い時は、チャットが書き起こしの前に来る。
 - やり取りは、見出しではなく太字の札で書く。回答の中の見出しが、ノートの構造とぶつからないようにするためである。回答の見出しは、要約と同じく1段下げる。
 - 時刻は Session のタイムゾーンで書く。
-- 用語の候補は書き出さない。候補はアプリの状態で、会話ではないからである。この点は利用者に確かめていない（「8. 決まった事」の1）。
+- 用語の候補は、回答の本文が無い時だけ書き出す。見えている回答が空で候補がある時は、「回答」の下に、候補を「誤認識」→「用語」：メモの形で1行ずつ並べる（形は `VocabularyLine` が持つ。チャットが AI に渡す用語集も同じ形である）。本文がある回答の候補はアプリの状態で、会話ではないので書き出さない。回答も候補も無いやり取りには、「回答」を付けない。
 
 ```markdown
 ## チャット
@@ -946,7 +946,7 @@ public struct TranscribeRequest: Sendable {
 ```swift
 // render(meta:segments:overlay:summary:chat:now:references:) puts "## チャット" right after "## 要約"
 // (before "## 書き起こし"; first when there is no summary). Bold labels, not headings, so answer headings cannot
-// collide with the note's structure. Times in the session's time zone. Proposals are not exported.
+// collide with the note's structure. Times in the session's time zone. Proposals are exported only for an answer with no text, as one `VocabularyLine` per proposal under the answer label; an exchange with neither has no answer label.
 ```
 
 ### RecorderSummary/ResponsesClient.swift（変更）
@@ -1228,7 +1228,7 @@ extension AppEnvironment {
 
 ## 8. 決まった事（2026-12-11）
 
-1. 書き出したノートでは、チャットを「要約」のすぐ後に置く。用語の候補を書き出すかは尋ねておらず、この設計は書き出さない。
+1. 書き出したノートでは、チャットを「要約」のすぐ後に置く。用語の候補は、本文のある回答では書き出さない（尋ねていない、この設計の既定）。本文が無く候補だけの回答は、候補を並べて書き出す（利用者が決めた）。
 2. その録音のチャットで承認すると、その録音に用語集をすぐ反映する。`transcript.md` が手で編集されていれば反映せず、何も書かない（PR 11）。
 3. 用語の候補のカードでは、承認の前に用語と誤認識の表記を直せる（PR 9）。
 4. チャットのモデルは要約のモデルと別の設定（`chatModel`）にする。設定の画面は要約のモデルの選び方を使い回す（PR 5）。キーの無い古い設定は、`summaryModel` の値で始める。これは利用者に尋ねていない、この設計の既定である。

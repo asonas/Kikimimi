@@ -24,9 +24,10 @@ private func chatSegments() -> SegmentsFile {
 }
 
 private func exchange(_ question: String, _ answer: String, askedAt: String = "2026-11-10T04:05:00Z",
-                      answeredAt: String = "2026-11-10T04:06:00Z") -> ChatExchange {
+                      answeredAt: String = "2026-11-10T04:06:00Z", proposals: [VocabularyProposal] = []) -> ChatExchange {
     ChatExchange(id: UUID(), askedAt: chatDate(askedAt), answeredAt: chatDate(answeredAt), question: question,
-                 pages: [ChatPage(url: URL(string: "https://example.com/spec")!, title: "仕様", text: "ページ本文")], answer: answer, model: "m")
+                 pages: [ChatPage(url: URL(string: "https://example.com/spec")!, title: "仕様", text: "ページ本文")], answer: answer, model: "m",
+                 proposals: proposals)
 }
 
 private func render(summary: String?, chat: [ChatExchange]) -> String {
@@ -75,6 +76,50 @@ private func headings(_ note: String) -> [String] {
     let transcript = note.range(of: "\n## 書き起こし\n")!
     let before = String(note[..<transcript.lowerBound])
     #expect(before.hasSuffix("続き\n~~~~\n"))
+}
+
+private let proposedWords = [
+    VocabularyProposal(term: "Kikimimi", heard: ["ききみみ", "キキミミ"], note: "製品名"),
+    VocabularyProposal(term: "WhisperKit", heard: [], note: nil),
+]
+
+@Test func anAnswerOfOnlyProposalsShowsThemAsAListUnderTheAnswer() {
+    let note = render(summary: nil, chat: [exchange("ききみみを登録して", "", proposals: proposedWords)])
+    #expect(note.contains("""
+        > ききみみを登録して
+
+        **回答**（2026-11-10 13:06）
+
+        - 「ききみみ」「キキミミ」→「Kikimimi」：製品名
+        - 「WhisperKit」
+
+        ## 書き起こし
+        """))
+}
+
+@Test func anAnswerOfOnlyWhitespaceAndProposalsIsTheSameAsAnEmptyOne() {
+    let blank = render(summary: nil, chat: [exchange("質問", " \n\n", proposals: proposedWords)])
+    #expect(blank == render(summary: nil, chat: [exchange("質問", "", proposals: proposedWords)]))
+}
+
+@Test func anExchangeWithNeitherAnswerNorProposalsHasNoAnswerBlock() {
+    let note = render(summary: nil, chat: [exchange("一つ目", ""), exchange("二つ目", "回答", askedAt: "2026-11-10T04:10:00Z")])
+    #expect(note.contains("> 一つ目\n\n**質問**（2026-11-10 13:10）"))
+    #expect(note.components(separatedBy: "**回答**").count == 2)
+    #expect(headings(note) == ["## チャット", "## 書き起こし", "## 参照URL"])
+}
+
+@Test func proposalsAreNotListedWhenTheExchangeHasAnAnswer() {
+    let note = render(summary: nil, chat: [exchange("質問", "回答です", proposals: proposedWords)])
+    #expect(note.contains("回答です"))
+    #expect(!note.contains("Kikimimi"))
+}
+
+@Test func aProposalListedInTheNoteCannotAddASectionToIt() {
+    let hostile = [VocabularyProposal(term: "A\n## 乗っ取り", heard: ["xx\r\n# 見出し"], note: "メモ\n```\n続き")]
+    let note = render(summary: nil, chat: [exchange("質問", "", proposals: hostile)])
+    #expect(headings(note) == ["## チャット", "## 書き起こし", "## 参照URL"])
+    #expect(note.contains("\n- 「xx # 見出し」→「A ## 乗っ取り」：メモ ``` 続き\n"))
 }
 
 @Test func theTimesFollowTheSessionTimeZone() {
