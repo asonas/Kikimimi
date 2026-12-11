@@ -64,7 +64,7 @@ struct WhisperKitIntegrationTests {
     // Larger models put one segment over a whole VAD window, so the speech is found by the window it falls in.
     @Test func transcribesTheSameFixtureWithAndWithoutAHint() async throws {
         let engine = try await installedEngine(), file = try fixture("kyoko-80s")
-        for hint in [[], ["Kikimimi", "あそなす", "WhisperKit", "面接"]] {
+        for hint in [[], ["Kikimimi", "きなりす", "WhisperKit", "面接"]] {
             let remote = try #require(try await engine.transcribe(.init(audio: .init(remote: file), language: "ja", hint: hint)) { _, _ in }[.remote])
             print("WHISPER HINT \(hint): \(remote.map { "[\($0.start)-\($0.end) logprob \($0.avgLogprob) noSpeech \($0.noSpeechProb)] \($0.text)" })")
             for seconds: Float in [8, 68] {

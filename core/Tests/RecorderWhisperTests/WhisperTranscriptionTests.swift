@@ -188,8 +188,8 @@ private let bothTracks = TranscribeRequest(audio: .init(me: selfURL, remote: rem
     let root = try installedTestModel(); defer { try? FileManager.default.removeItem(at: root) }
     let session = ScriptedWhisperSession(), engine = testEngine(root, session)
     _ = try await engine.transcribe(.init(audio: .init(me: selfURL, remote: remoteURL), language: "ja",
-                                          hint: ["Kikimimi", "あそなす"])) { _, _ in }
-    #expect(await session.hints == [["Kikimimi", "あそなす"], ["Kikimimi", "あそなす"]])
+                                          hint: ["Kikimimi", "きなりす"])) { _, _ in }
+    #expect(await session.hints == [["Kikimimi", "きなりす"], ["Kikimimi", "きなりす"]])
 }
 
 @Test func whisperSessionFailureUnloadsAndDoesNotStartNextTrack() async throws {

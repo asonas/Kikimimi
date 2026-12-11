@@ -243,7 +243,7 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 
 ```json
 {"schemaVersion":1,
- "rules":[{"from":"あそなす","to":"asonas"},{"from":"ききみみ","to":"Kikimimi"}],
+ "rules":[{"from":"きなりす","to":"kinari"},{"from":"ききみみ","to":"Kikimimi"}],
  "protected":[]}
 ```
 
@@ -251,13 +251,13 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 - **どちらも、フォルダの写しと同じ規則なら写しを書かない。** 空の用語集で書き起こした録音には `replacements.json` が無く、この PR より前の録音と同じバイト列で描く。規則のある録音を空の用語集で書き起こし直すと、規則の無い写しを書く。
 - **無ければ** `ReplacementRules.none` である。
 - **新しい `schemaVersion`** は、`references.json` と同じく読み込みを失敗させる。`applyRules` はそのファイルを上書きしない。
-- `protected` は、どれかの `from` を含む用語である。正しい語はそれ自身として一致し、書き換わらない。例: `from: "asona" -> "asonas"` なら `"asonas"` が `protected` に入る。
+- `protected` は、どれかの `from` を含む用語である。正しい語はそれ自身として一致し、書き換わらない。例: `from: "asona" -> "kinari"` なら `"kinari"` が `protected` に入る。
 
 **`segments.json`** に、省略できるキーを1つ足す。`schemaVersion` は2のままで、古いビルドは知らないキーを無視する。
 
 ```json
 {"schemaVersion":2, "createdAt":"…", "transcriber":{…}, "tracks":{…}, "segments":[…],
- "hint":["asonas","Kikimimi"]}
+ "hint":["kinari","Kikimimi"]}
 ```
 
 `hint` は出所の記録で、Core がエンジンに渡した用語である。プロンプトの入る所が無いエンジン（Cohere）は無視し、それは `transcriber.engine` で分かる。Reading policy のヒントの復唱を除く規則も、これを読む。
@@ -433,7 +433,7 @@ approve(proposal) -> Approval:                         // as edited on the card
 
 ## 用語集への追加候補
 - 「ききみみ」「キキミミ」→「Kikimimi」：製品名
-- 「あそなす」→「asonas」：人名
+- 「きなりす」→「kinari」：人名
 - 「WhisperKit」：音声認識のライブラリ名          ← term only (hint and prompt context, no replacement)
 ```
 
@@ -639,7 +639,7 @@ public enum VocabularyError: Error, Sendable, Equatable, LocalizedError {
     case termIsHeard(term: String, of: String)
     /// vocabulary.json could not be read or is from a newer app; nothing is written.
     case unavailable
-    public var errorDescription: String? { fatalError("not implemented") }   // short Japanese, e.g. "「あそなす」は「asonas」の表記として登録済みです"
+    public var errorDescription: String? { fatalError("not implemented") }   // short Japanese, e.g. "「きなりす」は「kinari」の表記として登録済みです"
 }
 
 public enum VocabularyFileProblem: Sendable, Equatable { case unreadable(String), newerSchema(Int) }

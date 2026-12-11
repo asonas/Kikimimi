@@ -12,8 +12,8 @@ private func ruleSet(_ pairs: [(String, String)], protected: [String] = []) -> R
 }
 
 @Test func japaneseHeardFormsAreReplacedWhereverTheyOccur() {
-    let rules = ReplacementRules(entries: [entry("asonas", ["あそなす"]), entry("Kikimimi", ["ききみみ", "キキミミ"])])
-    #expect(rules.apply("あそなすさんがききみみとキキミミを作った") == "asonasさんがKikimimiとKikimimiを作った")
+    let rules = ReplacementRules(entries: [entry("kinari", ["きなりす"]), entry("Kikimimi", ["ききみみ", "キキミミ"])])
+    #expect(rules.apply("きなりすさんがききみみとキキミミを作った") == "kinariさんがKikimimiとKikimimiを作った")
 }
 
 @Test func theLongestMatchAtAPositionWins() {
@@ -53,11 +53,11 @@ private func ruleSet(_ pairs: [(String, String)], protected: [String] = []) -> R
 }
 
 @Test func changesCountsEveryReplacedPlaceAndNothingElse() {
-    let rules = ReplacementRules(entries: [entry("asonas", ["あそなす", "アソナス"])])
-    #expect(rules.changes(in: "あそなすとアソナス、asonas、あそなす") == 3)
+    let rules = ReplacementRules(entries: [entry("kinari", ["きなりす", "キナリス"])])
+    #expect(rules.changes(in: "きなりすとキナリス、kinari、きなりす") == 3)
     #expect(rules.changes(in: "関係ない文") == 0)
-    #expect(ReplacementRules.none.changes(in: "あそなす") == 0)
-    #expect(ReplacementRules.none.apply("あそなす") == "あそなす")
+    #expect(ReplacementRules.none.changes(in: "きなりす") == 0)
+    #expect(ReplacementRules.none.apply("きなりす") == "きなりす")
     #expect(ReplacementRules.none.isEmpty)
 }
 
@@ -69,9 +69,9 @@ private func ruleSet(_ pairs: [(String, String)], protected: [String] = []) -> R
 }
 
 @Test func aHeardFormClaimedTwiceGoesToTheOlderEntry() {
-    let rules = ReplacementRules(entries: [entry("asonas", ["あそなす"], updatedAt: 2_000),
-                                           entry("アソナス", ["あそなす"], updatedAt: 1_000)])
-    #expect(rules.rules == [.init(from: "あそなす", to: "アソナス")])
+    let rules = ReplacementRules(entries: [entry("kinari", ["きなりす"], updatedAt: 2_000),
+                                           entry("キナリス", ["きなりす"], updatedAt: 1_000)])
+    #expect(rules.rules == [.init(from: "きなりす", to: "キナリス")])
 }
 
 @Test func aHeardFormEqualToAnotherTermNeverRewritesThatTerm() {
@@ -82,8 +82,8 @@ private func ruleSet(_ pairs: [(String, String)], protected: [String] = []) -> R
 
 @Test func decodedRulesKeepTheInvariants() throws {
     let json = #"{"rules":[{"from":"ききみみ","to":"Kikimimi"},{"from":"き","to":"木"},{"from":"same","to":"same"},"#
-        + #"{"from":"ききみみ","to":"聞き耳"},{"from":"あそなす","to":"asonas"}],"protected":["","asonas","asonas"]}"#
+        + #"{"from":"ききみみ","to":"聞き耳"},{"from":"きなりす","to":"kinari"}],"protected":["","kinari","kinari"]}"#
     let decoded = try JSONDecoder().decode(ReplacementRules.self, from: Data(json.utf8))
-    #expect(decoded == ruleSet([("あそなす", "asonas"), ("ききみみ", "Kikimimi")], protected: ["asonas"]))
+    #expect(decoded == ruleSet([("きなりす", "kinari"), ("ききみみ", "Kikimimi")], protected: ["kinari"]))
     #expect(try JSONDecoder().decode(ReplacementRules.self, from: JSONEncoder().encode(decoded)) == decoded)
 }

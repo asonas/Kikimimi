@@ -16,10 +16,10 @@ private func prompt(_ terms: [String], limit: Int) -> String? {
 }
 
 @Test func whisperPromptKeepsTheNewestWholeTermsThatFit() {
-    let terms = ["Kikimimi", "あそなす", "WhisperKit"]
-    #expect(prompt(terms, limit: 25) == " Kikimimi、あそなす、WhisperKit")
-    #expect(prompt(terms, limit: 24) == " あそなす、WhisperKit")
-    #expect(prompt(terms, limit: 16) == " あそなす、WhisperKit")
+    let terms = ["Kikimimi", "きなりす", "WhisperKit"]
+    #expect(prompt(terms, limit: 25) == " Kikimimi、きなりす、WhisperKit")
+    #expect(prompt(terms, limit: 24) == " きなりす、WhisperKit")
+    #expect(prompt(terms, limit: 16) == " きなりす、WhisperKit")
     #expect(prompt(terms, limit: 15) == " WhisperKit")
 }
 

@@ -118,7 +118,7 @@ private func golden(_ name: String) throws -> String {
     let old = try decoder.decode(SegmentsFile.self, from: before)
     #expect(old.hint == nil)
     #expect(old.segments.map(\.id) == ["a"])
-    var file = old; file.hint = ["Kikimimi", "あそなす"]
+    var file = old; file.hint = ["Kikimimi", "きなりす"]
     #expect(try decoder.decode(SegmentsFile.self, from: encoder.encode(file)) == file)
 }
 
@@ -155,14 +155,14 @@ private func golden(_ name: String) throws -> String {
 }
 
 @Test func transcriptReaderDropsSegmentsThatOnlyRepeatTheHint() {
-    let echoes = ["Kikimimi、WhisperKit", "あそなす。Kikimimi。", "Kikimimi　WhisperKit", "Kikimimi，あそなす,WhisperKit",
+    let echoes = ["Kikimimi、WhisperKit", "きなりす。Kikimimi。", "Kikimimi　WhisperKit", "Kikimimi，きなりす,WhisperKit",
                   "Claude Code、Kikimimi", "Kikimimi、Kikimimi"]
     let speech = ["Kikimimi", "Claude Code", "Kikimimiを使う、WhisperKit", "Kikimimi、WhisperKitです", "Claude、Kikimimi"]
     let texts = echoes + speech
     var file = transcriptFile(texts.enumerated().map { index, text in
         segment(text, start: Double(index) * 10, end: Double(index) * 10 + 1, id: "\(index)")
     })
-    file.hint = ["Kikimimi", "WhisperKit", "あそなす", "Claude Code"]
+    file.hint = ["Kikimimi", "WhisperKit", "きなりす", "Claude Code"]
     #expect(TranscriptReader.lines(from: file).map(\.text) == speech)
     file.hint = nil
     #expect(TranscriptReader.lines(from: file).map(\.text) == texts)

@@ -11,14 +11,14 @@ private let reply = """
 
     ## 用語集への追加候補
     - 「ききみみ」「キキミミ」→「Kikimimi」：製品名
-    - 「あそなす」→「asonas」
+    - 「きなりす」→「kinari」
     - 「WhisperKit」：音声認識のライブラリ名
     """
 
 @Test func theSectionAtTheEndBecomesProposalsAndTheAnswerIsWhatComesBeforeIt() {
     let (answer, proposals) = ChatReplyParser.split(reply)
     #expect(answer == "来週の金曜に決めます [00:00:03]。")
-    #expect(proposals == [proposal("Kikimimi", ["ききみみ", "キキミミ"], note: "製品名"), proposal("asonas", ["あそなす"]),
+    #expect(proposals == [proposal("Kikimimi", ["ききみみ", "キキミミ"], note: "製品名"), proposal("kinari", ["きなりす"]),
                           proposal("WhisperKit", note: "音声認識のライブラリ名")])
 }
 
@@ -31,14 +31,14 @@ private let reply = """
     let text = reply + "\n\n## 補足\n予算は未定です"
     #expect(ChatReplyParser.split(text) == (text, []))
     // A later heading of the same name is the section
-    let twice = "回答\n\(ChatReplyParser.heading)\n- 「ききみみ」→「Kikimimi」\n\n\(ChatReplyParser.heading)\n- 「あそなす」→「asonas」"
-    #expect(ChatReplyParser.split(twice) == ("回答\n\(ChatReplyParser.heading)\n- 「ききみみ」→「Kikimimi」", [proposal("asonas", ["あそなす"])]))
+    let twice = "回答\n\(ChatReplyParser.heading)\n- 「ききみみ」→「Kikimimi」\n\n\(ChatReplyParser.heading)\n- 「きなりす」→「kinari」"
+    #expect(ChatReplyParser.split(twice) == ("回答\n\(ChatReplyParser.heading)\n- 「ききみみ」→「Kikimimi」", [proposal("kinari", ["きなりす"])]))
 }
 
 @Test func aSectionCutShortKeepsItsCompleteLines() {
-    let (answer, proposals) = ChatReplyParser.split("回答\n\n## 用語集への追加候補\n- 「あそなす」→「asonas」\n- 「ききみみ」→「Kiki")
+    let (answer, proposals) = ChatReplyParser.split("回答\n\n## 用語集への追加候補\n- 「きなりす」→「kinari」\n- 「ききみみ」→「Kiki")
     #expect(answer == "回答")
-    #expect(proposals == [proposal("asonas", ["あそなす"])])
+    #expect(proposals == [proposal("kinari", ["きなりす"])])
     #expect(ChatReplyParser.split("回答\n## 用語集への追加候補") == ("回答", []))
 }
 
@@ -54,22 +54,22 @@ private let reply = """
         "- 「」→「Kikimimi」",
         "- 「ききみみ」→ Kikimimi",
         "以上です。",
-        "- 「アソナス」→「asonas」",
+        "- 「キナリス」→「kinari」",
     ]
     let (answer, proposals) = ChatReplyParser.split("回答\n\(ChatReplyParser.heading)\n" + section.joined(separator: "\n"))
     #expect(answer == "回答")
-    #expect(proposals == [proposal("asonas", ["アソナス"])])
+    #expect(proposals == [proposal("kinari", ["キナリス"])])
 }
 
 @Test func spacingLineEndsAndSeparatorsAModelMayAddAreAccepted() {
     let section = [
         "  - 「ききみみ」、「キキミミ」 → 「Kikimimi」 : 製品名  \r",
-        "- 「 あそなす 」「あそなす」→「asonas」：",
+        "- 「 きなりす 」「きなりす」→「kinari」：",
         "- 「WhisperKit」",
     ]
     let (answer, proposals) = ChatReplyParser.split("回答\r\n \(ChatReplyParser.heading) \r\n" + section.joined(separator: "\n"))
     #expect(answer == "回答")
-    #expect(proposals == [proposal("Kikimimi", ["ききみみ", "キキミミ"], note: "製品名"), proposal("asonas", ["あそなす"]),
+    #expect(proposals == [proposal("Kikimimi", ["ききみみ", "キキミミ"], note: "製品名"), proposal("kinari", ["きなりす"]),
                           proposal("WhisperKit")])
 }
 
@@ -78,14 +78,14 @@ private let reply = """
         "- 「ききみみ」→「Kikimimi」",
         "- 「キキミミ」→「Kikimimi」",       // the same term again
         "- 「ききみみ」→「KikiMimi」",       // a heard form already proposed
-        "- 「あそなす」→「asonas」",
+        "- 「きなりす」→「kinari」",
         "- 「こひあ」→「Cohere」",
         "- 「えむえるえっくす」→「MLX」",
         "- 「ほいすぱー」→「Whisper」",
         "- 「じぇぶ」→「Jev」",
     ]
     let (_, proposals) = ChatReplyParser.split("回答\n\(ChatReplyParser.heading)\n" + section.joined(separator: "\n"))
-    #expect(proposals.map(\.term) == ["Kikimimi", "asonas", "Cohere", "MLX", "Whisper"])
+    #expect(proposals.map(\.term) == ["Kikimimi", "kinari", "Cohere", "MLX", "Whisper"])
 }
 
 @Test func whileStreamingTheSectionAndAnythingThatCouldStartItAreHeldBack() {

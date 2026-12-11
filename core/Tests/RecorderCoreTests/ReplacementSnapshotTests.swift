@@ -38,20 +38,20 @@ private func texts(_ file: SegmentsFile, _ overlay: TranscriptOverlay) -> [Strin
 }
 
 @Test func theLongestHeardFormWinsAndAReplacementIsNotReadAgain() {
-    let file = transcription([spoken("a", 0, "ききみみずきんとあそなす")])
+    let file = transcription([spoken("a", 0, "ききみみずきんときなりす")])
     let overlay = TranscriptOverlay(rules: rules(["ききみみ": "Kikimimi", "ききみみず": "キキミミズ",
-                                                  "あそなす": "asonas", "asonas": "ASONAS"]))
-    #expect(texts(file, overlay) == ["キキミミズきんとasonas"])
+                                                  "きなりす": "kinari", "kinari": "KINARI"]))
+    #expect(texts(file, overlay) == ["キキミミズきんとkinari"])
 }
 
 // Each rule here would flip the policy's verdict if it ran on the replaced text: a stock phrase would survive as another,
 // thanks would read as the stock phrase, and words the user said would read as an echo of the hint.
 @Test func theReadingPolicyJudgesWhatTheEngineWroteBeforeAnyRule() {
     let file = transcription([spoken("a", 0, "ご視聴ありがとうございました"), spoken("b", 10, "ご支援ありがとうございました"),
-                              spoken("c", 20, "ききみみ、あそなす"), spoken("d", 30, "Kikimimi、asonas")],
-                             hint: ["Kikimimi", "asonas"])
-    let overlay = TranscriptOverlay(rules: rules(["ご視聴": "ご試聴", "ご支援": "ご視聴", "ききみみ": "Kikimimi", "あそなす": "asonas"]))
-    #expect(texts(file, overlay) == ["ご視聴ありがとうございました", "Kikimimi、asonas"])
+                              spoken("c", 20, "ききみみ、きなりす"), spoken("d", 30, "Kikimimi、kinari")],
+                             hint: ["Kikimimi", "kinari"])
+    let overlay = TranscriptOverlay(rules: rules(["ご視聴": "ご試聴", "ご支援": "ご視聴", "ききみみ": "Kikimimi", "きなりす": "kinari"]))
+    #expect(texts(file, overlay) == ["ご視聴ありがとうございました", "Kikimimi、kinari"])
 }
 
 /// Recordings in a temporary folder, and the vocabulary.json kept beside them.
@@ -102,31 +102,31 @@ private func modified(_ url: URL) throws -> Date? {
 
 @Test func aRecordingIsBehindOnlyWhenTheVocabularyWouldChangeALineItShows() async throws {
     let fixture = Fixture(); defer { fixture.cleanUp() }
-    let ref = try await fixture.recording([spoken("a", 0, "ききみみの話"), spoken("b", 10, "あそなすです")])
+    let ref = try await fixture.recording([spoken("a", 0, "ききみみの話"), spoken("b", 10, "きなりすです")])
     let first = rules(["ききみみ": "Kikimimi"])
     #expect(try await fixture.store.vocabularyIsBehind(ref, current: first))
 
     #expect(try await fixture.store.applyRules(ref, first, whenHandEdited: .skip) == .applied)
-    #expect(try await fixture.texts(ref) == ["Kikimimiの話", "あそなすです"])
+    #expect(try await fixture.texts(ref) == ["Kikimimiの話", "きなりすです"])
     #expect(try await !fixture.store.vocabularyIsBehind(ref, current: first))
     #expect(try await !fixture.store.vocabularyIsBehind(ref, current: rules(["ききみみ": "Kikimimi", "どこにもない": "X"])))
     #expect(try await fixture.store.applyRules(ref, first, whenHandEdited: .skip) == .unchanged)
 
     let line = try #require(try await fixture.store.transcriptLines(of: ref)?.last)
-    try await fixture.store.saveEdit(ref, replacing: line, text: "あそなすです（原文のまま）")
-    #expect(try await !fixture.store.vocabularyIsBehind(ref, current: rules(["ききみみ": "Kikimimi", "あそなす": "asonas"])))
+    try await fixture.store.saveEdit(ref, replacing: line, text: "きなりすです（原文のまま）")
+    #expect(try await !fixture.store.vocabularyIsBehind(ref, current: rules(["ききみみ": "Kikimimi", "きなりす": "kinari"])))
 }
 
 @Test func aNewCopyLeavesAHandEditedTranscriptAloneOrKeepsItFirst() async throws {
     let fixture = Fixture(failingWrites: true); defer { fixture.cleanUp() }
-    let ref = try await fixture.recording([spoken("a", 0, "ききみみの話"), spoken("b", 10, "あそなすです")])
+    let ref = try await fixture.recording([spoken("a", 0, "ききみみの話"), spoken("b", 10, "きなりすです")])
     _ = try await fixture.store.applyRules(ref, rules(["ききみみ": "Kikimimi"]), whenHandEdited: .skip)
     let copy = try Data(contentsOf: ref.folder.replacements)
     let copied = Date(timeIntervalSince1970: 1_000_000)
     try FileManager.default.setAttributes([.modificationDate: copied], ofItemAtPath: ref.folder.replacements.path)
     let byHand = Data((try String(contentsOf: ref.folder.transcript, encoding: .utf8) + "手で書き足したメモ\n").utf8)
     try byHand.write(to: ref.folder.transcript)
-    let next = rules(["ききみみ": "Kikimimi", "あそなす": "asonas"])
+    let next = rules(["ききみみ": "Kikimimi", "きなりす": "kinari"])
 
     #expect(try await fixture.store.applyRules(ref, next, whenHandEdited: .skip) == .skippedHandEdited)
     #expect(try Data(contentsOf: ref.folder.replacements) == copy)
@@ -146,8 +146,8 @@ private func modified(_ url: URL) throws -> Date? {
     try FileManager.default.removeItem(at: fixture.blocker(of: ref.folder.replacements))
     #expect(try await fixture.store.applyRules(ref, next, whenHandEdited: .keepAsPrevious) == .applied)
     #expect(try Data(contentsOf: ref.folder.transcriptBackup) == byHand)
-    #expect(try await fixture.texts(ref) == ["Kikimimiの話", "asonasです"])
-    #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).hasSuffix("[00:00:00 自分] Kikimimiの話\n[00:00:10 自分] asonasです\n"))
+    #expect(try await fixture.texts(ref) == ["Kikimimiの話", "kinariです"])
+    #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).hasSuffix("[00:00:00 自分] Kikimimiの話\n[00:00:10 自分] kinariです\n"))
 }
 
 @Test func aTranscriptIsBehindItsCopyByModificationTime() async throws {
