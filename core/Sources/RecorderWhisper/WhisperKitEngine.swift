@@ -179,7 +179,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
                 }
             }
             do {
-                out[track] = try await session.transcribe(url, language: request.language)
+                out[track] = try await session.transcribe(url, language: request.language, hint: request.hint)
             } catch {
                 sampler.cancel(); await sampler.value
                 throw error

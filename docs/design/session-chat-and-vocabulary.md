@@ -449,9 +449,10 @@ approve(proposal):                                     // as edited on the card
   - ジョブの開始時に、置換の規則と一緒に写す。2つは常に同じ時点の用語集から来る。
   - `segments.json` の `hint` に記録する。
 - **RecorderWhisper:**
-  - `WhisperPrompt.tokens(terms:limit:encode:specialBegin:)`（純粋）は、新しい用語から古い方へたどる。用語を `、` でつないで先頭に空白を付け、`encode` した長さが100トークン以下の間だけ、用語を丸ごと足す。WhisperKit が残す111トークンより小さいので、WhisperKit が用語を途中で切る事は無い。
+  - `WhisperPrompt.tokens(terms:limit:encode:specialBegin:)`（純粋）は、新しい用語から古い方へたどる。用語を `、` でつないで先頭に空白を付け、`encode` した長さが60トークン以下の間だけ、用語を丸ごと足す。WhisperKit が残す111トークンより小さいので、WhisperKit が用語を途中で切る事は無い。
   - 結果は `LiveWhisperSession.transcribe` の `options.promptTokens = tokens; options.usePrefillPrompt = true` に入れる（`core/Sources/RecorderWhisper/WhisperSession.swift:29-34` の `DecodingOptions`）。WhisperKit の CLI と同じ符号化である（`core/.build/checkouts/WhisperKit/Sources/ArgmaxCLI/TranscribeCLI.swift:165-166`）。
-  - 見積もり（推定、未測定）: 日本語の用語1つが区切りを含めて8〜10トークンなら、1つの録音に入る用語は10〜12程度である。
+  - 上限を60にした理由: プロンプトは、1つの窓で decode できる223トークン（`TextDecoder.swift:580` の `Constants.maxTokenContext - 1`）からも引かれる。timestamp の前に上限に達した窓は、残りの音声を飛ばす（`SegmentSeeker.swift:141-147`）。100だと密に話した30秒の窓で発話が消える恐れがある（推定）。60なら1窓で約160トークン残る。
+  - 測定（large-v3 のトークナイザー）: 用語18件が88トークンで、1語あたり約5トークン。60トークンに入る用語は約12である。
 - **Cohere:** リクエストの値を無視する。`#if` もプロトコルの分割も要らない。ポートは文を運ぶだけで、使うかはエンジンが決める。
 - **録音中の経路には、わざとヒントを渡さない。**
   - Live transcript は表示のためだけの物である（ADR-0005）。
@@ -1204,7 +1205,7 @@ extension AppEnvironment {
     - ADR-0011 と実装が食い違ったら、ADR を直す。
 12. **Whisper のヒント。**
     - 変更:
-      - `TranscribeRequest.hint`、`WhisperPrompt.tokens`（上限100トークン）、`LiveWhisperSession` の `promptTokens`。
+      - `TranscribeRequest.hint`、`WhisperPrompt.tokens`（上限60トークン）、`LiveWhisperSession` の `promptTokens`。
       - `SegmentsFile.hint` と、`ReadingPolicy` の復唱を除く規則。
     - テスト: 偽のエンコーダーで、用語の境目で切る事、新しい物を残す事、復唱を除く規則。
     - 実機の確認: 無音を含む固定の録音で、ヒントの有無を比べる。

@@ -106,6 +106,22 @@ private func golden(_ name: String) throws -> String {
     #expect(try TimelineBuilder.build(tracks: .init(), offsets: .init()).isEmpty)
 }
 
+@Test func segmentsFileKeepsTheHintAndReadsFilesWrittenWithoutOne() throws {
+    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+    let before = Data(#"""
+    {"schemaVersion":2,"createdAt":"2026-12-04T00:00:00Z",
+     "transcriber":{"engine":"whisperkit","model":"m","language":"ja","chunking":"vad"},
+     "tracks":{"self":"transcribed"},
+     "segments":[{"id":"a","start":0,"end":1,"speaker":"self","text":"a","avgLogprob":0,"noSpeechProb":0,"compressionRatio":1}]}
+    """#.utf8)
+    let old = try decoder.decode(SegmentsFile.self, from: before)
+    #expect(old.hint == nil)
+    #expect(old.segments.map(\.id) == ["a"])
+    var file = old; file.hint = ["Kikimimi", "あそなす"]
+    #expect(try decoder.decode(SegmentsFile.self, from: encoder.encode(file)) == file)
+}
+
 @Test func readingPolicyNoSpeechRuleNeedsBothStrictConditions() {
     let policy = ReadingPolicy.standard
     #expect(policy.excludes(segment(logprob: -1.001, noSpeech: 0.601)))
@@ -136,6 +152,20 @@ private func golden(_ name: String) throws -> String {
     #expect(!ReadingPolicy.standard.excludes(segment("ありがとうございました。")))
     #expect(!ReadingPolicy.standard.excludes(segment("ご視聴ありがとうございました、と発言した理由です", logprob: -0.8)))
     #expect(!ReadingPolicy.standard.excludes(segment("ご視聴ありがとうございましたと言われた", logprob: -0.1)))
+}
+
+@Test func transcriptReaderDropsSegmentsThatOnlyRepeatTheHint() {
+    let echoes = ["Kikimimi、WhisperKit", "あそなす。Kikimimi。", "Kikimimi　WhisperKit", "Kikimimi，あそなす,WhisperKit",
+                  "Claude Code、Kikimimi", "Kikimimi、Kikimimi"]
+    let speech = ["Kikimimi", "Claude Code", "Kikimimiを使う、WhisperKit", "Kikimimi、WhisperKitです", "Claude、Kikimimi"]
+    let texts = echoes + speech
+    var file = transcriptFile(texts.enumerated().map { index, text in
+        segment(text, start: Double(index) * 10, end: Double(index) * 10 + 1, id: "\(index)")
+    })
+    file.hint = ["Kikimimi", "WhisperKit", "あそなす", "Claude Code"]
+    #expect(TranscriptReader.lines(from: file).map(\.text) == speech)
+    file.hint = nil
+    #expect(TranscriptReader.lines(from: file).map(\.text) == texts)
 }
 
 @Test func transcriptReaderCoalescesOnlyBelowGapAndSpanBoundaries() {
