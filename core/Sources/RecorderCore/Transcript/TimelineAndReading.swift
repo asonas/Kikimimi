@@ -95,10 +95,11 @@ public struct TranscriptLine: Sendable, Equatable, Identifiable {
 enum TranscriptReader {
     /// overlay edits -> filter -> coalesce. Pure.
     /// `includeHidden` also returns the lines an edit emptied, with empty text, so that a viewer can offer to restore them.
-    static func lines(from segments: [TimelineSegment], edits: [TranscriptEdit] = [],
+    static func lines(from file: SegmentsFile, overlay: TranscriptOverlay = .none,
                       policy: ReadingPolicy = .standard, includeHidden: Bool = false) -> [TranscriptLine] {
+        let segments = file.segments
         let known = Set(segments.map(\.id))
-        let locked = TranscriptEdits.active(edits).map { edit in
+        let locked = TranscriptEdits.active(overlay.edits).map { edit in
             (id: edit.id, replacement: edit.replacement, ids: Set(edit.replacement.segmentIDs),
              // False once a new transcription has replaced the segments the edit was made on.
              current: edit.replacement.segmentIDs.contains(where: known.contains))
@@ -172,7 +173,7 @@ enum TranscriptRenderer {
     /// DESIGN §6 format. Front matter values are emitted as YAML double-quoted scalars with escaping
     /// (company names may contain ':' '"' '#'). Labels: self -> "自分", remote -> "相手".
     /// Timestamp is HH:MM:SS from timeline start, floor-ed, hours not capped at 24.
-    static func render(meta: SessionMeta, segments: SegmentsFile, edits: [TranscriptEdit] = [],
+    static func render(meta: SessionMeta, segments: SegmentsFile, overlay: TranscriptOverlay = .none,
                        policy: ReadingPolicy = .standard) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -193,7 +194,7 @@ enum TranscriptRenderer {
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             lines += ["予定: \(heading(event.title))（\(formatter.string(from: event.start))〜\(formatter.string(from: event.end))）", ""]
         }
-        lines += TranscriptReader.lines(from: segments.segments, edits: edits, policy: policy).map {
+        lines += TranscriptReader.lines(from: segments, overlay: overlay, policy: policy).map {
             "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
         }
         return lines.joined(separator: "\n") + "\n"

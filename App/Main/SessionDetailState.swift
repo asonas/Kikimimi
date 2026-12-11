@@ -77,7 +77,7 @@ final class SessionDetailState {
             notes = SessionNoteRow.rows(notes: entries, references: records, meta: meta)
         }
         markdownAvailable = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
-        markdownBehindEdits = await store.transcriptIsBehindEdits(ref) || markdownWriteFailed
+        markdownBehindEdits = await store.transcriptIsBehindOverlay(ref) || markdownWriteFailed
         if let exported = meta?.export {
             let dates = ref.folder.exportInputs.compactMap {
                 try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate

@@ -362,25 +362,28 @@ public actor SessionStore {
         return file
     }
 
-    /// Read-only presentation of segments and edits using the same filtering/coalescing policy as Markdown.
+    /// Read-only presentation of segments and the overlay using the same filtering/coalescing policy as Markdown.
     /// Unlike Markdown, a line that an edit emptied is included, with empty text, so that it can be restored.
     /// nil means no segments file; malformed or unsupported files throw. Never parses or rewrites Markdown.
     public func transcriptLines(of ref: SessionRef) throws -> [TranscriptLine]? {
         guard let file = try segments(of: ref) else { return nil }
-        return TranscriptReader.lines(from: file.segments, edits: try edits(of: ref), includeHidden: true)
+        return TranscriptReader.lines(from: file, overlay: try overlay(of: ref), includeHidden: true)
     }
 
-    /// A line that does not decode is skipped: a crash can cut the last line short, and the edits before it must survive.
-    public func edits(of ref: SessionRef) throws -> [TranscriptEdit] {
-        guard FileManager.default.fileExists(atPath: ref.folder.edits.path) else { return [] }
+    /// The one place the overlay is read, from the folder each time: `appendEdit` renders with the overlay from before
+    /// the append and then with the one after it, so callers must not hold on to one.
+    /// A line of edits.jsonl that does not decode is skipped: a crash can cut the last line short, and the edits before
+    /// it must survive.
+    private func overlay(of ref: SessionRef) throws -> TranscriptOverlay {
+        guard FileManager.default.fileExists(atPath: ref.folder.edits.path) else { return .none }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try Data(contentsOf: ref.folder.edits).split(separator: 10).compactMap {
+        return TranscriptOverlay(edits: try Data(contentsOf: ref.folder.edits).split(separator: 10).compactMap {
             try? decoder.decode(TranscriptEdit.self, from: Data($0))
-        }
+        })
     }
 
-    /// A line that does not decode is skipped, as for `edits`: a crash can cut the last line short, and a newer build may
+    /// A line that does not decode is skipped, as for edits.jsonl: a crash can cut the last line short, and a newer build may
     /// have written a shape this one cannot read. The exchanges before it must survive.
     public func exchanges(of ref: SessionRef) throws -> [ChatExchange] {
         guard FileManager.default.fileExists(atPath: ref.folder.chat.path) else { return [] }
@@ -433,7 +436,7 @@ public actor SessionStore {
         encoder.dateEncodingStrategy = .iso8601
         try appendLine(encoder.encode(edit), to: ref.folder.edits)
         // From here on the edit is saved. transcript.md is derived from it, and `repairTranscript` can redo this step.
-        do { try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8), ref.folder.transcript) }
+        do { try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: try overlay(of: ref)).utf8), ref.folder.transcript) }
         catch { throw TranscriptEditError.markdownNotUpdated }
     }
 
@@ -444,22 +447,22 @@ public actor SessionStore {
     private func keepTranscriptUnlessRendered(_ ref: SessionRef, meta: SessionMeta, segments: SegmentsFile) throws {
         guard FileManager.default.fileExists(atPath: ref.folder.transcript.path) else { return }
         let existing = try Data(contentsOf: ref.folder.transcript)
-        if existing != Data(TranscriptRenderer.render(meta: meta, segments: segments, edits: try edits(of: ref)).utf8) {
+        if existing != Data(TranscriptRenderer.render(meta: meta, segments: segments, overlay: try overlay(of: ref)).utf8) {
             try atomicWrite(existing, ref.folder.transcriptBackup)
         }
     }
 
-    /// Brings a transcript.md that is behind the edits up to date, keeping the one it replaces as transcript.prev.md.
+    /// Brings a transcript.md that is behind the overlay up to date, keeping the one it replaces as transcript.prev.md.
     public func repairTranscript(_ ref: SessionRef) throws {
         let meta = try writableMeta(ref)
         guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
         try keepTranscriptUnlessRendered(ref, meta: meta, segments: file)
-        try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8), ref.folder.transcript)
+        try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: try overlay(of: ref)).utf8), ref.folder.transcript)
     }
 
-    /// True when there are edits and transcript.md is missing or was written before them, which happens when the write of
-    /// transcript.md after an edit failed. By modification time, not by content: transcript.md may have been edited by hand.
-    public func transcriptIsBehindEdits(_ ref: SessionRef) -> Bool {
+    /// True when the overlay has a file and transcript.md is missing or was written before it, which happens when the write
+    /// of transcript.md after an edit failed. By modification time, not by content: transcript.md may have been edited by hand.
+    public func transcriptIsBehindOverlay(_ ref: SessionRef) -> Bool {
         func modified(_ url: URL) -> Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
         guard let edits = modified(ref.folder.edits) else { return false }
         guard let transcript = modified(ref.folder.transcript) else { return true }
@@ -477,7 +480,7 @@ public actor SessionStore {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let segments = try encoder.encode(file)
-        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8)
+        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: try overlay(of: ref)).utf8)
         let previous = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
             ? try Data(contentsOf: ref.folder.transcript) : nil
         try Task.checkCancellation()
@@ -492,7 +495,7 @@ public actor SessionStore {
     public func rerenderTranscript(_ ref: SessionRef) throws {
         let meta = try writableMeta(ref)
         guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
-        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, edits: try edits(of: ref)).utf8)
+        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: try overlay(of: ref)).utf8)
         try Task.checkCancellation()
         try atomicWrite(markdown, ref.folder.transcript)
     }
@@ -532,7 +535,7 @@ public actor SessionStore {
             return NoteReferenceLine(url: url, title: record?.title, oneLine: record?.oneLine,
                                      timelineSeconds: note.timelineSeconds(in: meta))
         }
-        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, edits: try edits(of: ref), summary: summary, chat: try exchanges(of: ref), now: date, references: lines).utf8)
+        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, overlay: try overlay(of: ref), summary: summary, chat: try exchanges(of: ref), now: date, references: lines).utf8)
         try Task.checkCancellation()
         let base = noteBaseName(for: ref, meta: meta)
         let note: URL
