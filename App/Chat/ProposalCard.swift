@@ -72,12 +72,19 @@ struct ProposalCard: View {
         }
     }
 
+    /// What the vocabulary holds for these values, which is not always the card's own: a heard form the model proposed
+    /// for a new term may already belong to another one.
     private func summary(_ added: VocabularyProposal) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let owners = vocabulary.vocabulary.entries.filter { entry in
+            added.heard.isEmpty ? entry.term == added.term : added.heard.contains(where: entry.heard.contains)
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(added.heard.map { "「\($0)」" }.joined() + (added.heard.isEmpty ? "" : " → ") + "「\(added.term)」")
-                    .kikimimiText(.body)
-                if let note = added.note, !note.isEmpty { caption(note) }
+                ForEach(owners) { entry in
+                    let heard = entry.heard.filter(added.heard.contains)
+                    Text(heard.map { "「\($0)」" }.joined() + (heard.isEmpty ? "" : " → ") + "「\(entry.term)」").kikimimiText(.body)
+                    if let note = entry.note { caption(note) }
+                }
             }
             Spacer()
             Label("追加済み", systemImage: "checkmark").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
