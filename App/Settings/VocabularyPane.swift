@@ -111,6 +111,10 @@ struct VocabularyEntrySheet: View {
                 field("誤認識の表記", text: $heard, placeholder: "例: ききみみ、キキミミ",
                       help: "文字起こしに出た通りに、2文字以上で入力します。複数あるときは「、」で区切ります。")
                 field("メモ", text: $note, placeholder: "任意")
+                if isNew, let kept = store.vocabulary.keptNote(for: VocabularyProposal(term: term, heard: [], note: note)) {
+                    Text("「\(term.trimmingCharacters(in: .whitespaces))」は登録済みのため、メモは「\(kept)」のままです。変えるときは一覧の「編集」から変更してください。")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                }
             }
             if let error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger) }
             HStack {

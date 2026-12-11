@@ -81,6 +81,28 @@ private func refusal(_ body: () throws -> Void) -> VocabularyError? {
     #expect(vocabulary.vocabulary.entries.map(\.heard) == [["キキミミ", "ききみみ", "聞き耳"]])
 }
 
+@MainActor @Test func aNoteThatAddingWouldNotKeepIsKnownBeforeAdding() throws {
+    let file = try temporaryFile(), disk = Disk()
+    defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+    let vocabulary = store(file, disk)
+    try vocabulary.add(proposal("Kikimimi", ["ききみみ"], note: "製品名"), session: nil)
+    try vocabulary.add(proposal("Cohere"), session: nil)
+
+    let typed = proposal(" Kikimimi ", ["キキミミ"], note: "アプリ名")
+    #expect(vocabulary.vocabulary.keptNote(for: typed) == "製品名")
+    try vocabulary.add(typed, session: nil)
+    #expect(vocabulary.vocabulary.entries.first?.note == "製品名")
+    #expect(vocabulary.vocabulary.entries.first?.heard == ["ききみみ", "キキミミ"])
+
+    // Nothing is lost: the same note, no note, a new term, or an entry with no note yet, which takes the typed one
+    for unlost in [proposal("Kikimimi", note: " 製品名 "), proposal("Kikimimi", note: " "), proposal("asonas", note: "人名"),
+                   proposal("Cohere", note: "会社名")] {
+        #expect(vocabulary.vocabulary.keptNote(for: unlost) == nil, "\(unlost)")
+    }
+    try vocabulary.add(proposal("Cohere", note: "会社名"), session: nil)
+    #expect(vocabulary.vocabulary.entries.last?.note == "会社名")
+}
+
 @MainActor @Test func valuesThatBreakARuleAreRefusedAndNothingIsWritten() throws {
     let file = try temporaryFile(), disk = Disk()
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

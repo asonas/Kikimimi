@@ -156,9 +156,21 @@ extension Vocabulary {
         self.init(entries: entries.indices.compactMap { kept[$0] })
     }
 
+    /// The note that adding the proposal keeps instead of the one it brings: the entry for its term already has another.
+    /// Shown before adding, so a note the user typed is never dropped unseen. Replacing the note would instead let a
+    /// proposal overwrite what the user wrote.
+    public func keptNote(for proposal: VocabularyProposal) -> String? {
+        guard let brought = Self.note(proposal.note), let kept = entry(named: proposal.term)?.note, kept != brought else {
+            return nil
+        }
+        return kept
+    }
+
+    private func entry(named term: String) -> VocabularyEntry? { entries.first { $0.term == Self.trimmed(term) } }
+
     func adding(_ proposal: VocabularyProposal, session: UUID?, id: UUID, at now: Date) throws(VocabularyError)
         -> (vocabulary: Vocabulary, entry: VocabularyEntry) {
-        let existing = entries.first { $0.term == Self.trimmed(proposal.term) }
+        let existing = entry(named: proposal.term)
         let term = try checkedTerm(proposal.term, excluding: existing?.id)
         let heard = try checkedHeard(proposal.heard, term: term, excluding: existing?.id)
         var entry = existing ?? VocabularyEntry(id: id, term: term, heard: [], note: nil, session: session,
