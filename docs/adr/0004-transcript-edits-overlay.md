@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-04
+Accepted — 2026-12-04。2026-12-11、読む時に重ねる物に、用語集の置換の写しを足した（[ADR-0011](0011-vocabulary-replacement-snapshot.md)）。
 
 ## Context
 
