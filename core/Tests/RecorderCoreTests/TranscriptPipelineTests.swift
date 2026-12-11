@@ -106,6 +106,22 @@ private func golden(_ name: String) throws -> String {
     #expect(try TimelineBuilder.build(tracks: .init(), offsets: .init()).isEmpty)
 }
 
+@Test func segmentsFileKeepsTheHintAndReadsFilesWrittenWithoutOne() throws {
+    let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+    let encoder = JSONEncoder(); encoder.dateEncodingStrategy = .iso8601
+    let before = Data(#"""
+    {"schemaVersion":2,"createdAt":"2026-12-04T00:00:00Z",
+     "transcriber":{"engine":"whisperkit","model":"m","language":"ja","chunking":"vad"},
+     "tracks":{"self":"transcribed"},
+     "segments":[{"id":"a","start":0,"end":1,"speaker":"self","text":"a","avgLogprob":0,"noSpeechProb":0,"compressionRatio":1}]}
+    """#.utf8)
+    let old = try decoder.decode(SegmentsFile.self, from: before)
+    #expect(old.hint == nil)
+    #expect(old.segments.map(\.id) == ["a"])
+    var file = old; file.hint = ["Kikimimi", "あそなす"]
+    #expect(try decoder.decode(SegmentsFile.self, from: encoder.encode(file)) == file)
+}
+
 @Test func readingPolicyNoSpeechRuleNeedsBothStrictConditions() {
     let policy = ReadingPolicy.standard
     #expect(policy.excludes(segment(logprob: -1.001, noSpeech: 0.601)))

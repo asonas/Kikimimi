@@ -96,6 +96,9 @@ public struct SegmentsFile: Sendable, Equatable, Codable {
     public var tracks: PerTrack<TrackTranscriptionStatus>
     /// Sorted by `TimelineBuilder`'s total order. Unfiltered engine output.
     public var segments: [TimelineSegment]
+    /// The vocabulary terms the transcription offered the engine, oldest first. nil when there were none. Reading drops
+    /// a segment that only repeats them, which Whisper can do in silence.
+    public var hint: [String]? = nil
 }
 
 extension SegmentsFile {
@@ -112,6 +115,7 @@ extension SegmentsFile {
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         transcriber = try container.decode(TranscriberIdentity.self, forKey: .transcriber)
         tracks = try container.decode(PerTrack<TrackTranscriptionStatus>.self, forKey: .tracks)
+        hint = try container.decodeIfPresent([String].self, forKey: .hint)
         let version = schemaVersion
         // Schema 1 has no ids. Its files are never rewritten in place, so the array index is stable; the time of the
         // transcription keeps the ids of two transcriptions apart, which an edit relies on.
