@@ -413,7 +413,7 @@ approve(proposal):                                     // as edited on the card
   - 用語の節は根拠の*末尾*に置く。用語集が変わっても、キャッシュが外れるのは末尾だけである。
   - 関係する用語は、質問ではなく根拠から決めるので、質問ごとには変わらない。
   - OpenAI の自動のプロンプトキャッシュはリクエストのパラメーターを要らない（`prompt_cache_key` はわざと送らない）。ChatGPT の経路がキャッシュするかは分からないが、正しさには関係しない。
-- **メモの URL は一覧にするだけで、取り直さない。** 根拠には、最後の要約が references.json に書いた `title` と `oneLine` を付けて並べる。ページの本文は、チャットに貼った URL の分だけである。貼ったページは1回だけ取得してやり取りに保存し、そのやり取りが履歴の予算に入っている間は一緒に送る。
+- **メモの URL は一覧にするだけで、取り直さない。** 根拠には、最後の要約が references.json に書いた `title` と `oneLine` を付けて並べる。ページの本文は、チャットに貼った URL の分だけである。貼ったページは1回だけ取得してやり取りに保存し、そのやり取りが履歴の予算に入っている間は一緒に送る。後の質問が同じ URL を貼り直すと、取り直さずに保存したページを使い、その質問のやり取りにも写す。質問に付くページが、予算から外れた古いやり取りに頼らないためで、本文は写した分だけ重ねて送る。本文の無いページ（取得に失敗した、または取得を切っていた）は、次に貼られた時に取り直す。
 
 ### 用語の候補の出し方
 
@@ -784,7 +784,8 @@ public struct ChatExchange: Sendable, Equatable, Codable, Identifiable {
 }
 
 public enum ChatURLs {
-    /// http/https links anywhere in the text (NSDataDetector), distinct, in order, at most 10.
+    /// http/https links written out with their scheme anywhere in the text (NSDataDetector), distinct, in order, at most 10.
+    /// A bare domain is not one: the detector would turn it into a link nobody pasted.
     public static func extract(_ text: String) -> [URL] { fatalError("not implemented") }
 }
 ```
