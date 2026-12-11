@@ -18,7 +18,10 @@ struct SummaryPane: View {
             }))
             .accessibilityLabel("使う方法")
             if usesChatGPT { chatGPTSection } else { apiKeySection }
-            SettingsSection("要約に使うモデル") { SummaryModelPicker(env: env) }
+            SettingsSection("要約に使うモデル") {
+                SummaryModelPicker(env: env, title: "要約のモデル", selection: Binding(
+                    get: { env.settings.settings.summaryModel }, set: { env.settings.settings.summaryModel = $0 }))
+            }
             liveSummarySection
             SettingsSection("参照URL", accessory: {
                 HelpPopover(label: "参照URLの説明", lines: [
