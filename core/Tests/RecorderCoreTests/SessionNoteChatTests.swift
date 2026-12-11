@@ -83,6 +83,18 @@ private let proposedWords = [
     VocabularyProposal(term: "WhisperKit", heard: [], note: nil),
 ]
 
+@Test func noteWithAProposalOnlyAnswerAndAnExchangeWithNoAnswerMatchesGolden() throws {
+    let url = try #require(Bundle.module.url(forResource: "note-chat-proposals", withExtension: "md", subdirectory: "Fixtures"))
+    let expected = try String(contentsOf: url, encoding: .utf8)
+    let output = SessionNoteRenderer.render(
+        meta: chatMeta(), segments: chatSegments(), summary: nil, chat: [
+            exchange("ききみみとWhisperKitを登録して", "", proposals: proposedWords),
+            exchange("ありがとう", "", askedAt: "2026-11-10T04:08:00Z", answeredAt: "2026-11-10T04:08:10Z"),
+            exchange("次回はいつ?", "来週です。", askedAt: "2026-11-10T04:10:10Z", answeredAt: "2026-11-10T04:10:50Z"),
+        ], now: chatNow)
+    #expect(output == expected)
+}
+
 @Test func anAnswerOfOnlyProposalsShowsThemAsAListUnderTheAnswer() {
     let note = render(summary: nil, chat: [exchange("ききみみを登録して", "", proposals: proposedWords)])
     #expect(note.contains("""
