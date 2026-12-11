@@ -14,6 +14,7 @@ import RecorderSummary
 final class AppEnvironment {
     let settings: SettingsStore
     let store: SessionStore
+    let vocabulary: VocabularyStore
     let readiness: ReadinessModel
     let recorder: RecordingController
     let transcription: TranscriptionService
@@ -113,6 +114,7 @@ final class AppEnvironment {
         _ = AppDelegate.launchMode
         let settings = SettingsStore()
         let store = SessionStore(root: settings.settings.recordingsRoot ?? support.appendingPathComponent("Recordings"))
+        let vocabulary = VocabularyStore(file: support.appendingPathComponent("vocabulary.json"))
         let finalizer = SessionFinalizer(store: store, audio: LiveAudio.finalizer())
         #if DEBUG
         let value = ProcessInfo.processInfo.environment["IR_MODEL_VARIANT"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -161,16 +163,16 @@ final class AppEnvironment {
             await readiness.refresh()
             recovery.refs = refs
         }
-        return AppEnvironment(settings: settings, store: store, readiness: readiness,
+        return AppEnvironment(settings: settings, store: store, vocabulary: vocabulary, readiness: readiness,
             recorder: recorder, transcription: transcription, live: live, liveSummary: liveSummary, bridge: bridge,
             launched: launched, modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
     }
 
-    private init(settings: SettingsStore, store: SessionStore, readiness: ReadinessModel,
+    private init(settings: SettingsStore, store: SessionStore, vocabulary: VocabularyStore, readiness: ReadinessModel,
                  recorder: RecordingController, transcription: TranscriptionService, live: LiveTranscription,
                  liveSummary: LiveSummary, bridge: LiveSummaryBridge, launched: Task<Void, Never>,
                  modelVariant: String, modelVariantOverridden: Bool, recovery: RecoveredSessions) {
-        self.settings = settings; self.store = store; self.readiness = readiness
+        self.settings = settings; self.store = store; self.vocabulary = vocabulary; self.readiness = readiness
         self.recorder = recorder; self.transcription = transcription; self.live = live; self.launched = launched
         self.liveSummary = liveSummary
         self.modelVariant = modelVariant; self.modelVariantOverridden = modelVariantOverridden
