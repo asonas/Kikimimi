@@ -13,6 +13,8 @@ public protocol ChatResponder: Sendable {
 /// Everything one question sends, gathered from the session folder right before sending.
 public struct ChatRequest: Sendable, Equatable {
     public let materials: SessionMaterials
+    /// Already narrowed by `Vocabulary.relevant(to:)` to the entries this recording mentions.
+    public let vocabulary: [VocabularyEntry]
     /// Every saved exchange, oldest first. The responder decides how many fit.
     public let history: [ChatExchange]
     public let question: String
@@ -20,8 +22,10 @@ public struct ChatRequest: Sendable, Equatable {
     /// recording.
     public let pages: [ChatPage]
 
-    public init(materials: SessionMaterials, history: [ChatExchange], question: String, pages: [ChatPage] = []) {
-        self.materials = materials; self.history = history; self.question = question; self.pages = pages
+    public init(materials: SessionMaterials, vocabulary: [VocabularyEntry] = [], history: [ChatExchange], question: String,
+                pages: [ChatPage] = []) {
+        self.materials = materials; self.vocabulary = vocabulary; self.history = history; self.question = question
+        self.pages = pages
     }
 }
 

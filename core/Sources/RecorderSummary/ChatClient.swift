@@ -31,8 +31,9 @@ public struct ChatClient: ChatResponder {
             do {
                 let text = try await responses.respond(
                     instructions: ChatPrompt.instructions, input: ChatPrompt.input(for: request), model: model,
-                    tokenSource: tokenSource, onText: { continuation.yield(.text($0)) })
-                continuation.yield(.finished(ChatReply(text: text, model: model)))
+                    tokenSource: tokenSource, onText: { continuation.yield(.text(ChatReplyParser.visible(streaming: $0))) })
+                let (answer, proposals) = ChatReplyParser.split(text)
+                continuation.yield(.finished(ChatReply(text: answer, model: model, proposals: proposals)))
                 continuation.finish()
             } catch { continuation.finish(throwing: error) }
         }
@@ -48,6 +49,7 @@ public struct ChatClient: ChatResponder {
             ChatExchange(id: $0.id, askedAt: $0.askedAt, answeredAt: $0.answeredAt, question: $0.question, pages: bare($0.pages),
                          answer: $0.answer, model: $0.model, proposals: $0.proposals)
         }
-        return ChatRequest(materials: request.materials, history: history, question: request.question, pages: bare(request.pages))
+        return ChatRequest(materials: request.materials, vocabulary: request.vocabulary, history: history,
+                           question: request.question, pages: bare(request.pages))
     }
 }
