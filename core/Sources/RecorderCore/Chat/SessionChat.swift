@@ -31,10 +31,15 @@ public enum ChatProgress: Sendable, Equatable {
 }
 
 public struct ChatReply: Sendable, Equatable {
+    /// The visible answer, without the proposal section.
     public let text: String
     public let model: String
+    /// Read from the answer's proposal section.
+    public let proposals: [VocabularyProposal]
 
-    public init(text: String, model: String) { self.text = text; self.model = model }
+    public init(text: String, model: String, proposals: [VocabularyProposal] = []) {
+        self.text = text; self.model = model; self.proposals = proposals
+    }
 }
 
 public enum ChatError: Error, Sendable, Equatable, LocalizedError {

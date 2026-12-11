@@ -59,13 +59,54 @@ private func lines(of url: URL) throws -> [String] {
     try await store.appendExchange(ref, before)
     try await store.appendExchange(ref, newer)
     let saved = try lines(of: ref.folder.chat)
-    let fromANewerBuild = saved[1].replacingOccurrences(of: #""model":"#, with: #""proposals":[{"term":"Kikimimi"}],"model":"#)
+    let fromANewerBuild = saved[1].replacingOccurrences(of: #""model":"#, with: #""rating":{"stars":5},"model":"#)
     #expect(fromANewerBuild != saved[1])
     let text = [saved[0], "not json at all", #"{"id":"6A1E0C55-0000-0000-0000-000000000000","question":"key missing"}"#, fromANewerBuild]
     try Data((text.joined(separator: "\n") + "\n").utf8).write(to: ref.folder.chat)
     try await store.appendExchange(ref, after)
 
     #expect(try await store.exchanges(of: ref) == [before, newer, after])
+}
+
+@Test func anExchangeKeepsTheProposalsOfItsAnswer() async throws {
+    let (store, ref, lease, root) = try await chatSession()
+    defer { try? FileManager.default.removeItem(at: root) }
+    lease.release()
+    let proposed = ChatExchange(id: UUID(), askedAt: Date(timeIntervalSince1970: 1_000), answeredAt: Date(timeIntervalSince1970: 1_019),
+                                question: "用語は?", pages: [], answer: "製品名の誤認識があります", model: "m",
+                                proposals: [VocabularyProposal(term: "Kikimimi", heard: ["ききみみ", "キキミミ"], note: "製品名"),
+                                            VocabularyProposal(term: "WhisperKit", heard: [], note: nil)])
+    try await store.appendExchange(ref, proposed)
+
+    #expect(try await store.exchanges(of: ref) == [proposed])
+}
+
+@Test func aLineSavedBeforeProposalsExistedIsReadWithNone() async throws {
+    let (store, ref, lease, root) = try await chatSession()
+    defer { try? FileManager.default.removeItem(at: root) }
+    lease.release()
+    let line = #"{"answer":"来週の金曜です","answeredAt":"2026-12-10T05:03:19Z","askedAt":"2026-12-10T05:03:00Z","#
+        + #""id":"6A1E0C55-1111-2222-3333-444455556666","model":"gpt-6.1-sol","pages":[],"question":"決まった事は?"}"#
+    try Data((line + "\n").utf8).write(to: ref.folder.chat)
+
+    let read = try await store.exchanges(of: ref)
+    #expect(read.map(\.question) == ["決まった事は?"])
+    #expect(read.map(\.answer) == ["来週の金曜です"])
+    #expect(read.first?.proposals == [])
+}
+
+@Test func proposalsThisBuildCannotReadCostTheCardsAndNotTheExchange() async throws {
+    let (store, ref, lease, root) = try await chatSession()
+    defer { try? FileManager.default.removeItem(at: root) }
+    lease.release()
+    let saved = exchange("質問", answer: "回答")
+    try await store.appendExchange(ref, saved)
+    let line = try lines(of: ref.folder.chat)[0]
+        .replacingOccurrences(of: #""proposals":[]"#, with: #""proposals":[{"term":"Kikimimi","forms":{"heard":"ききみみ"}}]"#)
+    #expect(line.contains("forms"))
+    try Data((line + "\n").utf8).write(to: ref.folder.chat)
+
+    #expect(try await store.exchanges(of: ref) == [saved])
 }
 
 // The line a crash cut short, and then the next exchange written after it

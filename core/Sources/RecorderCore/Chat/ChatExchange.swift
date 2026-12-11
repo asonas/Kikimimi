@@ -23,14 +23,34 @@ public struct ChatExchange: Sendable, Equatable, Codable, Identifiable {
     public let answeredAt: Date
     public let question: String
     public let pages: [ChatPage]
+    /// What the user saw. Never holds the proposal section, so the history sent back to the model does not either.
     public let answer: String
     public let model: String
+    /// As the model proposed them. Values edited on the card go to the vocabulary only, and whether one was added is
+    /// read from the vocabulary.
+    public let proposals: [VocabularyProposal]
 
     /// The dates are cut to whole seconds, which is all the file keeps, so an exchange equals itself read back.
-    public init(id: UUID, askedAt: Date, answeredAt: Date, question: String, pages: [ChatPage], answer: String, model: String) {
+    public init(id: UUID, askedAt: Date, answeredAt: Date, question: String, pages: [ChatPage], answer: String, model: String,
+                proposals: [VocabularyProposal] = []) {
         self.id = id
         self.askedAt = Date(timeIntervalSince1970: askedAt.timeIntervalSince1970.rounded(.down))
         self.answeredAt = Date(timeIntervalSince1970: answeredAt.timeIntervalSince1970.rounded(.down))
-        self.question = question; self.pages = pages; self.answer = answer; self.model = model
+        self.question = question; self.pages = pages; self.answer = answer; self.model = model; self.proposals = proposals
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, askedAt, answeredAt, question, pages, answer, model, proposals }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try container.decode(UUID.self, forKey: .id),
+                  askedAt: try container.decode(Date.self, forKey: .askedAt),
+                  answeredAt: try container.decode(Date.self, forKey: .answeredAt),
+                  question: try container.decode(String.self, forKey: .question),
+                  pages: try container.decode([ChatPage].self, forKey: .pages),
+                  answer: try container.decode(String.self, forKey: .answer),
+                  model: try container.decode(String.self, forKey: .model),
+                  // Losing the cards is better than skipping the question and answer with them
+                  proposals: (try? container.decodeIfPresent([VocabularyProposal].self, forKey: .proposals)) ?? [])
     }
 }
