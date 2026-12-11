@@ -43,20 +43,8 @@ struct SessionSummaryView: View {
             }
         }
         .sheet(isPresented: $confirming) {
-            MainSheet {
-                Text("録音の内容を送信して要約します").kikimimiText(.heading)
-                Text("この録音の\(sendContents)をOpenAIへ送信します。\n音声ファイルは送信しません。").kikimimiText(.body)
-                Text("次回からは「要約を作成」を押すと送信します。")
-                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                HStack {
-                    Button("キャンセル") { confirming = false }.buttonStyle(KikimimiButtonStyle.secondary)
-                    Spacer()
-                    Button("送信して要約を作成") {
-                        env.settings.settings.summaryConsent = true; confirming = false; start()
-                    }
-                    .buttonStyle(KikimimiButtonStyle.primary).disabled(unavailableReason != nil)
-                }
-            }
+            SendConsentSheet(env: env, purpose: .summary, canConfirm: unavailableReason == nil,
+                             close: { confirming = false }, confirmed: start)
         }
         .task(id: ref) {
             env.summaryCredentials.refresh()
