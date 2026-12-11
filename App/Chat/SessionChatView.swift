@@ -221,12 +221,13 @@ private struct PageChip: View {
                 Image(systemName: "link").imageScale(.small)
                 Text(label).lineLimit(1).truncationMode(.tail)
             }
-            .frame(maxWidth: 360, alignment: .leading)
             .kikimimiText(.small)
             .foregroundStyle(wasRead ? KikimimiColor.ink : KikimimiColor.secondary)
             .padding(.horizontal, 10)
             .background(KikimimiColor.paper, in: Capsule())
             .overlay { Capsule().strokeBorder(KikimimiColor.line, lineWidth: 1) }
+            // Outside the capsule: a frame inside it would stretch every chip to the cap, whatever its label
+            .frame(maxWidth: 360, alignment: .leading)
         }
         .buttonStyle(.plain)
         .help(wasRead ? page.url.absoluteString : "ページの本文は送っていません。URLだけを送りました。\n\(page.url.absoluteString)")
