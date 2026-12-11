@@ -11,6 +11,7 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
     case http(status: Int, message: String)
     case responseFailed(String)
     case incompleteStream
+    case tooLong
     case invalidStream
     case chatGPT(code: String, param: String?)
 
@@ -19,10 +20,11 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
         case .invalidKey: "APIキーが無効です。設定で確認してください"
         case .signInAgain: "再度サインインしてください"
         case .rateLimited(let code): "リクエスト回数または利用量の上限に達しました" + (code.map { "（\($0)）" } ?? "")
-        case .http(let status, let message): "要約APIエラー（\(status)）: \(message)"
-        case .responseFailed(let message): "要約に失敗しました: \(message)"
-        case .incompleteStream: "要約の受信が完了する前に接続が終了しました"
-        case .invalidStream: "要約の応答を読み取れませんでした"
+        case .http(let status, let message): "APIエラー（\(status)）: \(message)"
+        case .responseFailed(let message): "生成に失敗しました: \(message)"
+        case .incompleteStream: "応答の受信が完了する前に接続が終了しました"
+        case .tooLong: "送る内容が、選んでいるモデルに一度に送れる長さを超えています"
+        case .invalidStream: "応答を読み取れませんでした"
         case .chatGPT(let code, let param):
             switch code {
             case "subscription_sharing_usage_limit_exceeded": "ChatGPT プランの利用上限に達しました。chatgpt.com/settings/usage で確認できます。"
@@ -30,12 +32,13 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
             case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable": "一時的に使えません。しばらくしてからお試しください。"
             case "subscription_sharing_invalid_user": "再度サインインしてください"
             case "subscription_sharing_unsupported_capability": "未対応の機能が指定されました（\(param ?? "不明なパラメータ")）"
-            default: "ChatGPT の要約に失敗しました"
+            default: "ChatGPT での生成に失敗しました"
             }
         }
     }
 
-    static func chatGPTError(code: String?, param: String?) -> SummaryError? {
+    static func knownError(code: String?, param: String?) -> SummaryError? {
+        if code == "context_length_exceeded" { return .tooLong }
         guard let code, ["subscription_sharing_usage_limit_exceeded", "subscription_sharing_user_not_eligible",
                          "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable",
                          "subscription_sharing_invalid_user", "subscription_sharing_unsupported_capability"].contains(code) else { return nil }
@@ -44,7 +47,7 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
 
     static func httpFailure(status: Int, data: Data, unauthorized: SummaryError = .invalidKey) -> SummaryError {
         let error = try? JSONDecoder().decode(ErrorBody.self, from: data).error
-        if let mapped = chatGPTError(code: error?.code, param: error?.param) { return mapped }
+        if let mapped = knownError(code: error?.code, param: error?.param) { return mapped }
         if status == 401 { return unauthorized }
         if status == 429 { return .rateLimited(code: error?.code) }
         return .http(status: status, message: error?.message ?? "応答を確認できませんでした")
@@ -58,6 +61,21 @@ public struct SummaryHTTPResponse: Sendable {
 
     public init(status: Int, body: AsyncThrowingStream<Data, any Error>, cancel: @escaping @Sendable () -> Void = {}) {
         self.status = status; self.body = body; self.cancel = cancel
+    }
+}
+
+/// One input item of a Responses request. The request resends the whole conversation on every call (`store: false`), and the
+/// API names the content type by who spoke: the user's text is `input_text`, the model's earlier answer is `output_text`.
+/// Internal: callers outside RecorderSummary never see how a conversation is encoded.
+enum ResponsesMessage: Sendable, Equatable {
+    case user(String)
+    case assistant(String)
+
+    var item: [String: Any] {
+        switch self {
+        case .user(let text): ["role": "user", "content": [["type": "input_text", "text": text]]]
+        case .assistant(let text): ["role": "assistant", "content": [["type": "output_text", "text": text]]]
+        }
     }
 }
 
@@ -92,24 +110,33 @@ public struct ResponsesClient: Sendable {
 
     func request(transcript: String, model: String, token: String,
                  instructions: String = SummaryPrompt.instructions) throws -> URLRequest {
+        try request(instructions: instructions, input: [.user(transcript)], model: model, token: token)
+    }
+
+    func request(instructions: String, input: [ResponsesMessage], model: String, token: String) throws -> URLRequest {
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model, "instructions": instructions,
-            "input": [["role": "user", "content": [["type": "input_text", "text": transcript]]]],
+            "input": input.map(\.item),
             "store": false, "stream": true
         ])
         return request
     }
 
-    public func summarize(transcript: String, model: String, tokenSource: any BearerTokenSource,
-                          instructions: String = SummaryPrompt.instructions) async throws -> String {
+    /// The one path every Responses request takes, streaming or not.
+    ///
+    /// `onText` receives the whole output so far (cumulative, not only the new delta) after every delta, in order, on the
+    /// calling task. A caller replaces what it shows instead of appending. Returns the full text once
+    /// `response.completed` arrives; failed, incomplete and error events throw instead.
+    func respond(instructions: String, input: [ResponsesMessage], model: String, tokenSource: any BearerTokenSource,
+                 onText: @Sendable (String) -> Void) async throws -> String {
         try Task.checkCancellation()
         let token = try await tokenSource.bearerToken()
         try Task.checkCancellation()
-        let response = try await transport(request(transcript: transcript, model: model, token: token, instructions: instructions))
+        let response = try await transport(request(instructions: instructions, input: input, model: model, token: token))
         defer { response.cancel() }
         return try await withTaskCancellationHandler {
             guard (200..<300).contains(response.status) else {
@@ -118,13 +145,27 @@ public struct ResponsesClient: Sendable {
                 throw SummaryError.httpFailure(status: response.status, data: data)
             }
             var parser = SummarySSEParser()
+            var output = ""
             for try await chunk in response.body {
                 try Task.checkCancellation()
-                if let result = try parser.append(chunk) { return result }
+                for event in try parser.append(chunk) {
+                    switch event {
+                    case .delta(let delta):
+                        output += delta
+                        onText(output)
+                    case .completed: return output
+                    }
+                }
             }
             try Task.checkCancellation()
             throw SummaryError.incompleteStream
         } onCancel: { response.cancel() }
+    }
+
+    public func summarize(transcript: String, model: String, tokenSource: any BearerTokenSource,
+                          instructions: String = SummaryPrompt.instructions) async throws -> String {
+        try await respond(instructions: instructions, input: [.user(transcript)], model: model, tokenSource: tokenSource,
+                          onText: { _ in })
     }
 
     public func summarize(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> String {
@@ -143,16 +184,25 @@ private struct SummarySSEParser {
     private var line = Data()
     private var data: [String] = []
     private var eventName = ""
-    private var output = ""
 
-    mutating func append(_ chunk: Data) throws -> String? {
+    enum Event: Equatable {
+        case delta(String)
+        case completed
+    }
+
+    /// Events in the order they ended in `chunk`. Stops at `.completed`: whatever follows it is not read.
+    mutating func append(_ chunk: Data) throws -> [Event] {
+        var events: [Event] = []
         for byte in chunk {
             if byte == 10 {
                 guard var text = String(data: line, encoding: .utf8) else { throw SummaryError.invalidStream }
                 line.removeAll(keepingCapacity: true)
                 if text.hasSuffix("\r") { text.removeLast() }
                 if text.isEmpty {
-                    if let result = try dispatch() { return result }
+                    if let event = try dispatch() {
+                        events.append(event)
+                        if event == .completed { return events }
+                    }
                 } else if text.hasPrefix("data:") {
                     var value = String(text.dropFirst(5))
                     if value.hasPrefix(" ") { value.removeFirst() }
@@ -162,10 +212,10 @@ private struct SummarySSEParser {
                 }
             } else { line.append(byte) }
         }
-        return nil
+        return events
     }
 
-    private mutating func dispatch() throws -> String? {
+    private mutating func dispatch() throws -> Event? {
         defer { data.removeAll(keepingCapacity: true); eventName = "" }
         guard !data.isEmpty else { return nil }
         let payload = data.joined(separator: "\n")
@@ -186,11 +236,11 @@ private struct SummarySSEParser {
         switch event.type ?? eventName {
         case "response.output_text.delta":
             guard let delta = event.delta else { throw SummaryError.invalidStream }
-            output += delta
-        case "response.completed": return output
+            return .delta(delta)
+        case "response.completed": return .completed
         case "response.failed", "error":
             let error = event.response?.error ?? event.error ?? APIError(message: event.message, code: event.code, param: event.param)
-            if let mapped = SummaryError.chatGPTError(code: error.code, param: error.param) { throw mapped }
+            if let mapped = SummaryError.knownError(code: error.code, param: error.param) { throw mapped }
             throw SummaryError.responseFailed(error.message ?? "生成が完了しませんでした")
         case "response.incomplete": throw SummaryError.incompleteStream
         default: break
