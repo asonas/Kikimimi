@@ -216,7 +216,7 @@ SummaryModelPicker(env: env, title: "チャットのモデル", selection: $sett
 - **「この録音は用語集に遅れているか」。**
   - Edit でない行について、`apply(この Session の規則, 生の文)` と `apply(今の規則, 生の文)` を比べる。規則が違っても、見える行が変わらなければ遅れていない。
   - どちらも導いた値である。`segments.json`、`edits.jsonl`、`replacements.json` の更新時刻と、用語集の規則のどれかが変わった時だけ計算し直す。`edits.jsonl` も入れるのは、Edit が、新しい規則の当たる唯一の行を Edit の行にする事があるからである。
-- **Whisper のヒント。** `vocabulary.hint` で、用語を `updatedAt` の古い順に並べ、新しい物を末尾に置く。WhisperKit は末尾を残す。
+- **Whisper のヒント。** `vocabulary.hint` で、用語を `updatedAt` の古い順に並べ、新しい物を末尾に置く。WhisperKit は末尾を残す。録音後の書き起こしは、その前に、録音から抜き出した語を置く（[ADR-0013](../adr/0013-session-terms-before-vocabulary.md)）。
 
 ### 保存の形式
 
@@ -253,14 +253,14 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 - **新しい `schemaVersion`** は、`references.json` と同じく読み込みを失敗させる。`applyRules` はそのファイルを上書きしない。
 - `protected` は、どれかの `from` を含む用語である。正しい語はそれ自身として一致し、書き換わらない。例: `from: "kinar" -> "kinari"` なら `"kinari"` が `protected` に入る。
 
-**`segments.json`** に、省略できるキーを1つ足す。`schemaVersion` は2のままで、古いビルドは知らないキーを無視する。
+**`segments.json`** に、省略できるキーを2つ足す。`schemaVersion` は2のままで、古いビルドは知らないキーを無視する。
 
 ```json
 {"schemaVersion":2, "createdAt":"…", "transcriber":{…}, "tracks":{…}, "segments":[…],
- "hint":["kinari","Kikimimi"]}
+ "hint":["kinari","Kikimimi"], "sessionTerms":["Tsukimino"]}
 ```
 
-`hint` は出所の記録で、Core がエンジンに渡した用語である。プロンプトの入る所が無いエンジン（Cohere）は無視し、それは `transcriber.engine` で分かる。Reading policy のヒントの復唱を除く規則も、これを読む。
+どちらも出所の記録で、Core がエンジンに渡した語である。`hint` は用語集の用語で、`sessionTerms` は録音から抜き出した語である（ADR-0013）。エンジンには `sessionTerms` の後に `hint` を続けて渡した。プロンプトの入る所が無いエンジン（Cohere）は無視し、それは `transcriber.engine` で分かる。Reading policy のヒントの復唱を除く規則は、`hint` だけを読む。
 
 **`vocabulary.json`（`~/Library/Application Support/Kikimimi/vocabulary.json`、グローバル、原子的に書く JSON）。**
 
@@ -289,7 +289,8 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 | `core/Sources/RecorderCore/Storage/SessionStore.swift` | `materials`、`exchanges` / `appendExchange` / `clearChat`、`rules` / `applyRules`、`occurrences`、`vocabularyIsBehind`、`transcriptIsBehindOverlay`、`saveTranscription(rules:)` への変更 |
 | `core/Sources/RecorderCore/Domain/Session.swift` | `SessionFolder.chat`、`.replacements`、`exportInputs` |
 | `core/Sources/RecorderCore/Readiness/SettingsAndSilence.swift` | `Settings.chatModel` |
-| `core/Sources/RecorderCore/Transcript/Transcriber.swift` | `TranscribeRequest.hint`。`TranscriptionService(vocabulary:)` がジョブの開始時にヒントと規則を一緒に写す |
+| `core/Sources/RecorderCore/Transcript/Transcriber.swift` | `TranscribeRequest.hint`。`TranscriptionService(vocabulary:)` がジョブの開始時にヒントと規則を一緒に写し、録音から抜き出した語をヒントの前に置く |
+| `core/Sources/RecorderCore/Transcript/SessionTerms.swift` | `SessionTerms.extract`（純粋）。予定、参加者、メモ、URL から語を抜き出す規則 |
 | `core/Sources/RecorderCore/Transcript/SessionNoteRenderer.swift` | 要約の直後の `## チャット` の節 |
 | `core/Sources/RecorderSummary/ResponsesClient.swift` | 差分を出す1つの SSE パーサー。internal な `ResponsesMessage`、`respond(…onText:)`。`summarize` をその上に作り直す。`SummaryError.tooLong`。文言を要約に限らない物にする |
 | `core/Sources/RecorderSummary/ChatPrompt.swift` | instructions、根拠の文、履歴の予算、履歴の送り方（唯一の切り替え点） |
@@ -454,11 +455,12 @@ approve(proposal) -> Approval:                         // as edited on the card
 ### Whisper のヒント
 
 - **Core:**
-  - `TranscribeRequest.hint: [String]` は `vocabulary.hint` で、用語（誤認識の表記ではない）を `updatedAt` の古い順に並べた物である。新しい物が末尾に来る。
-  - ジョブの開始時に、置換の規則と一緒に写す。2つは常に同じ時点の用語集から来る。
-  - `segments.json` の `hint` に記録する。
+  - `TranscribeRequest.hint: [String]` は、大事な語ほど末尾に来る語の列である。録音から抜き出した語（`SessionTerms.extract`）を前に、`vocabulary.hint` を後ろに置く。`vocabulary.hint` は、用語（誤認識の表記ではない）を `updatedAt` の古い順に並べた物で、新しい物が末尾に来る。決定の理由は [ADR-0013](../adr/0013-session-terms-before-vocabulary.md) にある。
+  - 抜き出した語は、予定の説明、入力した URL、メモ、参加者、予定のタイトルの順で、後ろほど大事である。用語集の用語と同じ語は除く。URL は取得せず、ホストとパスの語だけを使う。
+  - ジョブの開始時に、用語集の用語を置換の規則と一緒に写す。2つは常に同じ時点の用語集から来る。抜き出した語も、ジョブの開始時の予定とメモから取る。予定の説明と参加者は、録音を始める時に `meta.json` の `SessionEvent` へ写した物である。
+  - `segments.json` の `hint` に用語集の用語を、`sessionTerms` に抜き出した語を記録する。
 - **RecorderWhisper:**
-  - `WhisperPrompt.tokens(terms:limit:encode:specialBegin:)`（純粋）は、新しい用語から古い方へたどる。用語を `、` でつないで先頭に空白を付け、`encode` した長さが60トークン以下の間だけ、用語を丸ごと足す。WhisperKit が残す111トークンより小さいので、WhisperKit が用語を途中で切る事は無い。
+  - `WhisperPrompt.tokens(terms:limit:encode:specialBegin:)`（純粋）は、末尾の語から前へたどる。語を `、` でつないで先頭に空白を付け、`encode` した長さが60トークン以下の間だけ、語を丸ごと足す。WhisperKit が残す111トークンより小さいので、WhisperKit が語を途中で切る事は無い。上限は抜き出した語と用語集の用語で分け合い、長すぎれば抜き出した語の前の方から落ちる。
   - 結果は `LiveWhisperSession.transcribe` の `options.promptTokens = tokens; options.usePrefillPrompt = true` に入れる（`core/Sources/RecorderWhisper/WhisperSession.swift:29-34` の `DecodingOptions`）。WhisperKit の CLI と同じ符号化である（`core/.build/checkouts/WhisperKit/Sources/ArgmaxCLI/TranscribeCLI.swift:165-166`）。
   - 上限を60にした理由: プロンプトは、1つの窓で decode できる223トークン（`TextDecoder.swift:580` の `Constants.maxTokenContext - 1`）からも引かれる。timestamp の前に上限に達した窓は、残りの音声を飛ばす（`SegmentSeeker.swift:141-147`）。100だと密に話した30秒の窓で発話が消える恐れがある（推定）。60なら1窓で約160トークン残る。
   - 測定（large-v3 のトークナイザー）: 用語18件が88トークンで、1語あたり約5トークン。60トークンに入る用語は約12である。
@@ -470,6 +472,7 @@ approve(proposal) -> Approval:                         // as edited on the card
 - **復唱を除く規則:**
   - Whisper は無音の部分でプロンプトの文を出す事がある。`ReadingPolicy.excludes` に規則を1つ足す。Segment の文を `、,，。` と空白で分け、2つ以上の断片があり、そのすべてがヒントの用語なら、その Segment を除く。
   - この規則は `SegmentsFile.hint` を読む。`TranscriptReader.lines` が `SegmentsFile` を取るのはこのためである。
+  - 抜き出した語（`SegmentsFile.sessionTerms`）は読まない。利用者が確かめた語ではなく、それだけでできた発話を復唱として隠すと、利用者は失った事に気付けない。そのため、抜き出した語を含む復唱は除かれずに残る（ADR-0013）。
   - ADR-0004 が見込む通り、読む時の規則なので、書き起こし直さずに調整できる。
 
 ### 同意と送る物
