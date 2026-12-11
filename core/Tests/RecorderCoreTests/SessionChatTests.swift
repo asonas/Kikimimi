@@ -4,10 +4,13 @@ import Testing
 
 private let askedAt = Date(timeIntervalSince1970: 5_000)
 
-/// Stands in for the provider. Each `answer` call is one stream, which the test drives by hand unless `autoReply` is set.
+/// Stands in for the provider and the web. Each `answer` call is one stream, which the test drives by hand unless
+/// `autoReply` is set. `fetch` reads every page, with a title and a text of its own, unless `fetchHandler` says otherwise.
 private final class FakeResponder: ChatResponder, @unchecked Sendable {
     private let lock = NSLock()
     private var calls: [ChatRequest] = []
+    private var fetched: [[URL]] = []
+    private var handler: (@Sendable ([URL]) async throws -> [ChatPage])?
     private var streams: [AsyncThrowingStream<ChatProgress, any Error>.Continuation] = []
     private var ended = 0
     private var reply: String?
@@ -19,8 +22,20 @@ private final class FakeResponder: ChatResponder, @unchecked Sendable {
         get { lock.withLock { reply } }
         set { lock.withLock { reply = newValue } }
     }
+    /// What each `fetch` was asked for, in order.
+    var fetches: [[URL]] { lock.withLock { fetched } }
+    var fetchHandler: (@Sendable ([URL]) async throws -> [ChatPage])? {
+        get { lock.withLock { handler } }
+        set { lock.withLock { handler = newValue } }
+    }
 
-    func fetch(_ urls: [URL]) async throws -> [ChatPage] { urls.map { ChatPage(url: $0) } }
+    func fetch(_ urls: [URL]) async throws -> [ChatPage] {
+        lock.withLock { fetched.append(urls) }
+        if let handler = fetchHandler { return try await handler(urls) }
+        return urls.map { Self.page($0) }
+    }
+
+    static func page(_ url: URL) -> ChatPage { ChatPage(url: url, title: "題 \(url.lastPathComponent)", text: "本文 \(url.lastPathComponent)") }
 
     func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error> {
         let (stream, continuation) = AsyncThrowingStream<ChatProgress, any Error>.makeStream()
@@ -65,6 +80,24 @@ private final class SendGate: @unchecked Sendable {
 }
 
 @MainActor private final class Counter { var value = 0 }
+
+/// Holds a fetch until the test lets it go. A fetch that is cancelled meanwhile notes it, and goes on as one that ignores
+/// the cancellation would.
+private final class Latch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var cancelled = false
+    var wasCancelled: Bool { lock.withLock { cancelled } }
+    func open() { lock.withLock { isOpen = true } }
+    func wait() async {
+        while !lock.withLock({ isOpen }) {
+            do { try await Task.sleep(for: .milliseconds(5)) } catch { lock.withLock { cancelled = true }; return }
+        }
+    }
+}
+
+private let linkA = URL(string: "https://example.com/a")!
+private let linkB = URL(string: "https://example.com/b")!
 
 @MainActor private func waitUntil(_ predicate: @MainActor () async -> Bool) async {
     let deadline = ContinuousClock.now + .seconds(5)
@@ -485,4 +518,175 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     #expect(chat.pending == nil)
     #expect(try await fixture.store.exchanges(of: ref).isEmpty)
     #expect(!FileManager.default.fileExists(atPath: ref.folder.chat.path))
+}
+
+@Test @MainActor func aQuestionWithLinksReadsTheirPagesBeforeTheAnswerAndSavesThemWithTheExchange() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    let latch = Latch()
+    fake.fetchHandler = { urls in await latch.wait(); return urls.map(FakeResponder.page) }
+
+    chat.draft = "https://example.com/a と https://example.com/b を比べて"
+    chat.send()
+    #expect(chat.pending?.phase == .fetching)
+    await waitUntil { fake.fetches.count == 1 }
+    #expect(chat.isBusy)
+    await #expect(throws: ChatError.busy) { try await chat.clear() }
+    #expect(fake.requests.isEmpty)
+    #expect(fake.fetches == [[linkA, linkB]])
+
+    latch.open()
+    await waitUntil { fake.requests.count == 1 }
+    let pages = [FakeResponder.page(linkA), FakeResponder.page(linkB)]
+    #expect(chat.pending?.phase == .answering(""))
+    #expect(chat.pending?.pages == pages)
+    #expect(fake.requests[0].pages == pages)
+
+    fake.complete("違いは二つです", call: 0)
+    await chat.settle()
+    #expect(try await fixture.store.exchanges(of: ref).map(\.pages) == [pages])
+    #expect(chat.exchanges.map(\.pages) == [pages])
+}
+
+@Test @MainActor func aQuestionWithoutLinksFetchesNothingAndNeverShowsAFetch() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    fake.autoReply = "回答"
+
+    chat.draft = "決まった事は? example.com は関係ない"
+    chat.send()
+    #expect(chat.pending?.phase == .answering(""))
+    await chat.settle()
+
+    #expect(fake.fetches.isEmpty)
+    #expect(fake.requests.map(\.pages) == [[]])
+    #expect(chat.exchanges.map(\.pages) == [[]])
+}
+
+@Test @MainActor func aLinkAnEarlierExchangeReadIsNotFetchedAgainAndTheNewExchangeCarriesItsPage() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    fake.autoReply = "回答"
+    let pageB = FakeResponder.page(linkB)
+    // What the page said then, not what it says now
+    let earlier = ChatPage(url: linkA, title: "古い題", text: "古い本文")
+    try await fixture.store.appendExchange(ref, ChatExchange(id: UUID(), askedAt: askedAt, answeredAt: askedAt, question: "https://example.com/a は?",
+                                                              pages: [earlier], answer: "回答", model: "m"))
+    await chat.load()
+
+    chat.draft = "https://example.com/b と https://example.com/a を比べて"
+    chat.send()
+    await chat.settle()
+    #expect(fake.fetches == [[linkB]])
+    // In the order the question names them
+    #expect(fake.requests[0].pages == [pageB, earlier])
+    #expect(chat.exchanges.last?.pages == [pageB, earlier])
+
+    chat.draft = "https://example.com/a をもう一度"
+    chat.send()
+    #expect(chat.pending?.phase == .answering(""))
+    await chat.settle()
+    #expect(fake.fetches == [[linkB]])
+    #expect(fake.requests[1].pages == [earlier])
+    #expect(try await fixture.store.exchanges(of: ref).last?.pages == [earlier])
+}
+
+@Test @MainActor func aPageThatWasNotReadIsFetchedAgainTheNextTime() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    fake.autoReply = "回答"
+    fake.fetchHandler = { urls in urls.map { ChatPage(url: $0) } }
+
+    chat.draft = "https://example.com/a は?"
+    chat.send()
+    await chat.settle()
+    #expect(chat.exchanges.map(\.pages) == [[ChatPage(url: linkA)]])
+
+    fake.fetchHandler = nil
+    chat.draft = "https://example.com/a を読んで"
+    chat.send()
+    await chat.settle()
+    #expect(fake.fetches == [[linkA], [linkA]])
+    #expect(chat.exchanges.last?.pages == [FakeResponder.page(linkA)])
+}
+
+@Test @MainActor func stoppingWhileFetchingCancelsItSavesNothingAndRetryFetchesAgain() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), sent = Counter()
+    let chat = makeChat(ref, in: fixture, responding: fake, sent: sent)
+    let latch = Latch()
+    // Goes on after the cancellation as a fetch that ignores it would, and returns pages
+    fake.fetchHandler = { urls in await latch.wait(); return urls.map(FakeResponder.page) }
+
+    chat.draft = "https://example.com/a は?"
+    chat.send()
+    await waitUntil { fake.fetches.count == 1 }
+    chat.stop()
+    await waitUntil { latch.wasCancelled }
+    await chat.settle()
+
+    #expect(chat.pending?.phase == .failed("回答を止めました"))
+    #expect(chat.pending?.pages == nil)
+    #expect(!chat.isBusy)
+    #expect(fake.requests.isEmpty)
+    #expect(sent.value == 0)
+    #expect(chat.exchanges.isEmpty)
+    #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+
+    fake.fetchHandler = nil
+    fake.autoReply = "回答"
+    chat.retry()
+    await chat.settle()
+    #expect(fake.fetches == [[linkA], [linkA]])
+    #expect(try await fixture.store.exchanges(of: ref).map(\.pages) == [[FakeResponder.page(linkA)]])
+    #expect(chat.pending == nil)
+}
+
+@Test @MainActor func cancelAllStopsAFetchInFlightToo() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder()
+    let sessions = ChatSessions(store: fixture.store, responder: { fake })
+    fake.fetchHandler = { _ in try await Task.sleep(for: .seconds(30)); return [] }
+    let chat = sessions.chat(for: ref)
+    chat.draft = "https://example.com/a は?"
+    chat.send()
+    await waitUntil { fake.fetches.count == 1 }
+    #expect(sessions.isBusy(ref))
+
+    sessions.cancelAll()
+    await chat.settle()
+
+    #expect(!sessions.isBusy(ref))
+    #expect(chat.pending?.phase == .failed("回答を止めました"))
+    #expect(fake.requests.isEmpty)
+    #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+}
+
+@Test @MainActor func aRetryAfterAFailedAnswerKeepsThePagesAndDoesNotFetchAgain() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    chat.draft = "https://example.com/a は?"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    fake.end(call: 0, throwing: Failure())
+    await chat.settle()
+    #expect(chat.pending?.phase == .failed("接続に失敗しました"))
+    #expect(chat.pending?.pages == [FakeResponder.page(linkA)])
+
+    chat.retry()
+    #expect(chat.pending?.phase == .answering(""))
+    await waitUntil { fake.requests.count == 2 }
+    fake.complete("回答", call: 1)
+    await chat.settle()
+
+    #expect(fake.fetches == [[linkA]])
+    #expect(fake.requests[1].pages == [FakeResponder.page(linkA)])
+    #expect(try await fixture.store.exchanges(of: ref).map(\.pages) == [[FakeResponder.page(linkA)]])
 }

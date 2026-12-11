@@ -68,6 +68,8 @@ struct SessionChatView: View {
             VStack(alignment: .leading, spacing: 16) {
                 row("質問", at: pending.askedAt) { Text(pending.question).kikimimiText(.body) }.id(pending.id)
                 switch pending.phase {
+                case .fetching:
+                    row("回答") { ProgressView("ページを取得しています").tint(KikimimiColor.ink) }
                 case .answering(let text), .saving(let text):
                     row("回答") {
                         if text.isEmpty {
@@ -120,7 +122,7 @@ struct SessionChatView: View {
                     .onSubmit { send(chat) }
                     .accessibilityLabel("録音への質問")
                 if chat.isBusy {
-                    Button("止める") { chat.stop() }.buttonStyle(KikimimiButtonStyle.secondary).disabled(!isAnswering(chat))
+                    Button("止める") { chat.stop() }.buttonStyle(KikimimiButtonStyle.secondary).disabled(!isStoppable(chat))
                 } else {
                     Button("送信") { send(chat) }.buttonStyle(KikimimiButtonStyle.primary).disabled(!canSend(chat))
                 }
@@ -142,8 +144,11 @@ struct SessionChatView: View {
         transcriptAvailable ? env.chatBlocker?.reason : "チャットには文字起こしが必要です"
     }
 
-    private func isAnswering(_ chat: SessionChat) -> Bool {
-        if case .answering? = chat.pending?.phase { true } else { false }
+    private func isStoppable(_ chat: SessionChat) -> Bool {
+        switch chat.pending?.phase {
+        case .fetching, .answering: true
+        case .saving, .failed, nil: false
+        }
     }
 
     private func canSend(_ chat: SessionChat) -> Bool {
