@@ -1,7 +1,6 @@
 import SwiftUI
 import RecorderCore
 
-/// A recording's chat: the questions and answers so far, the answer arriving, and the field for the next question.
 struct SessionChatView: View {
     let env: AppEnvironment
     let ref: SessionRef
@@ -90,7 +89,6 @@ struct SessionChatView: View {
         }
     }
 
-    /// The transcript's layout: a label column, and the text beside it.
     private func row<Content: View>(_ label: String, at time: Date? = nil, @ViewBuilder content: () -> Content) -> some View {
         HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 4) {
@@ -140,7 +138,6 @@ struct SessionChatView: View {
         }
     }
 
-    /// Why a question cannot be sent now, in the order the user would fix it.
     private var unavailableReason: String? {
         transcriptAvailable ? env.chatBlocker?.reason : "チャットには文字起こしが必要です"
     }

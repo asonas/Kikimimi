@@ -27,7 +27,6 @@ final class SummaryModelLists {
     }
 }
 
-/// One model setting of the summary pane. The pane shows it once for each thing the model is used for.
 struct SummaryModelPicker: View {
     let env: AppEnvironment
     /// Names the picker for VoiceOver, since the row label is the same in every section.

@@ -1,7 +1,6 @@
 import SwiftUI
 import RecorderSummary
 
-/// Markdown as the summary and the chat answers show it: headings, bullets and inline styles, one line at a time.
 struct MarkdownLinesView: View {
     let markdown: String
 
