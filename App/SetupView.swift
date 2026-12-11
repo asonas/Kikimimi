@@ -3,12 +3,13 @@ import RecorderCore
 import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case recording, transcription, calendar, summary, export
+    case recording, transcription, vocabulary, calendar, summary, export
     var id: String { rawValue }
     var title: String {
         switch self {
         case .recording: "録音"
         case .transcription: "文字起こし"
+        case .vocabulary: "用語集"
         case .calendar: "カレンダー"
         case .summary: "要約"
         case .export: "書き出し"
@@ -18,6 +19,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .recording: "マイクと音声の許可"
         case .transcription: "このMacで処理"
+        case .vocabulary: "名前や用語の正しい表記"
         case .calendar: "予定を表示"
         case .summary: "ChatGPT・APIキー"
         case .export: "ノートの保存先"
@@ -95,6 +97,7 @@ struct SettingsPaneDetail: View {
             switch pane {
             case .recording: RecordingPane(env: env)
             case .transcription: TranscriptionPane(env: env)
+            case .vocabulary: VocabularyPane(env: env)
             case .calendar: CalendarPane(env: env)
             case .summary: SummaryPane(env: env)
             case .export: ExportPane(env: env)
