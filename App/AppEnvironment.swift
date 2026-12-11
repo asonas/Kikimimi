@@ -37,6 +37,10 @@ final class AppEnvironment {
     let summaryModels = SummaryModelLists()
     @ObservationIgnored lazy var summaryJobs = SummaryJobs(environment: self)
     @ObservationIgnored lazy var autoFollowUp = AutoFollowUp(environment: self)
+    /// One chat per recording for the app's lifetime, so an answer keeps arriving when its page is closed.
+    @ObservationIgnored lazy var chats = ChatSessions(
+        store: store, responder: { [unowned self] in makeChatResponder() },
+        sent: { [unowned self] in refreshAfterSending(settings.settings.summaryProvider) })
 
     func setSummaryProvider(_ provider: SummaryProvider) {
         guard settings.settings.summaryProvider != provider else { return }
@@ -44,14 +48,29 @@ final class AppEnvironment {
         settings.settings.summaryProvider = provider
     }
     /// The one place that stops everything sending to the provider: a switch of provider, a credential that went away.
-    func cancelSending() { summaryJobs.cancelAll() }
+    func cancelSending() { summaryJobs.cancelAll(); chats.cancelAll() }
     /// A request through ChatGPT may have rotated the sign-in's tokens, so it is read again after one. Not awaited: a slow
     /// keychain read must not hold back the result an automatic export waits for. The API key path never reads that item.
     func refreshAfterSending(_ provider: SummaryProvider) {
         if provider == .chatGPT { Task { await chatGPT.refresh() } }
     }
     /// Something is sending this recording's content to the provider: deleting the recording now would lose its result.
-    func isBusySending(_ ref: SessionRef) -> Bool { summaryJobs.jobs[ref] == .running || autoFollowUp.isRunning(ref) }
+    func isBusySending(_ ref: SessionRef) -> Bool {
+        summaryJobs.jobs[ref] == .running || autoFollowUp.isRunning(ref) || chats.isBusy(ref)
+    }
+    /// The first thing keeping the chat from sending, and where to set it; nil when nothing is. Whether the recording has
+    /// a transcript is the page's to say.
+    var chatBlocker: (reason: String, pane: SettingsPane)? {
+        if !summaryProviderReady { return ("チャットには設定でChatGPTにサインインするか、APIキーを保存してください", .summary) }
+        if chatModel.isEmpty { return ("設定でチャットのモデルを選んでください", .summary) }
+        return nil
+    }
+    private var chatModel: String { settings.settings.chatModel.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The only place that makes a client for the chat, so nothing is sent without the user's agreement, whoever asks.
+    private func makeChatResponder() -> (any ChatResponder)? {
+        guard settings.settings.summaryConsent, chatBlocker == nil else { return nil }
+        return ChatClient(model: chatModel, tokenSource: summaryTokenSource)
+    }
     var summaryProviderReady: Bool {
         switch settings.settings.summaryProvider {
         case .apiKey: summaryCredentials.hasKey
