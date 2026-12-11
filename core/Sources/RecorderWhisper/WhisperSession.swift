@@ -5,9 +5,11 @@ import WhisperKit
 enum WhisperPrompt {
     /// Whole terms from the newest (last) back, joined by "、" with a leading space as WhisperKit's CLI encodes a prompt,
     /// while the prompt stays at or under `limit` tokens, special tokens dropped and not counted. WhisperKit keeps at
-    /// most (maxTokenContext / 2) - 1 = 111 tokens from the end, so 100 never lets it cut a term in half or drop the
-    /// newest. nil when `terms` is empty or not even the newest fits.
-    static func tokens(terms: [String], limit: Int = 100, encode: (String) -> [Int], specialBegin: Int) -> [Int]? {
+    /// most (maxTokenContext / 2) - 1 = 111 tokens from the end, so the limit never lets it cut a term in half or drop the
+    /// newest. The prompt also counts against the 223 tokens one window may decode, and a window that runs out before a
+    /// timestamp skips the rest of its audio: 60 leaves about 160 for dense speech. nil when `terms` is empty or not even
+    /// the newest fits.
+    static func tokens(terms: [String], limit: Int = 60, encode: (String) -> [Int], specialBegin: Int) -> [Int]? {
         var kept: [String] = [], tokens: [Int]?
         for term in terms.reversed() {
             let encoded = encode(" " + ([term] + kept).joined(separator: "、")).filter { $0 < specialBegin }

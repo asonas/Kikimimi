@@ -35,8 +35,8 @@ private func prompt(_ terms: [String], limit: Int) -> String? {
 @Test func whisperPromptStaysWithinWhatWhisperKitKeeps() throws {
     let terms = (0..<40).map { String(format: "%02d", $0) }
     let tokens = try #require(WhisperPrompt.tokens(terms: terms, encode: encode, specialBegin: specialBegin))
-    // 33 two-character terms, the "、" between them and the leading space: the most whole terms within 100 tokens.
-    #expect(tokens.count == 99)
+    // 20 two-character terms, the "、" between them and the leading space: the most whole terms within 60 tokens.
+    #expect(tokens.count == 60)
     #expect(tokens.allSatisfy { $0 < specialBegin })
     #expect(String(String.UnicodeScalarView(tokens.compactMap { Unicode.Scalar(UInt32($0)) })).hasSuffix("、38、39"))
 }
