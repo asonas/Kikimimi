@@ -55,7 +55,7 @@ struct SessionChatView: View {
         }
         ForEach(chat.exchanges) { exchange in
             VStack(alignment: .leading, spacing: 16) {
-                row("質問", at: exchange.askedAt) { Text(exchange.question).kikimimiText(.body) }
+                row("質問", at: exchange.askedAt) { questionBody(exchange.question, pages: exchange.pages) }
                 row("回答") {
                     VStack(alignment: .leading, spacing: 8) {
                         MarkdownLinesView(markdown: exchange.answer)
@@ -66,7 +66,7 @@ struct SessionChatView: View {
         }
         if let pending = chat.pending {
             VStack(alignment: .leading, spacing: 16) {
-                row("質問", at: pending.askedAt) { Text(pending.question).kikimimiText(.body) }.id(pending.id)
+                row("質問", at: pending.askedAt) { questionBody(pending.question, pages: pending.pages ?? []) }.id(pending.id)
                 switch pending.phase {
                 case .fetching:
                     row("回答") { ProgressView("ページを取得しています").tint(KikimimiColor.ink) }
@@ -88,6 +88,13 @@ struct SessionChatView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func questionBody(_ question: String, pages: [ChatPage]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(question).kikimimiText(.body)
+            ForEach(pages, id: \.url) { PageChip(page: $0) }
         }
     }
 
@@ -195,5 +202,33 @@ private struct ClearChatSheet: View {
                 clearing = false
             }
         }
+    }
+}
+
+/// A page the question linked to, as the model was given it. One that was not read is dimmed: only its URL went.
+private struct PageChip: View {
+    let page: ChatPage
+
+    private var label: String {
+        if let title = page.title, !title.isEmpty { return title }
+        return page.url.host() ?? page.url.absoluteString
+    }
+    private var wasRead: Bool { page.text != nil }
+
+    var body: some View {
+        Link(destination: page.url) {
+            HStack(spacing: 6) {
+                Image(systemName: "link").imageScale(.small)
+                Text(label).lineLimit(1).truncationMode(.tail)
+            }
+            .frame(maxWidth: 360, alignment: .leading)
+            .kikimimiText(.small)
+            .foregroundStyle(wasRead ? KikimimiColor.ink : KikimimiColor.secondary)
+            .padding(.horizontal, 10)
+            .background(KikimimiColor.paper, in: Capsule())
+            .overlay { Capsule().strokeBorder(KikimimiColor.line, lineWidth: 1) }
+        }
+        .buttonStyle(.plain)
+        .help(wasRead ? page.url.absoluteString : "ページの本文は送っていません。URLだけを送りました。\n\(page.url.absoluteString)")
     }
 }
