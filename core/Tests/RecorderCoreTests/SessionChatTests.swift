@@ -1,0 +1,486 @@
+import Foundation
+@testable import RecorderCore
+import Testing
+
+private let askedAt = Date(timeIntervalSince1970: 5_000)
+
+/// Stands in for the provider. Each `answer` call is one stream, which the test drives by hand unless `autoReply` is set.
+private final class FakeResponder: ChatResponder, @unchecked Sendable {
+    private let lock = NSLock()
+    private var calls: [ChatRequest] = []
+    private var streams: [AsyncThrowingStream<ChatProgress, any Error>.Continuation] = []
+    private var ended = 0
+    private var reply: String?
+
+    var requests: [ChatRequest] { lock.withLock { calls } }
+    /// Streams whose consumer went away, which is how a real responder learns that its request is cancelled.
+    var terminated: Int { lock.withLock { ended } }
+    var autoReply: String? {
+        get { lock.withLock { reply } }
+        set { lock.withLock { reply = newValue } }
+    }
+
+    func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error> {
+        let (stream, continuation) = AsyncThrowingStream<ChatProgress, any Error>.makeStream()
+        continuation.onTermination = { [self] _ in lock.withLock { ended += 1 } }
+        let call = lock.withLock { () -> Int in
+            calls.append(request); streams.append(continuation)
+            return calls.count - 1
+        }
+        if let reply = autoReply { complete(reply, call: call) }
+        // A request nobody answers ends in a failure instead of keeping a test waiting for ever. Later than `waitUntil` gives up.
+        Task { try? await Task.sleep(for: .seconds(10)); continuation.finish(throwing: Failure()) }
+        return stream
+    }
+
+    func say(_ text: String, call: Int) { stream(call).yield(.text(text)) }
+
+    func complete(_ text: String, call: Int, model: String = "fake-model") {
+        let stream = stream(call)
+        stream.yield(.text(text))
+        stream.yield(.finished(ChatReply(text: text, model: model)))
+        stream.finish()
+    }
+
+    func end(call: Int, throwing error: (any Error)? = nil) { stream(call).finish(throwing: error) }
+
+    private func stream(_ call: Int) -> AsyncThrowingStream<ChatProgress, any Error>.Continuation { lock.withLock { streams[call] } }
+}
+
+private struct Failure: LocalizedError { var errorDescription: String? { "接続に失敗しました" } }
+
+private final class SendGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private let semaphore = DispatchSemaphore(value: 0)
+    private var reached = false
+    private var armed = true
+    var isBlocked: Bool { lock.withLock { reached && armed } }
+    func block() {
+        lock.withLock { reached = true }
+        semaphore.wait()
+    }
+    func release() { lock.withLock { armed = false }; semaphore.signal() }
+}
+
+@MainActor private final class Counter { var value = 0 }
+
+@MainActor private func waitUntil(_ predicate: @MainActor () async -> Bool) async {
+    let deadline = ContinuousClock.now + .seconds(5)
+    while ContinuousClock.now < deadline {
+        if await predicate() { return }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    Issue.record("condition did not become true")
+}
+
+private func note(_ id: String, _ start: Double, _ text: String) -> TimelineSegment {
+    .init(id: id, start: start, end: start + 1, speaker: .me, text: text, avgLogprob: -0.1, noSpeechProb: 0, compressionRatio: 1)
+}
+
+private struct Fixture {
+    let store: SessionStore
+    let root: URL
+
+    /// A recording with a transcript, with no capture holding it.
+    func recording(title: String = "定例") async throws -> SessionRef {
+        let (ref, lease) = try await store.create(.init(title: title, remote: .allSystemAudio),
+            mic: .mic(deviceUID: "fake", deviceName: "Fake", channel: 1, deviceChannels: 1),
+            remote: .allSystemAudio, app: .init(version: "1", build: "1", os: "test"))
+        lease.release()
+        try await store.saveTranscription(ref, .init(
+            schemaVersion: SegmentsFile.currentSchemaVersion, createdAt: askedAt,
+            transcriber: .init(engine: "fake", engineVersion: nil, model: "fake", language: "ja", chunking: "vad"),
+            tracks: .init(me: .transcribed, remote: .transcribed),
+            segments: [note("a", 0, "おはよう"), note("b", 3.5, "決まったのは来週の金曜です")]))
+        return ref
+    }
+
+    func cleanUp() { try? FileManager.default.removeItem(at: root) }
+}
+
+private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil) -> Fixture {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let store = atomicWrite.map { SessionStore(root: root, atomicWrite: $0) } ?? SessionStore(root: root)
+    return Fixture(store: store, root: root)
+}
+
+@MainActor private func makeChat(_ ref: SessionRef, in fixture: Fixture, responding fake: FakeResponder?,
+                             sent: Counter? = nil) -> SessionChat {
+    SessionChat(ref: ref, store: fixture.store, responder: { fake }, now: { askedAt }, sent: { sent?.value += 1 })
+}
+
+@Test @MainActor func anAnswerIsSavedOnceAndOnlyWhenItIsComplete() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+
+    chat.draft = "  決まった事は?  "
+    chat.send()
+    #expect(chat.draft.isEmpty)
+    await waitUntil { fake.requests.count == 1 }
+    fake.say("来週の", call: 0)
+    await waitUntil { chat.pending?.phase == .answering("来週の") }
+    #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+    #expect(chat.exchanges.isEmpty)
+
+    fake.complete("来週の金曜です [00:00:03]", call: 0, model: "gpt-6.1-sol")
+    await chat.settle()
+
+    let saved = try await fixture.store.exchanges(of: ref)
+    #expect(saved.count == 1)
+    #expect(saved.first?.question == "決まった事は?")
+    #expect(saved.first?.answer == "来週の金曜です [00:00:03]")
+    #expect(saved.first?.model == "gpt-6.1-sol")
+    #expect(saved.first?.askedAt == askedAt)
+    #expect(chat.exchanges == saved)
+    #expect(chat.pending == nil)
+    #expect(!chat.isBusy)
+}
+
+@Test @MainActor func stoppingSavesNothingKeepsTheQuestionAndRetryAsksItOnce() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    chat.draft = "決まった事は?"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    fake.say("来週の", call: 0)
+    await waitUntil { chat.pending?.phase == .answering("来週の") }
+
+    chat.stop()
+    // The request is cancelled, not only ignored
+    await waitUntil { fake.terminated == 1 }
+    // What the provider still sends after the stop is not read
+    fake.complete("来週の金曜です", call: 0)
+    await chat.settle()
+
+    #expect(chat.pending?.question == "決まった事は?")
+    #expect(chat.pending?.phase == .failed("回答を止めました"))
+    #expect(!chat.isBusy)
+    #expect(chat.exchanges.isEmpty)
+    #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+
+    chat.retry()
+    chat.retry()
+    await waitUntil { fake.requests.count == 2 }
+    fake.complete("金曜です", call: 1)
+    await chat.settle()
+
+    #expect(fake.requests.map(\.question) == ["決まった事は?", "決まった事は?"])
+    let saved = try await fixture.store.exchanges(of: ref)
+    #expect(saved.map(\.answer) == ["金曜です"])
+    #expect(chat.pending == nil)
+    #expect(fake.requests.count == 2)
+}
+
+@Test @MainActor func cancelAllStopsEveryRecordingsAnswerAndSavesNothing() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let first = try await fixture.recording(title: "一つ目"), second = try await fixture.recording(title: "二つ目")
+    let fake = FakeResponder()
+    let sessions = ChatSessions(store: fixture.store, responder: { fake })
+    #expect(sessions.chat(for: first) === sessions.chat(for: first))
+    #expect(sessions.chat(for: first) !== sessions.chat(for: second))
+    for ref in [first, second] {
+        sessions.chat(for: ref).draft = "質問"
+        sessions.chat(for: ref).send()
+    }
+    await waitUntil { fake.requests.count == 2 }
+    #expect(sessions.isBusy(first) && sessions.isBusy(second))
+
+    sessions.cancelAll()
+    fake.complete("遅れた回答", call: 0)
+    fake.complete("遅れた回答", call: 1)
+    for ref in [first, second] { await sessions.chat(for: ref).settle() }
+
+    for ref in [first, second] {
+        #expect(!sessions.isBusy(ref))
+        #expect(sessions.chat(for: ref).pending?.phase == .failed("回答を止めました"))
+        #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+    }
+}
+
+@Test @MainActor func aFailureOrAnIncompleteAnswerSavesNothingAndTheQuestionCanBeAskedAgain() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    chat.draft = "質問"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    fake.say("途中まで", call: 0)
+    fake.end(call: 0, throwing: Failure())
+    await chat.settle()
+    #expect(chat.pending?.phase == .failed("接続に失敗しました"))
+
+    // A stream that ends without a finished reply, and a reply with nothing in it, are not answers either
+    chat.retry()
+    await waitUntil { fake.requests.count == 2 }
+    fake.say("途中まで", call: 1)
+    fake.end(call: 1)
+    await chat.settle()
+    #expect(chat.pending?.phase == .failed(ChatError.replyIncomplete.localizedDescription))
+
+    chat.retry()
+    await waitUntil { fake.requests.count == 3 }
+    fake.complete(" \n", call: 2)
+    await chat.settle()
+    #expect(chat.pending?.phase == .failed(ChatError.emptyReply.localizedDescription))
+    #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+    #expect(chat.exchanges.isEmpty)
+
+    chat.retry()
+    await waitUntil { fake.requests.count == 4 }
+    fake.complete("金曜です", call: 3)
+    await chat.settle()
+    #expect(try await fixture.store.exchanges(of: ref).map(\.answer) == ["金曜です"])
+    #expect(fake.requests.map(\.question) == Array(repeating: "質問", count: 4))
+}
+
+@Test @MainActor func onlyOneQuestionIsSentAtATime() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    chat.draft = "一つ目"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+
+    chat.draft = "二つ目"
+    chat.send()
+    chat.retry()
+    #expect(chat.draft == "二つ目")
+    #expect(chat.pending?.question == "一つ目")
+
+    fake.complete("一つ目の回答", call: 0)
+    await chat.settle()
+    #expect(fake.requests.count == 1)
+    #expect(try await fixture.store.exchanges(of: ref).map(\.question) == ["一つ目"])
+
+    // A blank draft is not a question
+    chat.draft = " \n "
+    chat.send()
+    #expect(chat.pending == nil)
+    #expect(fake.requests.count == 1)
+}
+
+@Test @MainActor func aStopWhileTheAnswerIsBeingWrittenLeavesItAloneSoRetryCannotWriteItTwice() async throws {
+    let gate = SendGate()
+    defer { gate.release() }
+    let fixture = fixture(atomicWrite: { data, url in
+        if url.lastPathComponent == "summary.md" { gate.block() }
+        try data.write(to: url, options: .atomic)
+    })
+    defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    chat.draft = "質問"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    // The store is busy with something else when the answer is complete, so the write waits behind it
+    let occupied = Task { try await fixture.store.saveSummary(ref, markdown: "x") }
+    await waitUntil { gate.isBlocked }
+    fake.complete("金曜です", call: 0)
+    await waitUntil { chat.pending?.phase == .saving("金曜です") }
+
+    chat.stop()
+    chat.retry()
+    #expect(chat.pending?.phase == .saving("金曜です"))
+    #expect(chat.isBusy)
+    gate.release()
+    try await occupied.value
+    await chat.settle()
+
+    #expect(try await fixture.store.exchanges(of: ref).map(\.answer) == ["金曜です"])
+    #expect(chat.exchanges.map(\.answer) == ["金曜です"])
+    #expect(chat.pending == nil)
+    #expect(fake.requests.count == 1)
+}
+
+// A stopped turn can still fail afterwards, here because the recording is read late; the user was told it was stopped
+@Test @MainActor func aStoppedTurnThatFailsLaterDoesNotReplaceWhatTheStopShowed() async throws {
+    let gate = SendGate()
+    defer { gate.release() }
+    let fixture = fixture(atomicWrite: { data, url in
+        if url.lastPathComponent == "summary.md" { gate.block() }
+        try data.write(to: url, options: .atomic)
+    })
+    defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), sent = Counter(), asked = Counter()
+    let chat = SessionChat(ref: ref, store: fixture.store, responder: { asked.value += 1; return fake }, now: { askedAt },
+                           sent: { sent.value += 1 })
+    let occupied = Task { try await fixture.store.saveSummary(ref, markdown: "x") }
+    await waitUntil { gate.isBlocked }
+    chat.draft = "質問"
+    chat.send()
+    // The turn is past its start, waiting to read the recording behind the busy store
+    await waitUntil { asked.value == 1 }
+
+    chat.stop()
+    try FileManager.default.removeItem(at: ref.folder.transcript)
+    gate.release()
+    try await occupied.value
+    await chat.settle()
+
+    #expect(chat.pending?.phase == .failed("回答を止めました"))
+    #expect(fake.requests.isEmpty)
+    #expect(sent.value == 0)
+}
+
+@Test @MainActor func eachQuestionSendsTheSavedHistoryAndWhatTheRecordingHoldsNow() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    fake.autoReply = "回答"
+
+    chat.draft = "一つ目"
+    chat.send()
+    await chat.settle()
+    chat.draft = "二つ目"
+    chat.send()
+    await chat.settle()
+
+    let requests = fake.requests
+    #expect(requests.map(\.question) == ["一つ目", "二つ目"])
+    #expect(requests[0].history.isEmpty)
+    #expect(requests[1].history == Array(chat.exchanges.prefix(1)))
+    #expect(chat.exchanges.count == 2)
+    let materials = try await fixture.store.materials(of: ref)
+    #expect(requests.map(\.materials) == [materials, materials])
+    #expect(materials.transcript.contains("決まったのは来週の金曜です"))
+}
+
+@Test @MainActor func aSavedChatIsLoadedAgainWithoutLosingOrRepeatingAnything() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let earlier = ChatExchange(id: UUID(), askedAt: askedAt, answeredAt: askedAt, question: "前の質問", pages: [], answer: "前の回答", model: "m")
+    try await fixture.store.appendExchange(ref, earlier)
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    fake.autoReply = "回答"
+
+    await chat.load()
+    #expect(chat.exchanges == [earlier])
+    chat.draft = "質問"
+    chat.send()
+    await chat.settle()
+    await chat.load()
+
+    #expect(chat.exchanges.map(\.question) == ["前の質問", "質問"])
+    #expect(fake.requests.first?.history == [earlier])
+    #expect(chat.loadError == nil)
+
+    // A chat that cannot be read says so and keeps what it has
+    try FileManager.default.removeItem(at: ref.folder.chat)
+    try FileManager.default.createDirectory(at: ref.folder.chat, withIntermediateDirectories: false)
+    await chat.load()
+    #expect(chat.loadError != nil)
+    #expect(chat.exchanges.count == 2)
+}
+
+@Test @MainActor func aChatThatCannotBeWrittenFailsTheTurnInsteadOfLosingItQuietly() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let capture = try #require(CaptureLease.acquire(ref.folder.lock))
+    defer { capture.release() }
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    fake.autoReply = "金曜です"
+
+    chat.draft = "質問"
+    chat.send()
+    await chat.settle()
+    #expect(chat.exchanges.isEmpty)
+    guard case .failed = chat.pending?.phase else { Issue.record("expected a failed question"); return }
+    #expect(!FileManager.default.fileExists(atPath: ref.folder.chat.path))
+
+    capture.release()
+    chat.retry()
+    await chat.settle()
+    #expect(try await fixture.store.exchanges(of: ref).map(\.answer) == ["金曜です"])
+    #expect(chat.pending == nil)
+}
+
+@Test @MainActor func withoutAResponderTheQuestionFailsBeforeAnythingIsSentAndWaitsForOne() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), sent = Counter()
+    fake.autoReply = "金曜です"
+    var available = false
+    let chat = SessionChat(ref: ref, store: fixture.store, responder: { available ? fake : nil }, now: { askedAt },
+                           sent: { sent.value += 1 })
+
+    chat.draft = "質問"
+    chat.send()
+    await chat.settle()
+    #expect(chat.pending?.phase == .failed("設定を確認してください"))
+    #expect(sent.value == 0)
+
+    available = true
+    chat.retry()
+    await chat.settle()
+    #expect(try await fixture.store.exchanges(of: ref).map(\.answer) == ["金曜です"])
+    #expect(sent.value == 1)
+}
+
+@Test @MainActor func aTurnStoppedBeforeItStartedKeepsTheStopMessageEvenWithoutAResponder() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let chat = SessionChat(ref: ref, store: fixture.store, responder: { nil }, now: { askedAt })
+
+    chat.draft = "質問"
+    chat.send()
+    chat.stop()
+    await chat.settle()
+
+    #expect(chat.pending?.phase == .failed("回答を止めました"))
+}
+
+@Test @MainActor func sentRunsAfterEveryTurnThatReachedTheResponder() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), sent = Counter()
+    let chat = makeChat(ref, in: fixture, responding: fake, sent: sent)
+
+    chat.draft = "一つ目"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    fake.complete("回答", call: 0)
+    await chat.settle()
+    #expect(sent.value == 1)
+
+    chat.draft = "二つ目"
+    chat.send()
+    await waitUntil { fake.requests.count == 2 }
+    fake.end(call: 1, throwing: Failure())
+    await chat.settle()
+    #expect(sent.value == 2)
+
+    chat.retry()
+    await waitUntil { fake.requests.count == 3 }
+    chat.stop()
+    await chat.settle()
+    #expect(sent.value == 3)
+}
+
+@Test @MainActor func clearingRemovesTheChatButNotWhileAnAnswerIsComing() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    chat.draft = "質問"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    await #expect(throws: ChatError.busy) { try await chat.clear() }
+
+    fake.complete("回答", call: 0)
+    await chat.settle()
+    chat.draft = "失敗する質問"
+    chat.send()
+    await waitUntil { fake.requests.count == 2 }
+    fake.end(call: 1, throwing: Failure())
+    await chat.settle()
+    #expect(chat.exchanges.count == 1 && chat.pending != nil)
+
+    try await chat.clear()
+
+    #expect(chat.exchanges.isEmpty)
+    #expect(chat.pending == nil)
+    #expect(try await fixture.store.exchanges(of: ref).isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: ref.folder.chat.path))
+}

@@ -1,0 +1,219 @@
+import Foundation
+import Observation
+
+/// Chat's network side. The call leaves the machine.
+public protocol ChatResponder: Sendable {
+    /// `.text` carries the visible answer so far (cumulative, so a reader may skip to the newest). The stream ends with
+    /// exactly one `.finished` on success. Cancelling the task that consumes it cancels the request.
+    func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error>
+}
+
+/// Everything one question sends, gathered from the session folder right before sending.
+public struct ChatRequest: Sendable, Equatable {
+    public let materials: SessionMaterials
+    /// Every saved exchange, oldest first. The responder decides how many fit.
+    public let history: [ChatExchange]
+    public let question: String
+
+    public init(materials: SessionMaterials, history: [ChatExchange], question: String) {
+        self.materials = materials; self.history = history; self.question = question
+    }
+}
+
+public enum ChatProgress: Sendable, Equatable {
+    case text(String)
+    case finished(ChatReply)
+}
+
+public struct ChatReply: Sendable, Equatable {
+    public let text: String
+    public let model: String
+
+    public init(text: String, model: String) { self.text = text; self.model = model }
+}
+
+public enum ChatError: Error, Sendable, Equatable, LocalizedError {
+    /// The responder ended its stream without a `.finished`.
+    case replyIncomplete
+    case emptyReply
+    case busy
+
+    public var errorDescription: String? {
+        switch self {
+        case .replyIncomplete: "応答の受信が完了する前に接続が終了しました"
+        case .emptyReply: "回答が空でした"
+        case .busy: "回答を受け取っている間は、チャットを消せません"
+        }
+    }
+}
+
+/// The question being asked. In memory only: a turn reaches chat.jsonl only as a completed exchange.
+public struct PendingQuestion: Sendable, Equatable, Identifiable {
+    public enum Phase: Sendable, Equatable {
+        /// The visible answer so far.
+        case answering(String)
+        /// The answer is complete and is being written. It can no longer be stopped.
+        case saving(String)
+        case failed(String)
+    }
+
+    public let id: UUID
+    public let question: String
+    public let askedAt: Date
+    public internal(set) var phase: Phase
+}
+
+/// One recording's chat: the saved exchanges, and at most one question being answered. Everything a question sends is
+/// gathered here, right before sending, through `SessionStore.materials(of:)`.
+@MainActor @Observable
+public final class SessionChat {
+    public let ref: SessionRef
+    public private(set) var exchanges: [ChatExchange] = []
+    public private(set) var pending: PendingQuestion?
+    public private(set) var loadError: String?
+    /// The text being typed. Kept here so switching tabs does not lose it.
+    public var draft = ""
+    /// A question is being answered or saved: nothing else is sent, and the chat cannot be cleared.
+    public var isBusy: Bool {
+        switch pending?.phase {
+        case .answering, .saving: true
+        case .failed, nil: false
+        }
+    }
+
+    @ObservationIgnored private let store: SessionStore
+    @ObservationIgnored private let makeResponder: @MainActor () -> (any ChatResponder)?
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let sent: @MainActor () -> Void
+    @ObservationIgnored private var task: Task<Void, Never>?
+    /// Every start and every stop moves it on, so a turn that was stopped cannot touch what a later one shows.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var clearing = false
+
+    /// `sent` runs after every turn that reached the responder, whatever its outcome: a request may have rotated the
+    /// ChatGPT sign-in, which the app then refreshes.
+    init(ref: SessionRef, store: SessionStore, responder: @escaping @MainActor () -> (any ChatResponder)?,
+         now: @escaping @Sendable () -> Date = { Date() }, sent: @escaping @MainActor () -> Void = {}) {
+        self.ref = ref; self.store = store; self.makeResponder = responder; self.now = now; self.sent = sent
+    }
+
+    /// Reads chat.jsonl. Safe to call again: a pending question is kept, and so is an exchange that was saved while this
+    /// was reading.
+    public func load() async {
+        do {
+            let saved = try await store.exchanges(of: ref)
+            exchanges = saved + exchanges.filter { kept in !saved.contains { $0.id == kept.id } }
+            loadError = nil
+        } catch { loadError = error.localizedDescription }
+    }
+
+    /// Asks `draft`. Ignored while a question is being answered or the draft is blank. A failed question is replaced.
+    public func send() {
+        let question = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !isBusy, !clearing, !question.isEmpty else { return }
+        pending = PendingQuestion(id: UUID(), question: question, askedAt: now(), phase: .answering(""))
+        draft = ""
+        start()
+    }
+
+    /// Asks the failed question again.
+    public func retry() {
+        guard !clearing, case .failed = pending?.phase else { return }
+        pending?.phase = .answering("")
+        start()
+    }
+
+    /// Drops the answer in flight. Nothing is saved; the question stays, failed, ready for `retry`. An answer that is
+    /// already complete and being written is not stopped.
+    public func stop() {
+        guard case .answering = pending?.phase else { return }
+        generation += 1
+        task?.cancel()
+        pending?.phase = .failed("回答を止めました")
+    }
+
+    /// Removes chat.jsonl and the failed question. Refused while a question is being answered.
+    public func clear() async throws {
+        guard !isBusy, !clearing else { throw ChatError.busy }
+        clearing = true
+        defer { clearing = false }
+        try await store.clearChat(ref)
+        exchanges = []
+        pending = nil
+    }
+
+    /// Waits for the turn that started last. For tests.
+    func settle() async { await task?.value }
+
+    private func start() {
+        generation += 1
+        let current = generation
+        task = Task { await run(generation: current) }
+    }
+
+    /// A turn that was stopped (`generation` moved on) returns at once and leaves what is shown to whoever stopped it.
+    /// That, and not the kind of error, tells a stop from a failure: a cancelled request may surface as any error.
+    private func run(generation current: Int) async {
+        guard generation == current, let asked = pending else { return }
+        guard let responder = makeResponder() else {
+            pending?.phase = .failed("設定を確認してください")
+            return
+        }
+        var reachedResponder = false
+        defer { if reachedResponder { sent() } }
+        do {
+            let materials = try await store.materials(of: ref)
+            guard generation == current else { return }
+            reachedResponder = true
+            var reply: ChatReply?
+            for try await progress in responder.answer(ChatRequest(materials: materials, history: exchanges, question: asked.question)) {
+                guard generation == current else { return }
+                switch progress {
+                case .text(let text): pending?.phase = .answering(text)
+                case .finished(let finished): reply = finished
+                }
+            }
+            guard generation == current else { return }
+            guard let reply else { throw ChatError.replyIncomplete }
+            guard !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatError.emptyReply }
+            // Past the last check: the line goes to disk whatever happens next, so `stop` must not turn this into a
+            // failure whose retry would write the answer a second time.
+            pending?.phase = .saving(reply.text)
+            let exchange = ChatExchange(id: asked.id, askedAt: asked.askedAt, answeredAt: now(), question: asked.question,
+                                        pages: [], answer: reply.text, model: reply.model)
+            try await store.appendExchange(ref, exchange)
+            exchanges.append(exchange)
+            pending = nil
+        } catch {
+            guard generation == current else { return }
+            pending?.phase = .failed(error.localizedDescription)
+        }
+    }
+}
+
+/// One `SessionChat` per recording for the app's lifetime, so an answer keeps arriving when its page is closed.
+@MainActor
+public final class ChatSessions {
+    private let store: SessionStore
+    private let responder: @MainActor () -> (any ChatResponder)?
+    private let sent: @MainActor () -> Void
+    /// By `SessionRef` like the summary jobs: a folder the user renamed is a new ref, with the folder it now has.
+    private var chats: [SessionRef: SessionChat] = [:]
+
+    public init(store: SessionStore, responder: @escaping @MainActor () -> (any ChatResponder)?,
+                sent: @escaping @MainActor () -> Void = {}) {
+        self.store = store; self.responder = responder; self.sent = sent
+    }
+
+    public func chat(for ref: SessionRef) -> SessionChat {
+        if let chat = chats[ref] { return chat }
+        let chat = SessionChat(ref: ref, store: store, responder: responder, sent: sent)
+        chats[ref] = chat
+        return chat
+    }
+
+    public func isBusy(_ ref: SessionRef) -> Bool { chats[ref]?.isBusy ?? false }
+
+    /// Provider switch, credential loss: stop every answer in flight.
+    public func cancelAll() { for chat in chats.values { chat.stop() } }
+}
