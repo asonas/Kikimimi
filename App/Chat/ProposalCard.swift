@@ -1,0 +1,103 @@
+import RecorderCore
+import SwiftUI
+
+/// A vocabulary proposal under the answer that made it. The user can correct every value first, and nothing reaches the
+/// vocabulary before 追加. Whether it was added is read from the vocabulary, never saved with the chat.
+struct ProposalCard: View {
+    let chat: SessionChat
+    let vocabulary: VocabularyStore
+    let proposal: VocabularyProposal
+    @State private var term: String
+    @State private var heard: String
+    @State private var note: String
+    /// What this card added. Still read through the vocabulary, so removing it in Settings offers the card again.
+    @State private var addedHere: VocabularyProposal?
+    @State private var count: Int?
+    @State private var error: String?
+
+    init(chat: SessionChat, vocabulary: VocabularyStore, proposal: VocabularyProposal) {
+        self.chat = chat; self.vocabulary = vocabulary; self.proposal = proposal
+        _term = State(initialValue: proposal.term)
+        _heard = State(initialValue: HeardFormsField.text(proposal.heard))
+        _note = State(initialValue: proposal.note ?? "")
+    }
+
+    private var edited: VocabularyProposal {
+        VocabularyProposal(term: term.trimmingCharacters(in: .whitespacesAndNewlines), heard: HeardFormsField.forms(heard), note: note)
+    }
+
+    private var added: VocabularyProposal? {
+        if let addedHere, vocabulary.vocabulary.contains(addedHere) { return addedHere }
+        return vocabulary.vocabulary.contains(proposal) ? proposal : nil
+    }
+
+    var body: some View {
+        Group {
+            if let added { summary(added) } else { form }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.line, lineWidth: 1) }
+    }
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            field("正しい表記", text: $term, placeholder: "例: Kikimimi")
+            field("誤認識の表記", text: $heard, placeholder: "なし（「、」で区切ります）")
+            field("メモ", text: $note, placeholder: "任意")
+            VStack(alignment: .leading, spacing: 2) {
+                if edited.heard.isEmpty {
+                    caption("誤認識の表記が無いため、文字起こしは置き換えません。")
+                } else if let count {
+                    caption(count == 0 ? "この録音の文字起こしには当てはまる箇所がありません。" : "この録音の文字起こしで\(count)か所が当てはまります。")
+                }
+                if let kept = vocabulary.vocabulary.keptNote(for: edited) {
+                    caption("「\(edited.term)」は登録済みのため、メモは「\(kept)」のままです。変えるときは設定の用語集で編集してください。")
+                }
+                if let error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger) }
+            }
+            HStack {
+                Spacer()
+                Button("追加", action: add).buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(edited.term.isEmpty)
+                    .accessibilityLabel("「\(edited.term)」を用語集に追加")
+            }
+        }
+        .task(id: edited) {
+            error = nil
+            // Counted again once typing pauses, not on every keystroke: each count reads the transcript
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            count = await chat.occurrences(of: edited)
+        }
+    }
+
+    private func summary(_ added: VocabularyProposal) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(added.heard.map { "「\($0)」" }.joined() + (added.heard.isEmpty ? "" : " → ") + "「\(added.term)」")
+                    .kikimimiText(.body)
+                if let note = added.note, !note.isEmpty { caption(note) }
+            }
+            Spacer()
+            Label("追加済み", systemImage: "checkmark").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+        }
+    }
+
+    private func field(_ label: String, text: Binding<String>, placeholder: String) -> some View {
+        HStack(spacing: 12) {
+            Text(label).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).frame(width: 96, alignment: .leading)
+            TextField(placeholder, text: text).labelsHidden().kikimimiField().accessibilityLabel(label)
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+    }
+
+    private func add() {
+        let values = edited
+        error = chat.approve(values)
+        if error == nil { addedHere = values }
+    }
+}

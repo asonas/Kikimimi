@@ -58,8 +58,9 @@ struct SessionChatView: View {
                 row("質問", at: exchange.askedAt) { questionBody(exchange.question, pages: exchange.pages) }
                 row("回答") {
                     VStack(alignment: .leading, spacing: 8) {
-                        MarkdownLinesView(markdown: exchange.answer)
+                        if !exchange.answer.isEmpty { MarkdownLinesView(markdown: exchange.answer) }
                         Text(exchange.model).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        if !exchange.proposals.isEmpty { proposals(exchange.proposals, chat: chat) }
                     }
                 }
             }
@@ -89,6 +90,18 @@ struct SessionChatView: View {
                 }
             }
         }
+    }
+
+    private func proposals(_ proposals: [VocabularyProposal], chat: SessionChat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("用語集への追加候補").kikimimiText(.label)
+                Text("回答から読み取った候補です。追加するまで用語集は変わりません。表記は直してから追加できます。")
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
+            ForEach(proposals, id: \.self) { ProposalCard(chat: chat, vocabulary: env.vocabulary, proposal: $0) }
+        }
+        .padding(.top, 8)
     }
 
     private func questionBody(_ question: String, pages: [ChatPage]) -> some View {

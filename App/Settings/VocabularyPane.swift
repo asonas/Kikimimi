@@ -97,7 +97,7 @@ struct VocabularyEntrySheet: View {
         self.store = store; self.target = target
         let entry: VocabularyEntry? = if case .entry(let entry) = target { entry } else { nil }
         _term = State(initialValue: entry?.term ?? "")
-        _heard = State(initialValue: entry?.heard.joined(separator: "、") ?? "")
+        _heard = State(initialValue: HeardFormsField.text(entry?.heard ?? []))
         _note = State(initialValue: entry?.note ?? "")
     }
 
@@ -136,7 +136,7 @@ struct VocabularyEntrySheet: View {
     }
 
     private func save() {
-        let forms = heard.split(whereSeparator: { "、,，\n".contains($0) }).map(String.init)
+        let forms = HeardFormsField.forms(heard)
         do {
             switch target {
             case .new: try store.add(VocabularyProposal(term: term, heard: forms, note: note), session: nil)
@@ -147,4 +147,13 @@ struct VocabularyEntrySheet: View {
             self.error = error.localizedDescription
         }
     }
+}
+
+/// Heard forms are typed in one field, separated by 、 or a comma, in Settings and on a chat's proposal card alike.
+enum HeardFormsField {
+    static func forms(_ text: String) -> [String] {
+        text.split(whereSeparator: { "、,，\n".contains($0) }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func text(_ forms: [String]) -> String { forms.joined(separator: "、") }
 }
