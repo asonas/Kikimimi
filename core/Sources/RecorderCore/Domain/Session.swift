@@ -62,7 +62,10 @@ public struct SessionFolder: Sendable, Hashable {
     public var liveSummary: URL { url.appendingPathComponent("live-summary.md") }
     /// The chat about this recording, one completed question and answer per line. Appended only by `SessionStore`.
     public var chat: URL { url.appendingPathComponent("chat.jsonl") }
-    public var exportInputs: [URL] { [transcript, edits, summary, notes, references, chat] }
+    /// This recording's copy of the vocabulary's replacement rules (ADR-0011): read with segments.json, so a change to the
+    /// global vocabulary never changes how a recording reads until the copy is replaced.
+    public var replacements: URL { url.appendingPathComponent("replacements.json") }
+    public var exportInputs: [URL] { [transcript, edits, summary, notes, references, chat, replacements] }
     public var summaryBackup: URL { url.appendingPathComponent("summary.prev.md") }
     /// Advisory flock held by the capturing process for the whole capture (see CaptureLease). Liveness is a kernel fact.
     public var lock: URL { url.appendingPathComponent("capture.lock") }
