@@ -6,11 +6,11 @@
 
 ### Issue tracker
 
-Issues live in Linear (team Asonas, project interview-recorder), operated via the Linear MCP (`claude.ai Linear`). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues on `asonas/Kikimimi`, operated with the `gh` CLI. Older issues (`ASO-123`) are in Linear and read-only. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Default five-role vocabulary applied as Linear issue labels. See `docs/agents/triage-labels.md`.
+Default five-role vocabulary applied as GitHub issue labels. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
