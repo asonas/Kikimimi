@@ -154,6 +154,20 @@ private func golden(_ name: String) throws -> String {
     #expect(!ReadingPolicy.standard.excludes(segment("ご視聴ありがとうございましたと言われた", logprob: -0.1)))
 }
 
+@Test func transcriptReaderDropsSegmentsThatOnlyRepeatTheHint() {
+    let echoes = ["Kikimimi、WhisperKit", "あそなす。Kikimimi。", "Kikimimi　WhisperKit", "Kikimimi，あそなす,WhisperKit",
+                  "Claude Code、Kikimimi", "Kikimimi、Kikimimi"]
+    let speech = ["Kikimimi", "Claude Code", "Kikimimiを使う、WhisperKit", "Kikimimi、WhisperKitです", "Claude、Kikimimi"]
+    let texts = echoes + speech
+    var file = transcriptFile(texts.enumerated().map { index, text in
+        segment(text, start: Double(index) * 10, end: Double(index) * 10 + 1, id: "\(index)")
+    })
+    file.hint = ["Kikimimi", "WhisperKit", "あそなす", "Claude Code"]
+    #expect(TranscriptReader.lines(from: file).map(\.text) == speech)
+    file.hint = nil
+    #expect(TranscriptReader.lines(from: file).map(\.text) == texts)
+}
+
 @Test func transcriptReaderCoalescesOnlyBelowGapAndSpanBoundaries() {
     let rows: [([TimelineSegment], Int)] = [
         ([segment("a", end: 1), segment("b", start: 2.999, end: 3.5)], 1),

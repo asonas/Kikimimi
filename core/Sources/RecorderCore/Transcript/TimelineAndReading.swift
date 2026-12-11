@@ -63,8 +63,10 @@ struct ReadingPolicy: Sendable, Equatable {
     var coalesceGap = 2.0, maxLineSeconds = 45.0
     static let standard = ReadingPolicy()
 
-    func excludes(_ segment: TimelineSegment) -> Bool {
+    /// Also drops a segment that `hint` says only repeats the prompt.
+    func excludes(_ segment: TimelineSegment, hint: ReadingHint = .none) -> Bool {
         if segment.noSpeechProb > noSpeechMax && segment.avgLogprob < logprobMin { return true }
+        if hint.isEcho(segment.text) { return true }
         if segment.compressionRatio > compressionRatioMax { return true }
         if dropSymbolOnly && !segment.text.unicodeScalars.contains(where: CharacterSet.alphanumerics.contains) { return true }
         func phrase(_ text: String) -> String {
@@ -75,6 +77,36 @@ struct ReadingPolicy: Sendable, Equatable {
             return text.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return stockHallucinations.contains { phrase($0) == phrase(segment.text) }
+    }
+}
+
+/// segments.json's hint, as the reading policy compares text with it. Whisper can repeat its prompt where nobody speaks,
+/// and the prompt is the hint's terms joined by "、".
+struct ReadingHint: Sendable {
+    private let terms: [[Substring]]
+    static let none = ReadingHint(nil)
+
+    init(_ hint: [String]?) { terms = (hint ?? []).map(Self.pieces).filter { !$0.isEmpty } }
+
+    private static func pieces(_ text: String) -> [Substring] {
+        text.split { $0.isWhitespace || "、,，。".contains($0) }
+    }
+
+    /// True when `text` is two or more hint terms and nothing else but separators. A term with a space in it counts as
+    /// one term, so a lone "Claude Code" is speech and "Claude Code、Kikimimi" is an echo.
+    func isEcho(_ text: String) -> Bool {
+        guard !terms.isEmpty else { return false }
+        let pieces = Self.pieces(text)
+        // most[i]: the most whole terms that pieces[..<i] is exactly made of, nil when it is not made of terms.
+        var most = [Int?](repeating: nil, count: pieces.count + 1)
+        most[0] = 0
+        for start in pieces.indices {
+            guard let count = most[start] else { continue }
+            for term in terms where pieces[start...].starts(with: term) {
+                most[start + term.count] = max(most[start + term.count] ?? 0, count + 1)
+            }
+        }
+        return (most[pieces.count] ?? 0) >= 2
     }
 }
 
@@ -97,7 +129,7 @@ enum TranscriptReader {
     /// `includeHidden` also returns the lines an edit emptied, with empty text, so that a viewer can offer to restore them.
     static func lines(from file: SegmentsFile, overlay: TranscriptOverlay = .none,
                       policy: ReadingPolicy = .standard, includeHidden: Bool = false) -> [TranscriptLine] {
-        let segments = file.segments
+        let segments = file.segments, hint = ReadingHint(file.hint)
         let known = Set(segments.map(\.id))
         let locked = TranscriptEdits.active(overlay.edits).map { edit in
             (id: edit.id, replacement: edit.replacement, ids: Set(edit.replacement.segmentIDs),
@@ -147,7 +179,7 @@ enum TranscriptReader {
             }
             if let index = owner {
                 if placed.insert(index).inserted { result.append(line(index)) }
-            } else if !policy.excludes(segment) {
+            } else if !policy.excludes(segment, hint: hint) {
                 // An edited line never coalesces: joining across it would put later speech before it.
                 if let last = result.last, last.editID == nil, last.speaker == segment.speaker,
                    segment.start - last.end < policy.coalesceGap,
