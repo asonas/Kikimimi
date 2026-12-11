@@ -42,6 +42,7 @@ struct SessionDetailView: View {
                                           save: { await state.saveEdit($0, text: $1, store: env.store) },
                                           revert: { await state.revertEdit($0, store: env.store) })
                 case .summary: SessionSummaryView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
+                case .chat: SessionChatView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
                 case .notes: SessionNotesView(rows: state.notes)
                 }
                 exportStatus
@@ -86,7 +87,8 @@ struct SessionDetailView: View {
             }
         }
         .onChange(of: env.summaryJobs.jobs[session.ref]) { _, value in
-            if case .finished = value { state.tab = .summary }
+            // A summary finishing must not pull the user out of a conversation
+            if case .finished = value, state.tab != .chat { state.tab = .summary }
         }
     }
 
