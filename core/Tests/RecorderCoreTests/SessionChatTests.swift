@@ -20,6 +20,8 @@ private final class FakeResponder: ChatResponder, @unchecked Sendable {
         set { lock.withLock { reply = newValue } }
     }
 
+    func fetch(_ urls: [URL]) async throws -> [ChatPage] { urls.map { ChatPage(url: $0) } }
+
     func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error> {
         let (stream, continuation) = AsyncThrowingStream<ChatProgress, any Error>.makeStream()
         continuation.onTermination = { [self] _ in lock.withLock { ended += 1 } }

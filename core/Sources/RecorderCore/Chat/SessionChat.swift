@@ -1,8 +1,10 @@
 import Foundation
 import Observation
 
-/// Chat's network side. The call leaves the machine.
+/// Chat's network side. Both calls leave the machine.
 public protocol ChatResponder: Sendable {
+    /// One page per URL, in order. A page that cannot be fetched comes back with nil text; only cancellation throws.
+    func fetch(_ urls: [URL]) async throws -> [ChatPage]
     /// `.text` carries the visible answer so far (cumulative, so a reader may skip to the newest). The stream ends with
     /// exactly one `.finished` on success. Cancelling the task that consumes it cancels the request.
     func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error>
@@ -14,9 +16,12 @@ public struct ChatRequest: Sendable, Equatable {
     /// Every saved exchange, oldest first. The responder decides how many fit.
     public let history: [ChatExchange]
     public let question: String
+    /// The pages of the links in `question`, in the order they appear there. They belong to the question, not to the
+    /// recording.
+    public let pages: [ChatPage]
 
-    public init(materials: SessionMaterials, history: [ChatExchange], question: String) {
-        self.materials = materials; self.history = history; self.question = question
+    public init(materials: SessionMaterials, history: [ChatExchange], question: String, pages: [ChatPage] = []) {
+        self.materials = materials; self.history = history; self.question = question; self.pages = pages
     }
 }
 

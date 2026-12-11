@@ -69,7 +69,7 @@ final class AppEnvironment {
     /// The only place that makes a client for the chat, so nothing is sent without the user's agreement, whoever asks.
     private func makeChatResponder() -> (any ChatResponder)? {
         guard settings.settings.summaryConsent, chatBlocker == nil else { return nil }
-        return ChatClient(model: chatModel, tokenSource: summaryTokenSource)
+        return ChatClient(model: chatModel, tokenSource: summaryTokenSource, fetchesPages: settings.settings.fetchReferenceURLs)
     }
     var summaryProviderReady: Bool {
         switch settings.settings.summaryProvider {

@@ -39,13 +39,20 @@ private func sse(_ texts: [String]) -> Data {
     deltas(texts) + Data("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n".utf8)
 }
 
-private func client(_ sent: Sent, status: Int = 200, body: Data = sse(["回答"])) -> ChatClient {
-    ChatClient(model: "gpt-test", tokenSource: Token(), responses: ResponsesClient { request in
+/// A fetcher for tests that do not read pages: a request would be a real one, so it fails the test instead.
+private let unusedFetcher = ReferenceFetcher { _ in
+    Issue.record("a page was requested")
+    throw URLError(.notConnectedToInternet)
+}
+
+private func client(_ sent: Sent, status: Int = 200, body: Data = sse(["回答"]), fetchesPages: Bool = true,
+                    fetcher: ReferenceFetcher = unusedFetcher) -> ChatClient {
+    ChatClient(model: "gpt-test", tokenSource: Token(), fetchesPages: fetchesPages, responses: ResponsesClient { request in
         sent.append(request)
         return SummaryHTTPResponse(status: status, body: AsyncThrowingStream { continuation in
             continuation.yield(body); continuation.finish()
         })
-    })
+    }, fetcher: fetcher)
 }
 
 private func materials(transcript: String = "[00:00:01] 自分: こんにちは", summary: String? = nil,
@@ -219,7 +226,7 @@ private func userTexts(_ sent: Sent) throws -> [String] {
 @Test func cancellingTheConsumerCancelsTheRequest() async throws {
     let (body, continuation) = AsyncThrowingStream<Data, any Error>.makeStream()
     let cancelled = Flag()
-    let client = ChatClient(model: "gpt-test", tokenSource: Token(), responses: ResponsesClient { _ in
+    let client = ChatClient(model: "gpt-test", tokenSource: Token(), fetchesPages: false, responses: ResponsesClient { _ in
         SummaryHTTPResponse(status: 200, body: body, cancel: { cancelled.raise(); continuation.finish(throwing: CancellationError()) })
     })
     let reading = Flag()
@@ -233,6 +240,48 @@ private func userTexts(_ sent: Sent) throws -> [String] {
     task.cancel()
     await cancelled.wait()
     _ = await task.result
+}
+
+private final class Requested: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+    func append(_ url: URL) { lock.withLock { urls.append(url) } }
+    var all: [URL] { lock.withLock { urls } }
+}
+
+private func pageFetcher(_ requested: Requested, pages: [String: (status: Int, html: String)]) -> ReferenceFetcher {
+    ReferenceFetcher { request in
+        let url = try #require(request.url)
+        requested.append(url)
+        let page = pages[url.path] ?? (404, "")
+        return ReferenceHTTPResponse(status: page.status, contentType: "text/html; charset=utf-8", body: AsyncThrowingStream { continuation in
+            continuation.yield(Data(page.html.utf8)); continuation.finish()
+        })
+    }
+}
+
+@Test func fetchingReadsEachPageThroughTheReferenceFetcherAndAPageThatFailsComesBackBare() async throws {
+    let requested = Requested()
+    let fetcher = pageFetcher(requested, pages: ["/spec": (200, "<title>仕様</title><p>本文</p>")])
+    let spec = URL(string: "https://example.com/spec")!, gone = URL(string: "https://example.com/gone")!
+
+    let pages = try await client(Sent(), fetcher: fetcher).fetch([spec, gone])
+
+    #expect(pages == [ChatPage(url: spec, title: "仕様", text: "本文"), ChatPage(url: gone)])
+    #expect(requested.all == [spec, gone])
+}
+
+@Test func withFetchingOffNothingIsRequestedAndThePagesComeBackWithTheirURLOnly() async throws {
+    let urls = [URL(string: "https://example.com/spec")!, URL(string: "https://example.com/b")!]
+    let pages = try await client(Sent(), fetchesPages: false).fetch(urls)
+    #expect(pages == urls.map { ChatPage(url: $0) })
+}
+
+@Test func cancellingWhileFetchingEndsInACancellationInsteadOfBarePages() async {
+    let fetcher = ReferenceFetcher { _ in throw CancellationError() }
+    await #expect(throws: CancellationError.self) {
+        try await client(Sent(), fetcher: fetcher).fetch([URL(string: "https://example.com/spec")!])
+    }
 }
 
 private final class Flag: @unchecked Sendable {
