@@ -68,9 +68,10 @@ struct ExportPane: View {
                     Text("新しい録音の文字起こしが終わると、要約してノートに書き出します。")
                     Text("送るのは\(sendContents)です。")
                     Text("音声ファイルは送信しません。")
+                    Text("同じ同意で、チャットの質問も送信できるようになります。")
                 }
                 .kikimimiText(.body)
-                Text("あとから設定でオフにできます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                Text("自動での送信は、あとから設定でオフにできます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 HStack {
                     Button("キャンセル") { confirmingAuto = false }.buttonStyle(KikimimiButtonStyle.secondary)
                     Spacer()
@@ -87,7 +88,7 @@ struct ExportPane: View {
             }
         }
     }
-    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var sendContents: String { SendContents.phrase(.summary, fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var autoEnabled: Bool { env.settings.settings.autoSummarizeAndExport }
     private var missing: [AutoFollowUpRequirement] { env.autoFollowUp.missingRequirements }
     private var autoDescription: String {

@@ -4,6 +4,7 @@ import RecorderCore
 enum SessionDocumentTab: String, CaseIterable {
     case transcript = "文字起こし"
     case summary = "要約"
+    case chat = "チャット"
     case notes = "メモ・URL"
 }
 

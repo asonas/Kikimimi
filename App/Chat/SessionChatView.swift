@@ -1,0 +1,194 @@
+import SwiftUI
+import RecorderCore
+
+struct SessionChatView: View {
+    let env: AppEnvironment
+    let ref: SessionRef
+    let transcriptAvailable: Bool
+    /// A question sent before the saved exchanges are read would go without them.
+    @State private var loaded = false
+    @State private var confirmingSend = false
+    @State private var confirmingClear = false
+    @FocusState private var inputFocused: Bool
+
+    private var chat: SessionChat { env.chats.chat(for: ref) }
+
+    var body: some View {
+        let chat = self.chat
+        @Bindable var field = chat
+        ScrollViewReader { proxy in
+            VStack(alignment: .leading, spacing: 24) {
+                history(chat)
+                MainDivider()
+                input(chat, draft: $field.draft)
+            }
+            .frame(maxWidth: 920, alignment: .leading)
+            .onChange(of: chat.pending?.id) { _, id in
+                if let id { proxy.scrollTo(id, anchor: .top) }
+            }
+        }
+        .sheet(isPresented: $confirmingSend) {
+            SendConsentSheet(env: env, purpose: .chat, canConfirm: canSend(chat), close: { confirmingSend = false },
+                             confirmed: { chat.send() })
+        }
+        .sheet(isPresented: $confirmingClear) { ClearChatSheet(chat: chat, close: { confirmingClear = false }) }
+        .task(id: ref) {
+            loaded = false
+            // Credentials are read only when a screen asks, so the first screen of a launch must not find them missing.
+            switch env.settings.settings.summaryProvider {
+            case .apiKey: env.summaryCredentials.refresh()
+            case .chatGPT: await env.chatGPT.refresh()
+            }
+            await chat.load()
+            loaded = true
+        }
+    }
+
+    @ViewBuilder private func history(_ chat: SessionChat) -> some View {
+        if let error = chat.loadError {
+            Text("チャットを読み込めませんでした: \(error)").foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
+        } else if loaded, chat.exchanges.isEmpty, chat.pending == nil {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("この録音について質問する").kikimimiText(.heading)
+                Text("文字起こし、要約、メモをもとに答えます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
+        }
+        ForEach(chat.exchanges) { exchange in
+            VStack(alignment: .leading, spacing: 16) {
+                row("質問", at: exchange.askedAt) { Text(exchange.question).kikimimiText(.body) }
+                row("回答") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        MarkdownLinesView(markdown: exchange.answer)
+                        Text(exchange.model).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    }
+                }
+            }
+        }
+        if let pending = chat.pending {
+            VStack(alignment: .leading, spacing: 16) {
+                row("質問", at: pending.askedAt) { Text(pending.question).kikimimiText(.body) }.id(pending.id)
+                switch pending.phase {
+                case .answering(let text), .saving(let text):
+                    row("回答") {
+                        if text.isEmpty {
+                            ProgressView("回答を作成しています").tint(KikimimiColor.ink)
+                        } else {
+                            MarkdownLinesView(markdown: text)
+                        }
+                    }
+                case .failed(let message):
+                    row("回答") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(message).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
+                            Button("もう一度送る") { chat.retry() }.buttonStyle(KikimimiButtonStyle.secondary)
+                                .disabled(unavailableReason != nil)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row<Content: View>(_ label: String, at time: Date? = nil, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 24) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).kikimimiText(.label)
+                if let time {
+                    Text(SessionDate.formatted(time, "M/d HH:mm")).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                }
+            }
+            .frame(width: 88, alignment: .leading)
+            content().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func input(_ chat: SessionChat, draft: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Not before the credentials are read: a signed-in user would see the reason for a moment
+            if loaded, let reason = unavailableReason {
+                HStack(spacing: 12) {
+                    Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    if transcriptAvailable, let pane = env.chatBlocker?.pane {
+                        Button("設定を開く") { env.navigation.showSettings(pane) }.buttonStyle(KikimimiButtonStyle.text)
+                    }
+                }
+            }
+            HStack(alignment: .bottom, spacing: 12) {
+                TextField("この録音について質問する", text: draft, axis: .vertical)
+                    .lineLimit(1...6).kikimimiField().focused($inputFocused)
+                    .disabled(unavailableReason != nil)
+                    .onSubmit { send(chat) }
+                    .accessibilityLabel("録音への質問")
+                if chat.isBusy {
+                    Button("止める") { chat.stop() }.buttonStyle(KikimimiButtonStyle.secondary).disabled(!isAnswering(chat))
+                } else {
+                    Button("送信") { send(chat) }.buttonStyle(KikimimiButtonStyle.primary).disabled(!canSend(chat))
+                }
+            }
+            HStack(spacing: 12) {
+                // Under the field at all times, so that whoever agreed under older wording still sees what a question sends
+                Text("質問のたびに、\(SendContents.phrase(.chat, fetchesPages: env.settings.settings.fetchReferenceURLs))をOpenAIへ送信します。")
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                Spacer()
+                if !chat.exchanges.isEmpty || chat.pending != nil {
+                    Button("チャットを消す") { confirmingClear = true }.buttonStyle(KikimimiButtonStyle.dangerText)
+                        .disabled(chat.isBusy)
+                }
+            }
+        }
+    }
+
+    private var unavailableReason: String? {
+        transcriptAvailable ? env.chatBlocker?.reason : "チャットには文字起こしが必要です"
+    }
+
+    private func isAnswering(_ chat: SessionChat) -> Bool {
+        if case .answering? = chat.pending?.phase { true } else { false }
+    }
+
+    private func canSend(_ chat: SessionChat) -> Bool {
+        loaded && chat.loadError == nil && unavailableReason == nil && !chat.isBusy
+            && !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func send(_ chat: SessionChat) {
+        guard canSend(chat) else { return }
+        if env.settings.settings.summaryConsent { chat.send() } else { confirmingSend = true }
+    }
+}
+
+private struct ClearChatSheet: View {
+    let chat: SessionChat
+    let close: () -> Void
+    @State private var clearing = false
+    @State private var error: String?
+
+    var body: some View {
+        MainSheet {
+            Text("チャットを消しますか").kikimimiText(.heading)
+            Text("この録音の質問と回答をすべて消します。").kikimimiText(.body)
+            Text("元に戻せません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            if let error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
+            HStack {
+                Button("キャンセル", action: close).buttonStyle(KikimimiButtonStyle.secondary).disabled(clearing)
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("消す", action: clear).buttonStyle(KikimimiButtonStyle.danger).disabled(clearing || chat.isBusy)
+            }
+        }
+        .interactiveDismissDisabled(clearing)
+    }
+
+    private func clear() {
+        clearing = true; error = nil
+        Task {
+            do {
+                try await chat.clear()
+                close()
+            } catch {
+                self.error = "消せませんでした: \(error.localizedDescription)"
+                clearing = false
+            }
+        }
+    }
+}

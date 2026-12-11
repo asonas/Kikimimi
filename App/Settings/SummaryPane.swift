@@ -5,12 +5,13 @@ struct SummaryPane: View {
     let env: AppEnvironment
     @State private var key = ""
     @State private var jevKey = ""
-    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var sendContents: String { SendContents.phrase(.summary, fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var chatContents: String { SendContents.phrase(.chat, fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {
         SettingsPage(usesChatGPT ? "要約" : "APIキーで要約する",
-                     description: usesChatGPT ? "会話の要点をOpenAIでまとめます。" : "OpenAI APIで使用するキーとモデルを設定します。") {
+                     description: usesChatGPT ? "要約とチャットに、OpenAIを使います。" : "OpenAI APIで使用するキーとモデルを設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""
@@ -18,7 +19,14 @@ struct SummaryPane: View {
             }))
             .accessibilityLabel("使う方法")
             if usesChatGPT { chatGPTSection } else { apiKeySection }
-            SettingsSection("要約に使うモデル") { SummaryModelPicker(env: env) }
+            SettingsSection("要約に使うモデル") {
+                SummaryModelPicker(env: env, title: "要約のモデル", selection: Binding(
+                    get: { env.settings.settings.summaryModel }, set: { env.settings.settings.summaryModel = $0 }))
+            }
+            SettingsSection("チャットに使うモデル") {
+                SummaryModelPicker(env: env, title: "チャットのモデル", selection: Binding(
+                    get: { env.settings.settings.chatModel }, set: { env.settings.settings.chatModel = $0 }), loadsList: false)
+            }
             liveSummarySection
             SettingsSection("参照URL", accessory: {
                 HelpPopover(label: "参照URLの説明", lines: [
@@ -75,13 +83,14 @@ struct SummaryPane: View {
     private var costNote: String {
         let settings = env.settings.settings
         let base = usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。"
-        guard settings.liveSummary else { return base }
-        return base + "\n" + (settings.liveSummaryJudge == .jev ? "録音中の要約には、Jevの利用料金もかかります。" : "録音中の要約には、Decisions APIの利用料金もかかります。")
+        let note = base + "\nチャットは、質問のたびに録音の内容を送るため、使う量が増えます。"
+        guard settings.liveSummary else { return note }
+        return note + "\n" + (settings.liveSummaryJudge == .jev ? "録音中の要約には、Jevの利用料金もかかります。" : "録音中の要約には、Decisions APIの利用料金もかかります。")
     }
 
     private var sendingLines: [String] {
         let settings = env.settings.settings
-        return ["送るのは\(sendContents)です。"]
+        return ["送るのは\(sendContents)です。", "チャットでは、質問のたびに\(chatContents)を送ります。"]
             + (settings.liveSummary ? ["録音中は「その場で要約する」で、操作なしで送ります。"] : [])
             + (settings.fetchReferenceURLs ? ["入力したURLのページは、要約の直前に取得します。"] : [])
             + ["音声ファイルは送信しません。"]

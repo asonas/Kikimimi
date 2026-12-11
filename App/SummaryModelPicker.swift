@@ -29,6 +29,11 @@ final class SummaryModelLists {
 
 struct SummaryModelPicker: View {
     let env: AppEnvironment
+    /// Names the picker for VoiceOver, since the row label is the same in every section.
+    let title: String
+    @Binding var selection: String
+    /// False for all but one picker of a pane: the lists are shared, and each picker would fetch them again.
+    var loadsList = true
 
     private struct RequestKey: Equatable {
         let provider: SummaryProvider
@@ -45,16 +50,15 @@ struct SummaryModelPicker: View {
     var body: some View {
         let provider = env.settings.settings.summaryProvider
         let models = env.summaryModels.lists[provider] ?? []
-        let selection = Binding(get: { env.settings.settings.summaryModel }, set: { env.settings.settings.summaryModel = $0 })
         VStack(alignment: .leading, spacing: 8) {
             SettingsRow("モデル") {
             HStack(spacing: 12) {
                 if env.summaryModels.errors[provider] != nil || !env.summaryProviderReady {
-                    TextField("モデル", text: selection).kikimimiField().frame(minWidth: 160)
+                    TextField(title, text: $selection).kikimimiField().frame(minWidth: 160)
                 } else {
-                    Picker("モデル", selection: selection) {
-                        if !models.contains(where: { $0.id == env.settings.settings.summaryModel }) {
-                            Text("\(env.settings.settings.summaryModel)（一覧にありません）").tag(env.settings.settings.summaryModel)
+                    Picker(title, selection: $selection) {
+                        if !models.contains(where: { $0.id == selection }) {
+                            Text("\(selection)（一覧にありません）").tag(selection)
                         }
                         ForEach(models) { model in Text(model.displayName ?? model.id).tag(model.id) }
                     }
@@ -71,7 +75,7 @@ struct SummaryModelPicker: View {
             if let error = env.summaryModels.errors[provider] { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).padding(16) }
         }
         .task(id: requestKey) {
-            guard env.summaryProviderReady else { return }
+            guard loadsList, env.summaryProviderReady else { return }
             await reload()
         }
     }

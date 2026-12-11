@@ -1,6 +1,5 @@
 import SwiftUI
 import RecorderCore
-import RecorderSummary
 
 struct SessionSummaryView: View {
     let env: AppEnvironment
@@ -32,7 +31,7 @@ struct SessionSummaryView: View {
                 Text(message).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
             }
             if let summary {
-                SummaryMarkdownView(markdown: summary).frame(maxWidth: 888, alignment: .leading)
+                MarkdownLinesView(markdown: summary).frame(maxWidth: 888, alignment: .leading)
                 MainDivider()
                 HStack(spacing: 12) {
                     Text("OpenAIのモデルが書いた要約です。文字起こしで確かめてください。")
@@ -44,20 +43,8 @@ struct SessionSummaryView: View {
             }
         }
         .sheet(isPresented: $confirming) {
-            MainSheet {
-                Text("録音の内容を送信して要約します").kikimimiText(.heading)
-                Text("この録音の\(sendContents)をOpenAIへ送信します。\n音声ファイルは送信しません。").kikimimiText(.body)
-                Text("次回からは「要約を作成」を押すと送信します。")
-                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                HStack {
-                    Button("キャンセル") { confirming = false }.buttonStyle(KikimimiButtonStyle.secondary)
-                    Spacer()
-                    Button("送信して要約を作成") {
-                        env.settings.settings.summaryConsent = true; confirming = false; start()
-                    }
-                    .buttonStyle(KikimimiButtonStyle.primary).disabled(unavailableReason != nil)
-                }
-            }
+            SendConsentSheet(env: env, purpose: .summary, canConfirm: unavailableReason == nil,
+                             close: { confirming = false }, confirmed: start)
         }
         .task(id: ref) {
             env.summaryCredentials.refresh()
@@ -70,7 +57,7 @@ struct SessionSummaryView: View {
         }
     }
 
-    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var sendContents: String { SendContents.phrase(.summary, fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var job: SummaryJob? { env.summaryJobs.jobs[ref] }
     private var isRunning: Bool { job == .running }
     /// A later manual run that fails for another reason still shows its own text here
@@ -96,38 +83,5 @@ struct SessionSummaryView: View {
         guard FileManager.default.fileExists(atPath: ref.folder.summary.path) else { summary = nil; return }
         do { summary = try String(contentsOf: ref.folder.summary, encoding: .utf8) }
         catch { self.error = "要約を読み込めませんでした: \(error.localizedDescription)" }
-    }
-}
-
-private struct SummaryMarkdownView: View {
-    let markdown: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(markdown.split(separator: "\n", omittingEmptySubsequences: false).enumerated()), id: \.offset) { _, line in
-                switch SummaryLine.classify(String(line)) {
-                case .heading(let text):
-                    Text(inline(text)).kikimimiText(.heading).padding(.top, 12)
-                        .accessibilityAddTraits(.isHeader)
-                case .bullet(let text, let depth):
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("・")
-                        Text(inline(text)).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .kikimimiText(.body).padding(.leading, CGFloat(depth) * 16)
-                case .paragraph(let text):
-                    Text(inline(text)).kikimimiText(.body).frame(maxWidth: .infinity, alignment: .leading)
-                case .blank:
-                    Color.clear.frame(height: 8).accessibilityHidden(true)
-                }
-            }
-        }
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func inline(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
     }
 }

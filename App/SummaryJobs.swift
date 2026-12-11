@@ -26,7 +26,7 @@ final class SummaryJobs {
         let id = UUID()
         let model = env.settings.settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let source = env.summaryTokenSource
-        let usesChatGPT = env.settings.settings.summaryProvider == .chatGPT
+        let provider = env.settings.settings.summaryProvider
         let fetchReferenceURLs = env.settings.settings.fetchReferenceURLs
         jobs[ref] = .running
         let task = Task { () -> SummaryJob? in
@@ -58,9 +58,7 @@ final class SummaryJobs {
             // `cancel` removed this run, maybe after the save had committed: it still counts as cancelled.
             // An old cancelled task must not touch a replacement job for the same session either.
             if operations[ref]?.id == id { jobs[ref] = outcome; operations[ref] = nil } else { outcome = nil }
-            // Not awaited: a slow keychain read must not hold back the result the automatic export waits for.
-            // Only after a ChatGPT run, which may have rotated its tokens; the API key path never reads that item.
-            if usesChatGPT { Task { await env.chatGPT.refresh() } }
+            env.refreshAfterSending(provider)
             return outcome
         }
         operations[ref] = (id, task)
@@ -75,12 +73,5 @@ final class SummaryJobs {
 
     func cancelAll() {
         for ref in Array(operations.keys) { cancel(ref: ref) }
-    }
-}
-
-enum SummarySendContents {
-    /// What a summary run sends. URLs go even when fetching is off; page bodies only when it is on.
-    static func phrase(fetchesPages: Bool) -> String {
-        fetchesPages ? "文字起こし、収録中のメモ、入力したURLと取得したページの本文" : "文字起こし、収録中のメモ、入力したURL"
     }
 }
