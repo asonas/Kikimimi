@@ -21,18 +21,26 @@ public struct SessionEvent: Sendable, Equatable, Codable {
     public let calendarTitle: String
     public let eventIdentifier: String?
     public let externalIdentifier: String?
+    /// The event's description and attendees, kept for the words a transcription offers Whisper (ADR-0013).
+    /// nil in meta.json written before they were kept.
+    public let notes: String?
+    public let attendees: [String]?
 
     public init(title: String, start: Date, end: Date, meetingURL: URL?, calendarTitle: String,
-                eventIdentifier: String? = nil, externalIdentifier: String? = nil) {
+                eventIdentifier: String? = nil, externalIdentifier: String? = nil,
+                notes: String? = nil, attendees: [String]? = nil) {
         self.title = title; self.start = start; self.end = end
         self.meetingURL = meetingURL; self.calendarTitle = calendarTitle
         self.eventIdentifier = eventIdentifier; self.externalIdentifier = externalIdentifier
+        self.notes = notes; self.attendees = attendees
     }
 
+    /// An event without attendees writes the same meta.json as before they were kept.
     public init(_ event: CalendarEvent) {
         self.init(title: event.title, start: event.start, end: event.end,
                   meetingURL: event.meetingURL, calendarTitle: event.calendarTitle,
-                  eventIdentifier: event.eventIdentifier, externalIdentifier: event.externalIdentifier)
+                  eventIdentifier: event.eventIdentifier, externalIdentifier: event.externalIdentifier,
+                  notes: event.notes, attendees: event.attendees.isEmpty ? nil : event.attendees)
     }
 }
 

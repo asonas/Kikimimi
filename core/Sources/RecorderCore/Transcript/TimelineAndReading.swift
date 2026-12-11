@@ -81,7 +81,8 @@ struct ReadingPolicy: Sendable, Equatable {
 }
 
 /// segments.json's hint, as the reading policy compares text with it. Whisper can repeat its prompt where nobody speaks,
-/// and the prompt is the hint's terms joined by "、".
+/// and the prompt ends with the hint's terms joined by "、". The recording's own words before them are not read here:
+/// nobody checked them, and speech made only of them would be lost (ADR-0013).
 struct ReadingHint: Sendable {
     private let terms: [[Substring]]
     static let none = ReadingHint(nil)

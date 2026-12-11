@@ -117,8 +117,9 @@ private func golden(_ name: String) throws -> String {
     """#.utf8)
     let old = try decoder.decode(SegmentsFile.self, from: before)
     #expect(old.hint == nil)
+    #expect(old.sessionTerms == nil)
     #expect(old.segments.map(\.id) == ["a"])
-    var file = old; file.hint = ["Kikimimi", "きなりす"]
+    var file = old; file.hint = ["Kikimimi", "きなりす"]; file.sessionTerms = ["Tsukimino", "月見野 ひかり"]
     #expect(try decoder.decode(SegmentsFile.self, from: encoder.encode(file)) == file)
 }
 
@@ -166,6 +167,17 @@ private func golden(_ name: String) throws -> String {
     #expect(TranscriptReader.lines(from: file).map(\.text) == speech)
     file.hint = nil
     #expect(TranscriptReader.lines(from: file).map(\.text) == texts)
+}
+
+// Nobody checked the meeting's own words, and speech can be made only of them: a prompt echo that includes them stays.
+@Test func transcriptReaderDropsOnlyEchoesOfTheVocabularyNotOfTheMeetingsWords() {
+    let texts = ["Tsukimino、Acme", "Acme、Kikimimi", "Kikimimi、kinari"]
+    var file = transcriptFile(texts.enumerated().map { index, text in
+        segment(text, start: Double(index) * 10, end: Double(index) * 10 + 1, id: "\(index)")
+    })
+    file.hint = ["Kikimimi", "kinari"]
+    file.sessionTerms = ["Tsukimino", "Acme"]
+    #expect(TranscriptReader.lines(from: file).map(\.text) == ["Tsukimino、Acme", "Acme、Kikimimi"])
 }
 
 @Test func transcriptReaderCoalescesOnlyBelowGapAndSpanBoundaries() {

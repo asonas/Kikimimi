@@ -9,7 +9,8 @@ public struct TranscribeRequest: Sendable {
     /// Final .m4a per track to transcribe. Sparse: an absent track is not run.
     public var audio: PerTrack<URL>
     public var language: String         // "ja"; explicit, never auto-detected
-    /// Vocabulary terms, oldest first. Engines with a prompt slot (Whisper) may use them; others ignore them.
+    /// Terms to expect, the most important last: the recording's own words, then the vocabulary's terms oldest first.
+    /// Engines with a prompt slot (Whisper) may use them; others ignore them.
     public var hint: [String]
     public init(audio: PerTrack<URL>, language: String, hint: [String] = []) {
         self.audio = audio; self.language = language; self.hint = hint
@@ -438,7 +439,12 @@ public final class TranscriptionService {
             progress = TranscriptionProgress(durations: durations)
             // One read gives the hint the engine is offered and the rules the transcript is read with (ADR-0011), so the
             // folder keeps both as they were, whatever the vocabulary becomes during the run.
-            let language = language(), snapshot = vocabulary(), hint = snapshot.hint
+            let language = language(), snapshot = vocabulary(), approved = snapshot.hint
+            // The recording's own words go first, so a prompt that is too long drops them before an approved term
+            // (ADR-0013). Unreadable memos give none.
+            let sessionTerms = SessionTerms.extract(event: meta.event, notes: (try? await store.notes(of: ref)) ?? [])
+                .filter { !approved.contains($0) }
+            let hint = sessionTerms + approved
             try Task.checkCancellation()
             let raw: PerTrack<[EngineSegmentDTO]>
             if audio.present.isEmpty { raw = .init() }
@@ -457,7 +463,7 @@ public final class TranscriptionService {
             let segments = try TimelineBuilder.build(tracks: normalized, offsets: SessionTimeline.offsets(of: meta.tracks))
             let file = SegmentsFile(schemaVersion: SegmentsFile.currentSchemaVersion, createdAt: Date(),
                 transcriber: engine.identity(language: language), tracks: statuses, segments: segments,
-                hint: hint.isEmpty ? nil : hint)
+                hint: approved.isEmpty ? nil : approved, sessionTerms: sessionTerms.isEmpty ? nil : sessionTerms)
             try Task.checkCancellation()
             try await store.saveTranscription(ref, file, rules: snapshot.rules)
             // Cancellation after the store's commit boundary cannot turn a completed save back into queued work.

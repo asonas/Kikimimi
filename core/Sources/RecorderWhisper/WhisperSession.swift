@@ -3,12 +3,12 @@ import RecorderCore
 import WhisperKit
 
 enum WhisperPrompt {
-    /// Whole terms from the newest (last) back, joined by "、" with a leading space as WhisperKit's CLI encodes a prompt,
-    /// while the prompt stays at or under `limit` tokens, special tokens dropped and not counted. WhisperKit keeps at
-    /// most (maxTokenContext / 2) - 1 = 111 tokens from the end, so the limit never lets it cut a term in half or drop the
-    /// newest. The prompt also counts against the 223 tokens one window may decode, and a window that runs out before a
+    /// Whole terms from the last (most important) back, joined by "、" with a leading space as WhisperKit's CLI encodes a
+    /// prompt, while the prompt stays at or under `limit` tokens, special tokens dropped and not counted. WhisperKit keeps
+    /// at most (maxTokenContext / 2) - 1 = 111 tokens from the end, so the limit never lets it cut a term in half or drop
+    /// the last. The prompt also counts against the 223 tokens one window may decode, and a window that runs out before a
     /// timestamp skips the rest of its audio: 60 leaves about 160 for dense speech. nil when `terms` is empty or not even
-    /// the newest fits.
+    /// the last fits.
     static func tokens(terms: [String], limit: Int = 60, encode: (String) -> [Int], specialBegin: Int) -> [Int]? {
         var kept: [String] = [], tokens: [Int]?
         for term in terms.reversed() {
@@ -23,7 +23,7 @@ enum WhisperPrompt {
 
 /// Internal boundary for testing session ownership without loading Core ML. No SDK types cross it.
 protocol WhisperSession: Sendable {
-    /// `hint`: vocabulary terms, oldest first, for the decoder prompt.
+    /// `hint`: terms for the decoder prompt, the most important last.
     func transcribe(_ url: URL, language: String, hint: [String]) async throws -> [EngineSegmentDTO]
     func fractionCompleted() async -> Double
     func unload() async
