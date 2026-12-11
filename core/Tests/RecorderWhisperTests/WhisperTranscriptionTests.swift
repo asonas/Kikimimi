@@ -28,6 +28,7 @@ private final class ProgressEvents: @unchecked Sendable {
 private actor ScriptedWhisperSession: WhisperSession {
     var urls: [URL] = []
     var languages: [String] = []
+    var hints: [[String]] = []
     var unloads = 0
     var loads = 0
     let gate: TranscriptionGate?
@@ -37,8 +38,8 @@ private actor ScriptedWhisperSession: WhisperSession {
         self.gate = gate; self.failure = failure; self.fractions = fractions
     }
     func loaded() { loads += 1 }
-    func transcribe(_ url: URL, language: String) async throws -> [EngineSegmentDTO] {
-        urls.append(url); languages.append(language)
+    func transcribe(_ url: URL, language: String, hint: [String]) async throws -> [EngineSegmentDTO] {
+        urls.append(url); languages.append(language); hints.append(hint)
         await gate?.wait()
         try Task.checkCancellation()
         if let failure { throw failure }
@@ -181,6 +182,14 @@ private let bothTracks = TranscribeRequest(audio: .init(me: selfURL, remote: rem
     let firstSelf = try #require(events.values.firstIndex { $0.track == .me })
     #expect(events.values[..<firstSelf].allSatisfy { $0.track == .remote })
     #expect(events.values[firstSelf...].allSatisfy { $0.track == .me })
+}
+
+@Test func whisperSessionGivesTheHintToEveryTrack() async throws {
+    let root = try installedTestModel(); defer { try? FileManager.default.removeItem(at: root) }
+    let session = ScriptedWhisperSession(), engine = testEngine(root, session)
+    _ = try await engine.transcribe(.init(audio: .init(me: selfURL, remote: remoteURL), language: "ja",
+                                          hint: ["Kikimimi", "あそなす"])) { _, _ in }
+    #expect(await session.hints == [["Kikimimi", "あそなす"], ["Kikimimi", "あそなす"]])
 }
 
 @Test func whisperSessionFailureUnloadsAndDoesNotStartNextTrack() async throws {
