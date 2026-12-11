@@ -146,7 +146,7 @@ struct SummaryPane: View {
         let settings = env.settings.settings
         if env.recorder.phase.isCapturing { return "録音中は変更できません。" }
         if settings.liveSummary { return nil }
-        if !settings.summaryConsent { return "録音後の要約を一度作成し、送信に同意すると入れられます。" }
+        if !settings.summaryConsent { return "要約かチャットで一度、送信に同意すると入れられます。" }
         if !env.liveSummaryJudgeReady {
             return settings.liveSummaryJudge == .jev ? "下でJevのAPIキーを保存すると入れられます。" : "OpenAIのAPIキーを保存すると入れられます。"
         }

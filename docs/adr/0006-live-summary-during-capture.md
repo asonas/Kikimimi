@@ -16,7 +16,7 @@ Live transcript（ADR-0005）の確定した文から、表示用の Live summar
 - 最初の要約は、確定した文が3つたまったら Jev を通さずに作る。持ち越しが約8,000字を超えたら、Jev の1リクエストの上限を超えないよう、Jev を通さず作り直す
 - 判定と要約は1つずつ順に行う。録音の停止は待たず、停止の後に届いた結果は捨てる
 - 結果は Session フォルダの `live-summary.md` に書く。Lease の保持中も書ける
-- 入れられるのは、要約への同意があり、要約の認証と Jev の API キーがあり、Live transcript が入っている時だけ。Jev のキーは OpenAI のキーと同じく Keychain に置く
+- 入れられるのは、送信への同意（要約とチャットで共有、ADR-0012）があり、要約の認証と Jev の API キーがあり、Live transcript が入っている時だけ。Jev のキーは OpenAI のキーと同じく Keychain に置く
 - 失敗は Live summary を止めるだけで、録音と Live transcript を止めない
 
 ## Consequences
