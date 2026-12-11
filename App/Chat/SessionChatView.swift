@@ -55,7 +55,7 @@ struct SessionChatView: View {
         }
         ForEach(chat.exchanges) { exchange in
             VStack(alignment: .leading, spacing: 16) {
-                row("質問", at: exchange.askedAt) { Text(exchange.question).kikimimiText(.body) }
+                row("質問", at: exchange.askedAt) { questionBody(exchange.question, pages: exchange.pages) }
                 row("回答") {
                     VStack(alignment: .leading, spacing: 8) {
                         MarkdownLinesView(markdown: exchange.answer)
@@ -66,8 +66,10 @@ struct SessionChatView: View {
         }
         if let pending = chat.pending {
             VStack(alignment: .leading, spacing: 16) {
-                row("質問", at: pending.askedAt) { Text(pending.question).kikimimiText(.body) }.id(pending.id)
+                row("質問", at: pending.askedAt) { questionBody(pending.question, pages: pending.pages ?? []) }.id(pending.id)
                 switch pending.phase {
+                case .fetching:
+                    row("回答") { ProgressView("ページを取得しています").tint(KikimimiColor.ink) }
                 case .answering(let text), .saving(let text):
                     row("回答") {
                         if text.isEmpty {
@@ -86,6 +88,13 @@ struct SessionChatView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func questionBody(_ question: String, pages: [ChatPage]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(question).kikimimiText(.body)
+            ForEach(pages, id: \.url) { PageChip(page: $0) }
         }
     }
 
@@ -120,7 +129,7 @@ struct SessionChatView: View {
                     .onSubmit { send(chat) }
                     .accessibilityLabel("録音への質問")
                 if chat.isBusy {
-                    Button("止める") { chat.stop() }.buttonStyle(KikimimiButtonStyle.secondary).disabled(!isAnswering(chat))
+                    Button("止める") { chat.stop() }.buttonStyle(KikimimiButtonStyle.secondary).disabled(!isStoppable(chat))
                 } else {
                     Button("送信") { send(chat) }.buttonStyle(KikimimiButtonStyle.primary).disabled(!canSend(chat))
                 }
@@ -142,8 +151,11 @@ struct SessionChatView: View {
         transcriptAvailable ? env.chatBlocker?.reason : "チャットには文字起こしが必要です"
     }
 
-    private func isAnswering(_ chat: SessionChat) -> Bool {
-        if case .answering? = chat.pending?.phase { true } else { false }
+    private func isStoppable(_ chat: SessionChat) -> Bool {
+        switch chat.pending?.phase {
+        case .fetching, .answering: true
+        case .saving, .failed, nil: false
+        }
     }
 
     private func canSend(_ chat: SessionChat) -> Bool {
@@ -190,5 +202,34 @@ private struct ClearChatSheet: View {
                 clearing = false
             }
         }
+    }
+}
+
+/// A page the question linked to, as the model was given it. One that was not read is dimmed: only its URL went.
+private struct PageChip: View {
+    let page: ChatPage
+
+    private var label: String {
+        if let title = page.title, !title.isEmpty { return title }
+        return page.url.host() ?? page.url.absoluteString
+    }
+    private var wasRead: Bool { page.text != nil }
+
+    var body: some View {
+        Link(destination: page.url) {
+            HStack(spacing: 6) {
+                Image(systemName: "link").imageScale(.small)
+                Text(label).lineLimit(1).truncationMode(.tail)
+            }
+            .kikimimiText(.small)
+            .foregroundStyle(wasRead ? KikimimiColor.ink : KikimimiColor.secondary)
+            .padding(.horizontal, 10)
+            .background(KikimimiColor.paper, in: Capsule())
+            .overlay { Capsule().strokeBorder(KikimimiColor.line, lineWidth: 1) }
+            // Outside the capsule: a frame inside it would stretch every chip to the cap, whatever its label
+            .frame(maxWidth: 360, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .help(wasRead ? page.url.absoluteString : "ページの本文は送っていません。URLだけを送りました。\n\(page.url.absoluteString)")
     }
 }

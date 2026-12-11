@@ -1,8 +1,10 @@
 import Foundation
 import Observation
 
-/// Chat's network side. The call leaves the machine.
+/// Chat's network side. Both calls leave the machine.
 public protocol ChatResponder: Sendable {
+    /// One page per URL, in order. A page that cannot be fetched comes back with nil text; only cancellation throws.
+    func fetch(_ urls: [URL]) async throws -> [ChatPage]
     /// `.text` carries the visible answer so far (cumulative, so a reader may skip to the newest). The stream ends with
     /// exactly one `.finished` on success. Cancelling the task that consumes it cancels the request.
     func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error>
@@ -14,9 +16,12 @@ public struct ChatRequest: Sendable, Equatable {
     /// Every saved exchange, oldest first. The responder decides how many fit.
     public let history: [ChatExchange]
     public let question: String
+    /// The pages of the links in `question`, in the order they appear there. They belong to the question, not to the
+    /// recording.
+    public let pages: [ChatPage]
 
-    public init(materials: SessionMaterials, history: [ChatExchange], question: String) {
-        self.materials = materials; self.history = history; self.question = question
+    public init(materials: SessionMaterials, history: [ChatExchange], question: String, pages: [ChatPage] = []) {
+        self.materials = materials; self.history = history; self.question = question; self.pages = pages
     }
 }
 
@@ -50,6 +55,9 @@ public enum ChatError: Error, Sendable, Equatable, LocalizedError {
 /// The question being asked. In memory only: a turn reaches chat.jsonl only as a completed exchange.
 public struct PendingQuestion: Sendable, Equatable, Identifiable {
     public enum Phase: Sendable, Equatable {
+        /// The pages of the links in the question are being read. Only a question with a link that no earlier exchange
+        /// read passes through here.
+        case fetching
         /// The visible answer so far.
         case answering(String)
         /// The answer is complete and is being written. It can no longer be stopped.
@@ -60,6 +68,9 @@ public struct PendingQuestion: Sendable, Equatable, Identifiable {
     public let id: UUID
     public let question: String
     public let askedAt: Date
+    /// The pages of the question's links, in order. nil until they are read; kept for `retry`, so that a retry never reads
+    /// them again.
+    public internal(set) var pages: [ChatPage]?
     public internal(set) var phase: Phase
 }
 
@@ -73,10 +84,10 @@ public final class SessionChat {
     public private(set) var loadError: String?
     /// The text being typed. Kept here so switching tabs does not lose it.
     public var draft = ""
-    /// A question is being answered or saved: nothing else is sent, and the chat cannot be cleared.
+    /// A question is being fetched for, answered or saved: nothing else is sent, and the chat cannot be cleared.
     public var isBusy: Bool {
         switch pending?.phase {
-        case .answering, .saving: true
+        case .fetching, .answering, .saving: true
         case .failed, nil: false
         }
     }
@@ -90,8 +101,8 @@ public final class SessionChat {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var clearing = false
 
-    /// `sent` runs after every turn that reached the responder, whatever its outcome: a request may have rotated the
-    /// ChatGPT sign-in, which the app then refreshes.
+    /// `sent` runs after every turn whose request reached the provider, whatever its outcome: a request may have rotated
+    /// the ChatGPT sign-in, which the app then refreshes. A turn that was stopped while it fetched pages never got there.
     init(ref: SessionRef, store: SessionStore, responder: @escaping @MainActor () -> (any ChatResponder)?,
          now: @escaping @Sendable () -> Date = { Date() }, sent: @escaping @MainActor () -> Void = {}) {
         self.ref = ref; self.store = store; self.makeResponder = responder; self.now = now; self.sent = sent
@@ -123,10 +134,13 @@ public final class SessionChat {
         start()
     }
 
-    /// Drops the answer in flight. Nothing is saved; the question stays, failed, ready for `retry`. An answer that is
-    /// already complete and being written is not stopped.
+    /// Drops the fetch or the answer in flight. Nothing is saved; the question stays, failed, ready for `retry`. An answer
+    /// that is already complete and being written is not stopped.
     public func stop() {
-        guard case .answering = pending?.phase else { return }
+        switch pending?.phase {
+        case .fetching, .answering: break
+        case .saving, .failed, nil: return
+        }
         generation += 1
         task?.cancel()
         pending?.phase = .failed("回答を止めました")
@@ -148,7 +162,27 @@ public final class SessionChat {
     private func start() {
         generation += 1
         let current = generation
+        // Decided here, not in the task, so a question without a link to read never shows a fetch for a moment
+        if let asked = pending, asked.pages == nil, !links(in: asked.question).missing.isEmpty { pending?.phase = .fetching }
         task = Task { await run(generation: current) }
+    }
+
+    /// The links of a question, and which of them an earlier exchange has not already read. A page with no text is read
+    /// again: it may only have failed, or been left unread while fetching was off.
+    private func links(in question: String) -> (urls: [URL], known: [URL: ChatPage], missing: [URL]) {
+        let urls = ChatURLs.extract(question)
+        var known: [URL: ChatPage] = [:]
+        for page in exchanges.flatMap(\.pages) where page.text != nil { known[page.url] = page }
+        return (urls, known, urls.filter { known[$0] == nil })
+    }
+
+    private func readPages(of asked: PendingQuestion, with responder: any ChatResponder) async throws -> [ChatPage] {
+        if let held = asked.pages { return held }
+        let (urls, known, missing) = links(in: asked.question)
+        var read: [URL: ChatPage] = [:]
+        if !missing.isEmpty { for page in try await responder.fetch(missing) { read[page.url] = page } }
+        // In the order the question names them, whichever way each was got
+        return urls.map { known[$0] ?? read[$0] ?? ChatPage(url: $0) }
     }
 
     /// A turn that was stopped (`generation` moved on) returns at once and leaves what is shown to whoever stopped it.
@@ -162,11 +196,16 @@ public final class SessionChat {
         var reachedResponder = false
         defer { if reachedResponder { sent() } }
         do {
+            let pages = try await readPages(of: asked, with: responder)
+            guard generation == current else { return }
+            pending?.pages = pages
+            pending?.phase = .answering("")
             let materials = try await store.materials(of: ref)
             guard generation == current else { return }
             reachedResponder = true
             var reply: ChatReply?
-            for try await progress in responder.answer(ChatRequest(materials: materials, history: exchanges, question: asked.question)) {
+            let request = ChatRequest(materials: materials, history: exchanges, question: asked.question, pages: pages)
+            for try await progress in responder.answer(request) {
                 guard generation == current else { return }
                 switch progress {
                 case .text(let text): pending?.phase = .answering(text)
@@ -180,7 +219,7 @@ public final class SessionChat {
             // failure whose retry would write the answer a second time.
             pending?.phase = .saving(reply.text)
             let exchange = ChatExchange(id: asked.id, askedAt: asked.askedAt, answeredAt: now(), question: asked.question,
-                                        pages: [], answer: reply.text, model: reply.model)
+                                        pages: pages, answer: reply.text, model: reply.model)
             try await store.appendExchange(ref, exchange)
             exchanges.append(exchange)
             pending = nil
