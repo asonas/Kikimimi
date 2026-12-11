@@ -11,6 +11,7 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
     case http(status: Int, message: String)
     case responseFailed(String)
     case incompleteStream
+    case tooLong
     case invalidStream
     case chatGPT(code: String, param: String?)
 
@@ -19,10 +20,11 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
         case .invalidKey: "APIキーが無効です。設定で確認してください"
         case .signInAgain: "再度サインインしてください"
         case .rateLimited(let code): "リクエスト回数または利用量の上限に達しました" + (code.map { "（\($0)）" } ?? "")
-        case .http(let status, let message): "要約APIエラー（\(status)）: \(message)"
-        case .responseFailed(let message): "要約に失敗しました: \(message)"
-        case .incompleteStream: "要約の受信が完了する前に接続が終了しました"
-        case .invalidStream: "要約の応答を読み取れませんでした"
+        case .http(let status, let message): "APIエラー（\(status)）: \(message)"
+        case .responseFailed(let message): "生成に失敗しました: \(message)"
+        case .incompleteStream: "応答の受信が完了する前に接続が終了しました"
+        case .tooLong: "送る内容が、選んでいるモデルに一度に送れる長さを超えています"
+        case .invalidStream: "応答を読み取れませんでした"
         case .chatGPT(let code, let param):
             switch code {
             case "subscription_sharing_usage_limit_exceeded": "ChatGPT プランの利用上限に達しました。chatgpt.com/settings/usage で確認できます。"
@@ -30,12 +32,13 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
             case "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable": "一時的に使えません。しばらくしてからお試しください。"
             case "subscription_sharing_invalid_user": "再度サインインしてください"
             case "subscription_sharing_unsupported_capability": "未対応の機能が指定されました（\(param ?? "不明なパラメータ")）"
-            default: "ChatGPT の要約に失敗しました"
+            default: "ChatGPT での生成に失敗しました"
             }
         }
     }
 
-    static func chatGPTError(code: String?, param: String?) -> SummaryError? {
+    static func knownError(code: String?, param: String?) -> SummaryError? {
+        if code == "context_length_exceeded" { return .tooLong }
         guard let code, ["subscription_sharing_usage_limit_exceeded", "subscription_sharing_user_not_eligible",
                          "subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable",
                          "subscription_sharing_invalid_user", "subscription_sharing_unsupported_capability"].contains(code) else { return nil }
@@ -44,7 +47,7 @@ public enum SummaryError: Error, Sendable, Equatable, LocalizedError {
 
     static func httpFailure(status: Int, data: Data, unauthorized: SummaryError = .invalidKey) -> SummaryError {
         let error = try? JSONDecoder().decode(ErrorBody.self, from: data).error
-        if let mapped = chatGPTError(code: error?.code, param: error?.param) { return mapped }
+        if let mapped = knownError(code: error?.code, param: error?.param) { return mapped }
         if status == 401 { return unauthorized }
         if status == 429 { return .rateLimited(code: error?.code) }
         return .http(status: status, message: error?.message ?? "応答を確認できませんでした")
@@ -237,7 +240,7 @@ private struct SummarySSEParser {
         case "response.completed": return .completed
         case "response.failed", "error":
             let error = event.response?.error ?? event.error ?? APIError(message: event.message, code: event.code, param: event.param)
-            if let mapped = SummaryError.chatGPTError(code: error.code, param: error.param) { throw mapped }
+            if let mapped = SummaryError.knownError(code: error.code, param: error.param) { throw mapped }
             throw SummaryError.responseFailed(error.message ?? "生成が完了しませんでした")
         case "response.incomplete": throw SummaryError.incompleteStream
         default: break

@@ -222,6 +222,48 @@ private func respondOnce(_ client: ResponsesClient, onText: @escaping @Sendable 
     #expect(snapshots.all == ["日本語の要約"])
 }
 
+@Test func contextLengthExceededMapsToTooLongForTheHTTPBodyAndForFailedAndErrorEvents() async throws {
+    let error = #"{"message":"too long","type":"invalid_request_error","code":"context_length_exceeded","param":"input"}"#
+    await #expect(throws: SummaryError.tooLong) {
+        try await respondOnce(client(#"{"error":\#(error)}"#, status: 400))
+    }
+    for terminal in [
+        #"data: {"type":"response.failed","response":{"error":\#(error)}}"# + "\n\n",
+        #"event: error"# + "\n" + #"data: {"type":"error","code":"context_length_exceeded","message":"too long"}"# + "\n\n"
+    ] {
+        await #expect(throws: SummaryError.tooLong) {
+            try await respondOnce(client(delta + terminal, byteByByte: true))
+        }
+    }
+    await #expect(throws: SummaryError.tooLong) {
+        try await client(#"{"error":\#(error)}"#, status: 400).summarize(transcript: "input", model: "test", tokenSource: TestToken())
+    }
+}
+
+@Test func otherInvalidRequestsStayGenericHTTPErrors() async throws {
+    await #expect(throws: SummaryError.http(status: 400, message: "bad")) {
+        try await respondOnce(client(#"{"error":{"message":"bad","code":"invalid_value"}}"#, status: 400))
+    }
+}
+
+@Test func errorDescriptionsDoNotNameASummary() {
+    let errors: [SummaryError] = [
+        .invalidKey, .signInAgain, .rateLimited(code: nil), .rateLimited(code: "rate_limit_exceeded"),
+        .http(status: 503, message: "unavailable"), .responseFailed("failed"), .incompleteStream, .tooLong, .invalidStream,
+        .chatGPT(code: "subscription_sharing_usage_limit_exceeded", param: nil),
+        .chatGPT(code: "subscription_sharing_user_not_eligible", param: nil),
+        .chatGPT(code: "subscription_sharing_usage_unavailable", param: nil),
+        .chatGPT(code: "subscription_sharing_invalid_user", param: nil),
+        .chatGPT(code: "subscription_sharing_unsupported_capability", param: "tools"),
+        .chatGPT(code: "subscription_sharing_unknown", param: nil)
+    ]
+    for error in errors {
+        let description = error.errorDescription ?? ""
+        #expect(!description.isEmpty)
+        #expect(!description.contains("要約"), "\(error)")
+    }
+}
+
 @Test func respondIgnoresWhatFollowsCompleted() async throws {
     let snapshots = Recorded<String>()
     let result = try await respondOnce(client(delta + completed + "data: invalid json\n\n"), onText: { snapshots.append($0) })
