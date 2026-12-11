@@ -17,6 +17,10 @@ private func editFile(_ segments: [TimelineSegment]) -> SegmentsFile {
           tracks: .init(me: .transcribed, remote: .transcribed), segments: segments)
 }
 
+private func read(_ segments: [TimelineSegment], edits: [TranscriptEdit] = [], includeHidden: Bool = false) -> [TranscriptLine] {
+    TranscriptReader.lines(from: editFile(segments), overlay: TranscriptOverlay(edits: edits), includeHidden: includeHidden)
+}
+
 private func editSession() async throws -> (SessionStore, SessionRef, CaptureLease) {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let store = SessionStore(root: root)
@@ -31,101 +35,101 @@ private let conversation = [spoken("a", 0, 1, "おはよう"), spoken("b", 3.5, 
                             spoken("c", 6.5, 7, "以上です")]
 
 @Test func editReplacesOnlyItsOwnLine() throws {
-    let lines = TranscriptReader.lines(from: conversation)
+    let lines = read(conversation)
     let target = try #require(lines.first { $0.text == "きょうわ" })
-    let edited = TranscriptReader.lines(from: conversation, edits: [replace(target, with: "今日は")])
+    let edited = read(conversation, edits: [replace(target, with: "今日は")])
     #expect(edited.map(\.text) == ["おはよう", "今日は", "はい", "以上です"])
     #expect(edited.map { $0.editID != nil } == [false, true, false, false])
     #expect(edited[1].segmentIDs == ["b"])
 }
 
 @Test func emptyEditHidesTheLineAndRevertBringsTheTranscriptionBack() throws {
-    let target = try #require(TranscriptReader.lines(from: conversation).first { $0.text == "きょうわ" })
+    let target = try #require(read(conversation).first { $0.text == "きょうわ" })
     let hide = replace(target, with: "")
-    #expect(TranscriptReader.lines(from: conversation, edits: [hide]).map(\.text) == ["おはよう", "はい", "以上です"])
+    #expect(read(conversation, edits: [hide]).map(\.text) == ["おはよう", "はい", "以上です"])
     let revert = TranscriptEdit(id: UUID(), at: Date(timeIntervalSince1970: 1), revert: hide.id)
-    #expect(TranscriptReader.lines(from: conversation, edits: [hide, revert]) == TranscriptReader.lines(from: conversation))
+    #expect(read(conversation, edits: [hide, revert]) == read(conversation))
 }
 
 @Test func editingAnEditedLineAgainKeepsOnlyTheLatestText() throws {
-    let target = try #require(TranscriptReader.lines(from: conversation).first { $0.text == "きょうわ" })
+    let target = try #require(read(conversation).first { $0.text == "きょうわ" })
     let first = replace(target, with: "今日は")
-    let locked = try #require(TranscriptReader.lines(from: conversation, edits: [first]).first { $0.editID == first.id })
+    let locked = try #require(read(conversation, edits: [first]).first { $0.editID == first.id })
     let second = replace(locked, with: "本日は")
-    #expect(TranscriptReader.lines(from: conversation, edits: [first, second]).map(\.text) == ["おはよう", "本日は", "はい", "以上です"])
+    #expect(read(conversation, edits: [first, second]).map(\.text) == ["おはよう", "本日は", "はい", "以上です"])
     // Reverting the latest edit returns to the transcription, not to the edit before it.
     let revert = TranscriptEdit(id: UUID(), at: Date(timeIntervalSince1970: 1), revert: second.id)
-    #expect(TranscriptReader.lines(from: conversation, edits: [first, second, revert]).map(\.text) == ["おはよう", "きょうわ", "はい", "以上です"])
+    #expect(read(conversation, edits: [first, second, revert]).map(\.text) == ["おはよう", "きょうわ", "はい", "以上です"])
 }
 
 @Test func lockedLineSurvivesANewTranscriptionWithOtherBoundaries() throws {
-    let target = try #require(TranscriptReader.lines(from: conversation).first { $0.text == "きょうわ" })
+    let target = try #require(read(conversation).first { $0.text == "きょうわ" })
     let edit = replace(target, with: "今日は")
     // "x" lies inside the locked range, "y" straddles its end with the midpoint outside, and "w" and "y" are
     // close enough to coalesce if the locked line did not stand between them.
     let again = [spoken("w", 0, 3.4, "おはよう"), spoken("x", 3.5, 3.9, "きょうは"), spoken("r2", 3.6, 3.9, "はい", speaker: .remote),
                  spoken("y", 3.95, 5, "以上です")]
-    let lines = TranscriptReader.lines(from: again, edits: [edit])
+    let lines = read(again, edits: [edit])
     #expect(lines.map(\.text) == ["おはよう", "今日は", "はい", "以上です"])
     #expect(lines.map(\.speaker) == [.me, .me, .remote, .me])
 
     // "y" overlaps the locked range in time and is still a line of its own: editing it leaves the first edit alone.
     let next = replace(try #require(lines.last), with: "以上")
-    #expect(TranscriptReader.lines(from: again, edits: [edit, next]).map(\.text) == ["おはよう", "今日は", "はい", "以上"])
+    #expect(read(again, edits: [edit, next]).map(\.text) == ["おはよう", "今日は", "はい", "以上"])
     let revert = TranscriptEdit(id: UUID(), at: Date(timeIntervalSince1970: 1), revert: next.id)
-    #expect(TranscriptReader.lines(from: again, edits: [edit, next, revert]).map(\.text) == ["おはよう", "今日は", "はい", "以上です"])
+    #expect(read(again, edits: [edit, next, revert]).map(\.text) == ["おはよう", "今日は", "はい", "以上です"])
 }
 
 @Test func editLeavesOtherLinesOfTheSameSpeakerInsideItsTimeRange() throws {
     // The remote lines split the speaker's speech into three lines, two of them within the time range of the first.
     let overlapping = [spoken("a", 0, 10, "長い話"), spoken("r1", 1, 2, "ええ", speaker: .remote), spoken("b", 3, 4, "補足"),
                        spoken("r2", 9, 9.5, "はい", speaker: .remote), spoken("c", 10, 10, "以上")]
-    let first = try #require(TranscriptReader.lines(from: overlapping).first)
-    #expect(TranscriptReader.lines(from: overlapping, edits: [replace(first, with: "長い話です")]).map(\.text)
+    let first = try #require(read(overlapping).first)
+    #expect(read(overlapping, edits: [replace(first, with: "長い話です")]).map(\.text)
             == ["長い話です", "ええ", "補足", "はい", "以上"])
 }
 
 @Test func editsWithoutSegmentsStayInPlaceAfterANewTranscription() throws {
     let before = [spoken("a", 0, 10, "長い話"), spoken("r", 1, 2, "ええ", speaker: .remote), spoken("b", 3, 4, "補足")]
-    let lines = TranscriptReader.lines(from: before)
+    let lines = read(before)
     let long = replace(lines[0], with: "長い話です"), remote = replace(lines[1], with: "ええ。"), short = replace(lines[2], with: "補足です")
     // The new transcription has no remote speech at all, and one segment of mine that both of my ranges hold.
     let after = [spoken("y", 3, 4, "補足"), spoken("z", 10.5, 11, "以上")]
     let expected = ["長い話です", "ええ。", "補足です", "以上"]
-    #expect(TranscriptReader.lines(from: after, edits: [long, remote, short]).map(\.text) == expected)
+    #expect(read(after, edits: [long, remote, short]).map(\.text) == expected)
     // Without the remote edit between them these two would coalesce into one line.
     let around = [spoken("p", 0.2, 0.9, "まず"), spoken("q", 2.1, 2.5, "次に")]
-    #expect(TranscriptReader.lines(from: around, edits: [remote]).map(\.text) == ["まず", "ええ。", "次に"])
+    #expect(read(around, edits: [remote]).map(\.text) == ["まず", "ええ。", "次に"])
     // Editing a line again appends to edits.jsonl; where the lines stand must not depend on that order.
-    let relocked = try #require(TranscriptReader.lines(from: after, edits: [long, remote, short]).first)
-    #expect(TranscriptReader.lines(from: after, edits: [long, remote, short, replace(relocked, with: "長い話です")]).map(\.text) == expected)
+    let relocked = try #require(read(after, edits: [long, remote, short]).first)
+    #expect(read(after, edits: [long, remote, short, replace(relocked, with: "長い話です")]).map(\.text) == expected)
 }
 
 @Test func editingAgainDoesNotSwapLinesWithTheSameTimeRange() throws {
     // Two segments of 45 s each do not coalesce, so they are two lines with one time range.
     let twins = [spoken("a", 0, 45, "前半"), spoken("b", 0, 45, "後半")]
-    let lines = TranscriptReader.lines(from: twins)
+    let lines = read(twins)
     let first = replace(lines[0], with: "前半です"), second = replace(lines[1], with: "後半です")
     let after = [spoken("n", 50, 51, "以上")]
     for _ in 0..<8 {
         // Each save gives the edit a new id; the order must not follow it.
         let again = replace(lines[0], with: "前半でした")
-        #expect(TranscriptReader.lines(from: after, edits: [first, second, again]).map(\.text) == ["前半でした", "後半です", "以上"])
+        #expect(read(after, edits: [first, second, again]).map(\.text) == ["前半でした", "後半です", "以上"])
     }
 }
 
 @Test func editKeepsTheOrderOfLinesThatStartTogether() throws {
     let together = [spoken("r", 0, 1, "どうぞ", speaker: .remote), spoken("a", 0, 2, "はい")]
-    let mine = try #require(TranscriptReader.lines(from: together).last)
-    #expect(TranscriptReader.lines(from: together, edits: [replace(mine, with: "はい。")]).map(\.text) == ["どうぞ", "はい。"])
+    let mine = try #require(read(together).last)
+    #expect(read(together, edits: [replace(mine, with: "はい。")]).map(\.text) == ["どうぞ", "はい。"])
 }
 
 @Test func hiddenLineStillKeepsItsNeighboursApartInMarkdown() throws {
     let close = [spoken("a", 0, 1, "まず"), spoken("r", 1, 1.2, "うん", speaker: .remote), spoken("b", 1.3, 2, "次に")]
-    let remote = try #require(TranscriptReader.lines(from: close).first { $0.speaker == .remote })
+    let remote = try #require(read(close).first { $0.speaker == .remote })
     let hide = replace(remote, with: "")
-    #expect(TranscriptReader.lines(from: close, edits: [hide]).map(\.text) == ["まず", "次に"])
-    #expect(TranscriptReader.lines(from: close, edits: [hide], includeHidden: true).map(\.text) == ["まず", "", "次に"])
+    #expect(read(close, edits: [hide]).map(\.text) == ["まず", "次に"])
+    #expect(read(close, edits: [hide], includeHidden: true).map(\.text) == ["まず", "", "次に"])
 }
 
 @Test func timelineBuilderGivesEverySegmentItsOwnID() throws {
@@ -232,22 +236,22 @@ private let conversation = [spoken("a", 0, 1, "おはよう"), spoken("b", 3.5, 
         remote: .allSystemAudio, app: .init(version: "1", build: "1", os: "test"))
     lease.release()
     try await store.saveTranscription(ref, editFile(conversation))
-    #expect(await !store.transcriptIsBehindEdits(ref))
+    #expect(await !store.transcriptIsBehindOverlay(ref))
     let target = try #require(try await store.transcriptLines(of: ref)?.first { $0.text == "きょうわ" })
 
     try Data().write(to: blocker)
     await #expect(throws: TranscriptEditError.markdownNotUpdated) { try await store.saveEdit(ref, replacing: target, text: "今日は") }
     #expect(try await store.transcriptLines(of: ref)?.map(\.text) == ["おはよう", "今日は", "はい", "以上です"])
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("きょうわ"))
-    #expect(await store.transcriptIsBehindEdits(ref))
+    #expect(await store.transcriptIsBehindOverlay(ref))
 
     try FileManager.default.removeItem(at: blocker)
     try await store.repairTranscript(ref)
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("今日は"))
-    #expect(await !store.transcriptIsBehindEdits(ref))
+    #expect(await !store.transcriptIsBehindOverlay(ref))
     // A session whose transcript.md is gone is behind as well, so the page can offer to write it again.
     try FileManager.default.removeItem(at: ref.folder.transcript)
-    #expect(await store.transcriptIsBehindEdits(ref))
+    #expect(await store.transcriptIsBehindOverlay(ref))
 }
 
 @Test func firstEditKeepsAHandEditedMarkdownAsThePreviousOne() async throws {
@@ -277,7 +281,7 @@ private let conversation = [spoken("a", 0, 1, "おはよう"), spoken("b", 3.5, 
     try restored.write(to: ref.folder.transcript)
     try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: ref.folder.transcript.path)
     try FileManager.default.removeItem(at: ref.folder.transcriptBackup)
-    #expect(await store.transcriptIsBehindEdits(ref))
+    #expect(await store.transcriptIsBehindOverlay(ref))
     try await store.repairTranscript(ref)
     #expect(try Data(contentsOf: ref.folder.transcriptBackup) == restored)
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("おはようございます"))

@@ -49,7 +49,7 @@ private func link(_ number: Int) -> URL { URL(string: "https://example.com/\(num
     try FileManager.default.removeItem(at: blocker)
     // The state the test is about: the edit is saved, and transcript.md on disk still shows the line.
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("きょうわ"))
-    #expect(await store.transcriptIsBehindEdits(ref))
+    #expect(await store.transcriptIsBehindOverlay(ref))
 
     let materials = try await store.materials(of: ref)
     #expect(!materials.transcript.contains("きょうわ"))

@@ -45,7 +45,7 @@ extension SessionStore {
     /// summary.md and references.json are derived from the rest, and a summary run does not read them. They must not be
     /// able to fail one: a run is how the user replaces a broken one, so a file that cannot be read counts as absent.
     public func materials(of ref: SessionRef) throws -> SessionMaterials {
-        if transcriptIsBehindEdits(ref) { try repairTranscript(ref) }
+        if transcriptIsBehindOverlay(ref) { try repairTranscript(ref) }
         let transcript = try String(contentsOf: ref.folder.transcript, encoding: .utf8)
         let notes = try self.notes(of: ref)
         let meta = try self.meta(of: ref)

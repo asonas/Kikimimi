@@ -147,7 +147,7 @@ private func golden(_ name: String) throws -> String {
         ([segment("a", end: 43), segment("b", start: 44, end: 45.001)], 2),
     ]
     for (input, count) in rows {
-        let lines = TranscriptReader.lines(from: input)
+        let lines = TranscriptReader.lines(from: transcriptFile(input))
         #expect(lines.count == count)
         if count == 1 { #expect(lines.first?.text == "a b"); #expect(lines.first?.start == 0) }
     }
@@ -158,7 +158,7 @@ private func golden(_ name: String) throws -> String {
                  segment("second", start: 1.5, end: 2), segment("question", start: 2.1, end: 3, speaker: .remote),
                  segment("answer", start: 3.1, end: 4)]
     let original = input
-    let lines = TranscriptReader.lines(from: input)
+    let lines = TranscriptReader.lines(from: transcriptFile(input))
     #expect(lines.map(\.text) == ["first second", "question", "answer"])
     #expect(lines.map(\.speaker) == [.me, .remote, .me])
     #expect(input == original)
@@ -166,9 +166,9 @@ private func golden(_ name: String) throws -> String {
 
 @Test func transcriptReaderOverlapsKeepMaximumEndAndPolicyCanChange() {
     let input = [segment("long", end: 40), segment("overlap", start: 1, end: 2), segment("last", start: 40.5, end: 44)]
-    #expect(TranscriptReader.lines(from: input).map(\.text) == ["long overlap last"])
+    #expect(TranscriptReader.lines(from: transcriptFile(input)).map(\.text) == ["long overlap last"])
     var policy = ReadingPolicy.standard; policy.maxLineSeconds = 10
-    #expect(TranscriptReader.lines(from: input, policy: policy).count == 3)
+    #expect(TranscriptReader.lines(from: transcriptFile(input), policy: policy).count == 3)
 }
 
 @Test func transcriptRendererMatchesJapaneseGoldenThroughWholePipeline() throws {
