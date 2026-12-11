@@ -24,6 +24,7 @@ public struct ChatClient: ChatResponder {
     }
 
     public func answer(_ request: ChatRequest) -> AsyncThrowingStream<ChatProgress, any Error> {
+        let request = fetchesPages ? request : Self.withoutPageContents(request)
         // Every text is the whole answer so far, so a reader that falls behind loses nothing by skipping to the newest
         let (stream, continuation) = AsyncThrowingStream<ChatProgress, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         let task = Task {
@@ -37,5 +38,16 @@ public struct ChatClient: ChatResponder {
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream
+    }
+
+    /// Pages read while fetching was on are still in the saved exchanges, and in a question kept for a retry. Once it is
+    /// off, none of what a page held goes out: its URL does, as the question's own text does.
+    private static func withoutPageContents(_ request: ChatRequest) -> ChatRequest {
+        func bare(_ pages: [ChatPage]) -> [ChatPage] { pages.map { ChatPage(url: $0.url) } }
+        let history = request.history.map {
+            ChatExchange(id: $0.id, askedAt: $0.askedAt, answeredAt: $0.answeredAt, question: $0.question, pages: bare($0.pages),
+                         answer: $0.answer, model: $0.model)
+        }
+        return ChatRequest(materials: request.materials, history: history, question: request.question, pages: bare(request.pages))
     }
 }
