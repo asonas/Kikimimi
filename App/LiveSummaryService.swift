@@ -40,7 +40,7 @@ extension AppEnvironment {
             return ("録音中の文字起こしが「使わない」になっています", .transcription)
         }
         if transcription.status(of: liveModel) != .ready { return ("録音中のモデルの準備ができていません", .transcription) }
-        if !settings.summaryConsent { return ("要約の送信に同意していません", .summary) }
+        if !settings.summaryConsent { return ("送信に同意していません", .summary) }
         if settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ("要約のモデルが決まっていません", .summary) }
         if !summaryProviderReady { return ("OpenAIの認証がありません", .summary) }
         if !liveSummaryJudgeReady {

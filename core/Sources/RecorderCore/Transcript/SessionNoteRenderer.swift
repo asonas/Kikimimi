@@ -36,8 +36,10 @@ public enum SessionNoteRenderer {
             for exchange in chat {
                 lines += ["**質問**（\(formatter.string(from: exchange.askedAt))）", ""]
                 lines += quoted(exchange.question)
-                lines += ["", "**回答**（\(formatter.string(from: exchange.answeredAt))）", "",
-                          closingOpenFence(demoteHeadings(demoteHeadings(exchange.answer))).trimmingCharacters(in: .newlines), ""]
+                lines.append("")
+                if let answer = answer(of: exchange) {
+                    lines += ["**回答**（\(formatter.string(from: exchange.answeredAt))）", "", answer, ""]
+                }
             }
         }
         lines += ["## 書き起こし", ""]
@@ -59,6 +61,21 @@ public enum SessionNoteRenderer {
     /// the quote lines end, so nothing in it can reach the sections after it.
     private static func quoted(_ text: String) -> [String] {
         text.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? ">" : "> \($0)" }
+    }
+
+    /// What the note shows under 回答. An answer that was only proposals has no text, so its proposals stand in for it, as
+    /// one line each; an exchange with neither has no answer to show. A proposal is the model's text, so each piece of it
+    /// stays on its line and no line can start a heading.
+    private static func answer(of exchange: ChatExchange) -> String? {
+        if !exchange.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return closingOpenFence(demoteHeadings(demoteHeadings(exchange.answer))).trimmingCharacters(in: .newlines)
+        }
+        guard !exchange.proposals.isEmpty else { return nil }
+        return exchange.proposals.map {
+            VocabularyLine.text(term: $0.term, heard: $0.heard, note: $0.note) {
+                $0.split(whereSeparator: \.isNewline).joined(separator: " ")
+            }
+        }.joined(separator: "\n")
     }
 
     /// An answer cut inside a code block would otherwise turn every section after it into code.

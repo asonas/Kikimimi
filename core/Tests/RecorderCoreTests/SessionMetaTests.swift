@@ -107,6 +107,23 @@ private func object(_ data: Data) throws -> [String: Any] {
     #expect(SessionEvent(calendarEvent).externalIdentifier == nil)
 }
 
+@Test func sessionEventWrittenBeforeNotesAndAttendeesStillDecodesAndWritesTheSameKeys() throws {
+    var json = try object(fixture("session-in-progress"))
+    json["event"] = ["title": "EVENT-TITLE", "start": "2026-11-10T04:00:00Z",
+                     "end": "2026-11-10T05:00:00Z", "calendarTitle": "CALENDAR"]
+    let meta = try decoder().decode(SessionMeta.self, from: JSONSerialization.data(withJSONObject: json))
+    let event = try #require(meta.event)
+    #expect(event.notes == nil)
+    #expect(event.attendees == nil)
+    let encodedEvent = try #require(try object(encoder().encode(meta))["event"] as? [String: Any])
+    #expect(Set(encodedEvent.keys) == ["title", "start", "end", "calendarTitle"])
+    let calendarEvent = CalendarEvent(id: "UI-KEY/123", title: "EVENT-TITLE", start: event.start,
+                                      end: event.end, calendarID: "CALENDAR-ID", calendarTitle: "CALENDAR", meetingURL: nil)
+    let fromCalendar = try object(encoder().encode(SessionEvent(calendarEvent)))
+    #expect(fromCalendar["notes"] == nil)
+    #expect(fromCalendar["attendees"] == nil)
+}
+
 @Test func sessionRejectsNewerSchemaBeforeReadingItsFields() throws {
     // A future schema need not have any of v1's other fields.
     let data = Data(#"{"schemaVersion":2}"#.utf8)

@@ -15,19 +15,21 @@ import Testing
     #expect(EventLinks.collect(meetingURL: nil, url: nil, location: nil, notes: nil).isEmpty)
 }
 
-@Test func sessionEventDoesNotPersistDisplayOnlyCalendarDetails() throws {
+@Test func sessionEventKeepsNotesAndAttendeesButNotDisplayOnlyCalendarDetails() throws {
     let event = CalendarEvent(id: "event", title: "予定A", start: Date(timeIntervalSince1970: 100),
                               end: Date(timeIntervalSince1970: 200), calendarID: "calendar", calendarTitle: "予定",
                               meetingURL: nil, eventIdentifier: "event-id", externalIdentifier: "external-id",
-                              location: "会議室A", notes: "表示専用の説明", attendees: ["参加者A"],
+                              location: "会議室A", notes: "Tsukimino の説明", attendees: ["月見野 ひかり"],
                               links: [URL(string: "https://event.example/details")!])
     let json = String(decoding: try JSONEncoder().encode(SessionEvent(event)), as: UTF8.self)
-    for value in ["参加者A", "表示専用の説明", "会議室A", "event.example"] {
+    for value in ["会議室A", "event.example"] {
         #expect(!json.contains(value))
     }
     let decoded = try JSONDecoder().decode(SessionEvent.self, from: Data(json.utf8))
     #expect(decoded.eventIdentifier == "event-id")
     #expect(decoded.externalIdentifier == "external-id")
+    #expect(decoded.notes == "Tsukimino の説明")
+    #expect(decoded.attendees == ["月見野 ひかり"])
 }
 
 @Test func meetingLinkPrefersURLThenFirstSupportedLocationLinkThenNotes() {

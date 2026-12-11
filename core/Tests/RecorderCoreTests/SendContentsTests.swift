@@ -3,9 +3,9 @@ import Testing
 
 @Test func aSummaryNamesTheVocabularyTermsItSendsAndKeepsTheRest() {
     #expect(SendContents.phrase(.summary, fetchesPages: true)
-        == "文字起こし、収録中のメモ、入力したURLと取得したページの本文、用語集のうちこの録音に出てくる語")
+        == "文字起こし、収録中のメモ、入力したURLと取得したページの本文、用語集のうちこの録音に出てくる語とそのメモ")
     #expect(SendContents.phrase(.summary, fetchesPages: false)
-        == "文字起こし、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語")
+        == "文字起こし、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ")
 }
 
 @Test(arguments: [true, false])
