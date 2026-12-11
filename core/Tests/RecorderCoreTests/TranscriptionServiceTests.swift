@@ -277,6 +277,26 @@ private func entry(_ term: String, updated seconds: Double) -> VocabularyEntry {
     #expect(try await store.segments(of: ref)?.hint == ["Kikimimi", "あそなす"])
 }
 
+// A word approved while the job runs is left out with the hint, and the transcript tab offers to apply it afterwards.
+@Test @MainActor func transcriptionReadsItsTranscriptWithTheRulesFromJobStart() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let engine = FakeSessionTranscriber()
+    await engine.configure(blocks: true)
+    let at = Date(timeIntervalSince1970: 10)
+    var vocabulary = Vocabulary(entries: [.init(id: UUID(), term: "Fujiwara", heard: ["藤原"], note: nil, session: nil, addedAt: at, updatedAt: at)])
+    let service = makeService(store, engine, vocabulary: { vocabulary })
+    service.enqueue(ref)
+    await waitFor { await engine.requests.count == 1 }
+    vocabulary = Vocabulary(entries: vocabulary.entries
+        + [.init(id: UUID(), term: "Onegai", heard: ["お願い"], note: nil, session: nil, addedAt: at, updatedAt: at)])
+    await engine.release(1)
+    await waitFor { jobState(service, ref) == .done }
+    #expect(try await store.transcriptLines(of: ref)?.map(\.text) == ["お願いします。", "はい、 Fujiwaraです。"])
+    #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("[00:00:01 自分] はい、 Fujiwaraです。"))
+    #expect(try await store.vocabularyIsBehind(ref, current: vocabulary.rules))
+}
+
 @Test @MainActor func transcriptionSkipsSilentAndMissingTracksWithoutCallingEngine() async throws {
     let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = SessionStore(root: root), ref = try await finalizedSession(store)

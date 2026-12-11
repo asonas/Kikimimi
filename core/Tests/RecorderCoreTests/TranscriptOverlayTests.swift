@@ -49,6 +49,8 @@ private func shown(_ lines: [TranscriptLine]) -> [String] {
     let markdown = { try String(contentsOf: ref.folder.transcript, encoding: .utf8) }
 
     try await store.saveTranscription(ref, transcription(createdAt: 1000, first))
+    // A recording transcribed without a vocabulary has no copy of its rules, and reads exactly as before them.
+    #expect(!FileManager.default.fileExists(atPath: ref.folder.replacements.path))
     try await store.saveEdit(ref, replacing: try #require(try await store.transcriptLines(of: ref)?.first { $0.text == "きょうわ" }), text: "今日は")
     try await store.saveEdit(ref, replacing: try #require(try await store.transcriptLines(of: ref)?.first { $0.text == "えっと" }), text: "")
     #expect(try markdown() == fixture("overlay-edited", "md"))

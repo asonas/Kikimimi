@@ -168,6 +168,18 @@ public enum TranscriptEditError: Error, Sendable, Equatable {
     case markdownNotUpdated
 }
 
+/// What `applyRules` does with a transcript.md that is not what the recording's current copy renders: edited by hand,
+/// or left behind by a failed write (the two cannot be told apart).
+public enum HandEditedTranscript: Sendable, Equatable {
+    /// Write nothing, replacements.json included. A new copy alone would make transcript.md read as behind it, and the
+    /// next `materials(of:)` would move the hand-edited file to transcript.prev.md after all. For an approval in chat.
+    case skip
+    /// Keep it as transcript.prev.md, then write, as an edit does (ADR-0004). For the user's 反映.
+    case keepAsPrevious
+}
+
+public enum RulesOutcome: Sendable, Equatable { case applied, unchanged, skippedHandEdited }
+
 // MARK: - SessionStore
 
 /// Single owner of everything in a session folder except the audio files:
@@ -373,14 +385,78 @@ public actor SessionStore {
     /// The one place the overlay is read, from the folder each time: `appendEdit` renders with the overlay from before
     /// the append and then with the one after it, so callers must not hold on to one.
     /// A line of edits.jsonl that does not decode is skipped: a crash can cut the last line short, and the edits before
-    /// it must survive.
+    /// it must survive. A replacements.json that cannot be read, or that a newer app wrote, throws, so nothing that
+    /// reads the overlay before writing ever replaces it.
     private func overlay(of ref: SessionRef) throws -> TranscriptOverlay {
-        guard FileManager.default.fileExists(atPath: ref.folder.edits.path) else { return .none }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return TranscriptOverlay(edits: try Data(contentsOf: ref.folder.edits).split(separator: 10).compactMap {
-            try? decoder.decode(TranscriptEdit.self, from: Data($0))
-        })
+        var edits: [TranscriptEdit] = []
+        if FileManager.default.fileExists(atPath: ref.folder.edits.path) {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            edits = try Data(contentsOf: ref.folder.edits).split(separator: 10).compactMap {
+                try? decoder.decode(TranscriptEdit.self, from: Data($0))
+            }
+        }
+        var rules = ReplacementRules.none
+        if FileManager.default.fileExists(atPath: ref.folder.replacements.path) {
+            rules = try ReplacementsFile.decode(Data(contentsOf: ref.folder.replacements))
+        }
+        return TranscriptOverlay(edits: edits, rules: rules)
+    }
+
+    private struct ReplacementsFile: Codable {
+        static let currentSchemaVersion = 1
+        var schemaVersion = currentSchemaVersion
+        let rules: [ReplacementRules.Rule]
+        let protected: [String]
+
+        static func encode(_ rules: ReplacementRules) throws -> Data {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            return try encoder.encode(ReplacementsFile(rules: rules.rules, protected: rules.protected))
+        }
+
+        /// The version is read first, so a newer file whose rules have another shape is still refused as newer.
+        static func decode(_ data: Data) throws -> ReplacementRules {
+            struct Header: Decodable { let schemaVersion: Int }
+            guard try JSONDecoder().decode(Header.self, from: data).schemaVersion == currentSchemaVersion else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let file = try JSONDecoder().decode(ReplacementsFile.self, from: data)
+            return ReplacementRules(rules: file.rules, protected: file.protected)
+        }
+    }
+
+    /// Makes `rules` this recording's copy (ADR-0011) and writes transcript.md with it, in the order of an edit and with
+    /// its refusals: not while the capture lease is held, and transcript.md is first compared with what the copy being
+    /// replaced renders. Equal rules write nothing. Throws `TranscriptEditError.markdownNotUpdated` when only the last
+    /// write failed; the copy is saved, and `repairTranscript` can redo that write.
+    public func applyRules(_ ref: SessionRef, _ rules: ReplacementRules,
+                           whenHandEdited: HandEditedTranscript) throws -> RulesOutcome {
+        let meta = try writableMeta(ref)
+        guard let file = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
+        let old = try overlay(of: ref)
+        guard old.rules != rules else { return .unchanged }
+        if let existing = try transcriptUnlikeRender(ref, meta: meta, segments: file, overlay: old) {
+            switch whenHandEdited {
+            case .skip: return .skippedHandEdited
+            case .keepAsPrevious: try atomicWrite(existing, ref.folder.transcriptBackup)
+            }
+        }
+        try atomicWrite(ReplacementsFile.encode(rules), ref.folder.replacements)
+        let overlay = TranscriptOverlay(edits: old.edits, rules: rules)
+        do { try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: overlay).utf8), ref.folder.transcript) }
+        catch { throw TranscriptEditError.markdownNotUpdated }
+        return .applied
+    }
+
+    /// Whether reading this recording with `current` instead of its own copy would change a line. Rules never change a
+    /// line the user edited, so a vocabulary that differs only there is not ahead. False before there is a transcript.
+    public func vocabularyIsBehind(_ ref: SessionRef, current: ReplacementRules) throws -> Bool {
+        guard let file = try segments(of: ref) else { return false }
+        let overlay = try overlay(of: ref)
+        guard overlay.rules != current else { return false }
+        return TranscriptReader.lines(from: file, overlay: overlay)
+            != TranscriptReader.lines(from: file, overlay: TranscriptOverlay(edits: overlay.edits, rules: current))
     }
 
     /// A line that does not decode is skipped, as for edits.jsonl: a crash can cut the last line short, and a newer build may
@@ -445,11 +521,17 @@ public actor SessionStore {
     /// does with the one before it. A transcript.md left behind by a failed write is kept the same way: the two cannot be
     /// told apart, and the hand-edited one is the one that cannot be made again. A file that cannot be read throws.
     private func keepTranscriptUnlessRendered(_ ref: SessionRef, meta: SessionMeta, segments: SegmentsFile) throws {
-        guard FileManager.default.fileExists(atPath: ref.folder.transcript.path) else { return }
-        let existing = try Data(contentsOf: ref.folder.transcript)
-        if existing != Data(TranscriptRenderer.render(meta: meta, segments: segments, overlay: try overlay(of: ref)).utf8) {
+        if let existing = try transcriptUnlikeRender(ref, meta: meta, segments: segments, overlay: overlay(of: ref)) {
             try atomicWrite(existing, ref.folder.transcriptBackup)
         }
+    }
+
+    /// The bytes of transcript.md when they are not what `overlay` renders to; nil when they are, or when there is none.
+    private func transcriptUnlikeRender(_ ref: SessionRef, meta: SessionMeta, segments: SegmentsFile,
+                                        overlay: TranscriptOverlay) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: ref.folder.transcript.path) else { return nil }
+        let existing = try Data(contentsOf: ref.folder.transcript)
+        return existing == Data(TranscriptRenderer.render(meta: meta, segments: segments, overlay: overlay).utf8) ? nil : existing
     }
 
     /// Brings a transcript.md that is behind the overlay up to date, keeping the one it replaces as transcript.prev.md.
@@ -460,19 +542,22 @@ public actor SessionStore {
         try atomicWrite(Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: try overlay(of: ref)).utf8), ref.folder.transcript)
     }
 
-    /// True when the overlay has a file and transcript.md is missing or was written before it, which happens when the write
-    /// of transcript.md after an edit failed. By modification time, not by content: transcript.md may have been edited by hand.
+    /// True when the overlay has a file and transcript.md is missing or was written before the newest of them, which
+    /// happens when the write of transcript.md after an edit or a new copy of the rules failed. By modification time,
+    /// not by content: transcript.md may have been edited by hand.
     public func transcriptIsBehindOverlay(_ ref: SessionRef) -> Bool {
         func modified(_ url: URL) -> Date? { try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
-        guard let edits = modified(ref.folder.edits) else { return false }
+        guard let overlay = [ref.folder.edits, ref.folder.replacements].compactMap(modified).max() else { return false }
         guard let transcript = modified(ref.folder.transcript) else { return true }
-        return edits > transcript
+        return overlay > transcript
     }
 
-    /// Writes segments.json, then renders and writes transcript.md (existing transcript.md moves to transcript.prev.md first).
-    /// The order matters: transcript.md is derived, so a crash between the two leaves a stale-but-valid state
-    /// that `rerender` (same function, same inputs) repairs.
-    public func saveTranscription(_ ref: SessionRef, _ file: SegmentsFile) throws {
+    /// Writes `rules`, the copy of the vocabulary taken when the job started, then segments.json, then renders and writes
+    /// transcript.md (existing transcript.md moves to transcript.prev.md first).
+    /// The order matters: transcript.md is derived, so a crash between the writes leaves a stale-but-valid state
+    /// that `rerender` (same function, same inputs) repairs; old segments read with the new rules are valid too.
+    /// A copy equal to the folder's is not written again, so a recording transcribed with an empty vocabulary has none.
+    public func saveTranscription(_ ref: SessionRef, _ file: SegmentsFile, rules: ReplacementRules = .none) throws {
         let meta = try writableMeta(ref)
         guard file.schemaVersion <= SegmentsFile.currentSchemaVersion else { throw CocoaError(.fileReadCorruptFile) }
         try refuseNewerSegments(ref)
@@ -480,11 +565,14 @@ public actor SessionStore {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let segments = try encoder.encode(file)
-        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: try overlay(of: ref)).utf8)
+        let current = try overlay(of: ref)
+        let overlay = TranscriptOverlay(edits: current.edits, rules: rules)
+        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: overlay).utf8)
         let previous = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
             ? try Data(contentsOf: ref.folder.transcript) : nil
         try Task.checkCancellation()
         // Once this synchronous commit begins, finish even if capture starts concurrently.
+        if rules != current.rules { try atomicWrite(ReplacementsFile.encode(rules), ref.folder.replacements) }
         try atomicWrite(segments, ref.folder.segments)
         if let previous { try atomicWrite(previous, ref.folder.transcriptBackup) }
         try atomicWrite(markdown, ref.folder.transcript)

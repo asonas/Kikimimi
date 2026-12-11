@@ -125,7 +125,7 @@ public struct TranscriptLine: Sendable, Equatable, Identifiable {
 }
 
 enum TranscriptReader {
-    /// overlay edits -> filter -> coalesce. Pure.
+    /// overlay edits -> filter -> coalesce -> replacement rules on the lines that are not edits. Pure.
     /// `includeHidden` also returns the lines an edit emptied, with empty text, so that a viewer can offer to restore them.
     static func lines(from file: SegmentsFile, overlay: TranscriptOverlay = .none,
                       policy: ReadingPolicy = .standard, includeHidden: Bool = false) -> [TranscriptLine] {
@@ -194,6 +194,11 @@ enum TranscriptReader {
             }
         }
         result += orphans
+        // Last: the reading policy judges what the engine wrote, a heard form may span segments joined into one line,
+        // and a line the user wrote is final.
+        for index in result.indices where result[index].editID == nil {
+            result[index].text = overlay.rules.apply(result[index].text)
+        }
         // Hidden lines leave only now: while coalescing they kept their neighbours apart, as they do in the viewer.
         return includeHidden ? result : result.filter { !$0.text.isEmpty }
     }

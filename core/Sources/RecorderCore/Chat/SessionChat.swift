@@ -61,6 +61,24 @@ public enum ChatError: Error, Sendable, Equatable, LocalizedError {
     }
 }
 
+/// What approving a proposal did, for its card to say.
+public enum Approval: Sendable, Equatable {
+    /// The vocabulary refused the values as edited, for this reason. Nothing changed.
+    case refused(String)
+    /// In the vocabulary, and this recording's transcript reads with it.
+    case applied
+    /// In the vocabulary, but this recording's transcript was left as it was. Its transcript tab offers to apply it.
+    case notApplied(NotApplied)
+
+    public enum NotApplied: Sendable, Equatable {
+        /// A summary is reading the transcript, or the app is quitting.
+        case transcriptInUse
+        /// transcript.md is not what the app wrote last: edited by hand, or an earlier write of it failed.
+        case handEdited
+        case failed(String)
+    }
+}
+
 /// The question being asked. In memory only: a turn reaches chat.jsonl only as a completed exchange.
 public struct PendingQuestion: Sendable, Equatable, Identifiable {
     public enum Phase: Sendable, Equatable {
@@ -104,6 +122,7 @@ public final class SessionChat {
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private let vocabulary: VocabularyStore
     @ObservationIgnored private let makeResponder: @MainActor () -> (any ChatResponder)?
+    @ObservationIgnored private let mayRewriteTranscript: @MainActor (SessionRef) -> Bool
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let sent: @MainActor () -> Void
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -113,11 +132,13 @@ public final class SessionChat {
 
     /// `sent` runs after every turn whose request reached the provider, whatever its outcome: a request may have rotated
     /// the ChatGPT sign-in, which the app then refreshes. A turn that was stopped while it fetched pages never got there.
+    /// `mayRewriteTranscript` is false while something has read the transcript and must not see it change, as an edit is.
     init(ref: SessionRef, store: SessionStore, vocabulary: VocabularyStore,
          responder: @escaping @MainActor () -> (any ChatResponder)?,
+         mayRewriteTranscript: @escaping @MainActor (SessionRef) -> Bool = { _ in true },
          now: @escaping @Sendable () -> Date = { Date() }, sent: @escaping @MainActor () -> Void = {}) {
-        self.ref = ref; self.store = store; self.vocabulary = vocabulary; self.makeResponder = responder; self.now = now
-        self.sent = sent
+        self.ref = ref; self.store = store; self.vocabulary = vocabulary; self.makeResponder = responder
+        self.mayRewriteTranscript = mayRewriteTranscript; self.now = now; self.sent = sent
     }
 
     /// Reads chat.jsonl. Safe to call again: a pending question is kept, and so is an exchange that was saved while this
@@ -178,15 +199,22 @@ public final class SessionChat {
         return lines.filter { $0.editID == nil }.reduce(0) { $0 + rules.changes(in: $1.text) }
     }
 
-    /// Adds the proposal, as edited on its card, to the vocabulary, noting this recording as where it came from. Returns
-    /// why the vocabulary refused it, or nil.
-    public func approve(_ proposal: VocabularyProposal) -> String? {
+    /// Adds the proposal, as edited on its card, to the vocabulary, noting this recording as where it came from, then
+    /// applies the vocabulary to this recording when its transcript may be rewritten. A hand-edited transcript.md is
+    /// left as it is with nothing written. Other recordings change only when the user applies the vocabulary there.
+    public func approve(_ proposal: VocabularyProposal) async -> Approval {
+        do { try vocabulary.add(proposal, session: ref.id) }
+        catch { return .refused(error.localizedDescription) }
+        guard mayRewriteTranscript(ref) else { return .notApplied(.transcriptInUse) }
         do {
-            try vocabulary.add(proposal, session: ref.id)
-            return nil
-        } catch {
-            return error.localizedDescription
+            switch try await store.applyRules(ref, vocabulary.vocabulary.rules, whenHandEdited: .skip) {
+            case .applied, .unchanged: return .applied
+            case .skippedHandEdited: return .notApplied(.handEdited)
+            }
         }
+        // The copy is saved and the recording reads with it; the transcript tab offers to write transcript.md again
+        catch TranscriptEditError.markdownNotUpdated { return .applied }
+        catch { return .notApplied(.failed(error.localizedDescription)) }
     }
 
     /// Waits for the turn that started last. For tests.
@@ -273,18 +301,23 @@ public final class ChatSessions {
     private let store: SessionStore
     private let vocabulary: VocabularyStore
     private let responder: @MainActor () -> (any ChatResponder)?
+    private let mayRewriteTranscript: @MainActor (SessionRef) -> Bool
     private let sent: @MainActor () -> Void
     /// By `SessionRef` like the summary jobs: a folder the user renamed is a new ref, with the folder it now has.
     private var chats: [SessionRef: SessionChat] = [:]
 
     public init(store: SessionStore, vocabulary: VocabularyStore,
-                responder: @escaping @MainActor () -> (any ChatResponder)?, sent: @escaping @MainActor () -> Void = {}) {
-        self.store = store; self.vocabulary = vocabulary; self.responder = responder; self.sent = sent
+                responder: @escaping @MainActor () -> (any ChatResponder)?,
+                mayRewriteTranscript: @escaping @MainActor (SessionRef) -> Bool,
+                sent: @escaping @MainActor () -> Void = {}) {
+        self.store = store; self.vocabulary = vocabulary; self.responder = responder
+        self.mayRewriteTranscript = mayRewriteTranscript; self.sent = sent
     }
 
     public func chat(for ref: SessionRef) -> SessionChat {
         if let chat = chats[ref] { return chat }
-        let chat = SessionChat(ref: ref, store: store, vocabulary: vocabulary, responder: responder, sent: sent)
+        let chat = SessionChat(ref: ref, store: store, vocabulary: vocabulary, responder: responder,
+                               mayRewriteTranscript: mayRewriteTranscript, sent: sent)
         chats[ref] = chat
         return chat
     }

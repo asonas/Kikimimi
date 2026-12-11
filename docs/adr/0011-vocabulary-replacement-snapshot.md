@@ -21,19 +21,20 @@ ADR-0004 は、手修正を上書きしてはならない「自動の書き換�
 
 置換の規則は、グローバルな用語集ではなく、Session フォルダの `replacements.json`（置換の写し）から読む。読む時に重ね、`segments.json` は書き換えない。
 
-- `segments.json` はエンジンの出力のままにする。置換は `TranscriptReader.lines` の中で、Edit を重ね、Reading policy を当て、行にまとめた後に、Edit でない行にだけ当てる。行にまとめた後に当てるので、Segment の境目をまたぐ誤った表記も直る。
+- `segments.json` はエンジンの出力のままにする。置換は `TranscriptReader.lines` の中で、Edit を重ね、Reading policy を当て、行にまとめた後に、Edit でない行にだけ当てる。行にまとめた後に当てるので、Segment の境目をまたぐ誤った表記も直る。行にまとめる時に Segment の間へ空白が入るので、当たるのは、その空白も含めて書き起こしに出た通りの表記である。
 - Edit の行には置換を当てない。利用者が書いた文が最終である。Edit の行に Reading policy を掛けないのと同じ理由である。
 - 置換の写しを書き直すのは次の三つの時だけである。
   1. 書き起こしが終わった時。ジョブの開始時に、Whisper へのヒントと一緒に写した規則を書く。`segments.json` より先に書く。
   2. その Session のチャットで用語の候補を承認した時。
   3. 利用者が書き起こしのタブで「用語集を反映」を押した時。
+- どの時も、フォルダの写しと同じ規則なら `replacements.json` を書かない。空の用語集で書き起こした録音には `replacements.json` が無く、この決定より前の録音と同じに描く。
 - 写しを書き直す手順は、Edit の保存と同じ順で、同じ理由で断る。Lease の保持中は断る。`transcript.md` が、書き直す*前の*写しと Edit で描いた物と一致するかを確かめる。一致すれば、写しを書いてから `transcript.md` を書く。
 - `transcript.md` が一致しない時（手で編集されたか、前の書き込みが失敗した）の扱いは、契機で分ける。
   - チャットでの承認による自動の反映は、何も書かずに見送る。`replacements.json` も書かない。写しだけを書くと、`transcript.md` が写しより古いと判定され、次に要約やチャットが送る前の修復で、手で編集した物が結局 `transcript.prev.md` に移るからである。
   - 利用者が押す「用語集を反映」は、Edit の保存と同じく、`transcript.md` を `transcript.prev.md` に退避してから書く。
 - `transcript.md` が古いかの判定は、`edits.jsonl` と `replacements.json` の新しい方の更新時刻と比べる。`SessionFolder.exportInputs` に `replacements.json` を足す。
 - 置換は、左から1回だけ走査し、各位置で一番長く完全に一致する表記を取る。置換した後の文をもう一度走査しない。大文字小文字、全角半角、ひらがなとカタカナは畳まない。誤認識の表記は2文字以上に限る。表記の端が ASCII の英数字なら、そのすぐ外に ASCII の英数字が続く所には当てない。どれかの誤認識の表記を含む正しい表記は、それ自身として一致させ、書き換えない。
-- `replacements.json` は schemaVersion を持つ。新しい版のファイルは読み込みを失敗させ、上書きしない。無ければ置換しない。
+- `replacements.json` は schemaVersion を持つ。新しい版のファイルは読み込みを失敗させ、上書きしない（再書き起こしも断る）。無ければ置換しない。
 
 ## Considered Options
 

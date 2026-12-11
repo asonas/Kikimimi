@@ -15,7 +15,7 @@ struct SessionDetailView: View {
 
     init(env: AppEnvironment, session: SessionListing) {
         self.env = env; self.session = session
-        _state = State(initialValue: SessionDetailState(ref: session.ref))
+        _state = State(initialValue: SessionDetailState(ref: session.ref, vocabulary: env.vocabulary))
     }
 
     var body: some View {
@@ -34,9 +34,16 @@ struct SessionDetailView: View {
                 switch state.tab {
                 case .transcript:
                     if state.markdownBehindEdits {
-                        Notice(tone: .warning, title: "修正は保存しましたが、Markdownを更新できませんでした",
-                               message: "Markdownのコピーには、修正前の文が使われます。",
+                        Notice(tone: .warning, title: "変更は保存しましたが、Markdownを更新できませんでした",
+                               message: "Markdownのコピーには、変更前の文が使われます。",
                                action: .init(label: "もう一度更新する") { Task { await state.repairMarkdown(store: env.store) } })
+                    }
+                    if state.vocabularyBehind, editable {
+                        Notice(tone: .warning, title: "用語集の変更がこの録音にまだ反映されていません",
+                               message: "反映すると、文字起こしとMarkdownの表記を今の用語集に合わせます。transcript.md を手で編集していた場合は、transcript.prev.md に残します。",
+                               action: .init(label: "用語集を反映", isEnabled: !state.applyingVocabulary) {
+                                   Task { actionError = await state.applyVocabulary(store: env.store) }
+                               })
                     }
                     SessionTranscriptView(display: state.transcript, editable: editable,
                                           save: { await state.saveEdit($0, text: $1, store: env.store) },
@@ -93,11 +100,7 @@ struct SessionDetailView: View {
         }
     }
 
-    /// A summary in progress has already read the transcript; an edit now would put text in the note that the summary
-    /// does not reflect. Its completion also switches the tab, which would discard a draft.
-    private var editable: Bool {
-        env.summaryJobs.jobs[session.ref] != .running && !env.autoFollowUp.isRunning(session.ref) && !env.termination.requested
-    }
+    private var editable: Bool { env.transcriptEditable(session.ref) }
     private var page: SessionPage { .resolve(state: session.state, job: job, localCapture: env.localCapture(for: session.ref)) }
     private var job: TranscriptionJobState? { env.transcription.jobs.first { $0.id == session.id }?.state }
     private var subtitle: String {

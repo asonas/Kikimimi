@@ -41,6 +41,7 @@ final class AppEnvironment {
     /// One chat per recording for the app's lifetime, so an answer keeps arriving when its page is closed.
     @ObservationIgnored lazy var chats = ChatSessions(
         store: store, vocabulary: vocabulary, responder: { [unowned self] in makeChatResponder() },
+        mayRewriteTranscript: { [unowned self] in transcriptEditable($0) },
         sent: { [unowned self] in refreshAfterSending(settings.settings.summaryProvider) })
 
     func setSummaryProvider(_ provider: SummaryProvider) {
@@ -54,6 +55,11 @@ final class AppEnvironment {
     /// keychain read must not hold back the result an automatic export waits for. The API key path never reads that item.
     func refreshAfterSending(_ provider: SummaryProvider) {
         if provider == .chatGPT { Task { await chatGPT.refresh() } }
+    }
+    /// A summary in progress has already read the transcript; a change now would put text in the note that the summary
+    /// does not reflect. Its completion also switches the tab, which would discard a draft.
+    func transcriptEditable(_ ref: SessionRef) -> Bool {
+        summaryJobs.jobs[ref] != .running && !autoFollowUp.isRunning(ref) && !termination.requested
     }
     /// Something is sending this recording's content to the provider: deleting the recording now would lose its result.
     func isBusySending(_ ref: SessionRef) -> Bool {
