@@ -99,6 +99,9 @@ public struct SegmentsFile: Sendable, Equatable, Codable {
     /// The vocabulary terms the transcription offered the engine, oldest first. nil when there were none. Reading drops
     /// a segment that only repeats them, which Whisper can do in silence.
     public var hint: [String]? = nil
+    /// The recording's own words (`SessionTerms`) offered before `hint`, least important first. nil when there were
+    /// none. Nobody checked them, so reading never drops a segment for repeating them (ADR-0013).
+    public var sessionTerms: [String]? = nil
 }
 
 extension SegmentsFile {
@@ -116,6 +119,7 @@ extension SegmentsFile {
         transcriber = try container.decode(TranscriberIdentity.self, forKey: .transcriber)
         tracks = try container.decode(PerTrack<TrackTranscriptionStatus>.self, forKey: .tracks)
         hint = try container.decodeIfPresent([String].self, forKey: .hint)
+        sessionTerms = try container.decodeIfPresent([String].self, forKey: .sessionTerms)
         let version = schemaVersion
         // Schema 1 has no ids. Its files are never rewritten in place, so the array index is stable; the time of the
         // transcription keeps the ids of two transcriptions apart, which an edit relies on.

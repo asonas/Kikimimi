@@ -40,3 +40,14 @@ private func prompt(_ terms: [String], limit: Int) -> String? {
     #expect(tokens.allSatisfy { $0 < specialBegin })
     #expect(String(String.UnicodeScalarView(tokens.compactMap { Unicode.Scalar(UInt32($0)) })).hasSuffix("、38、39"))
 }
+
+// Core puts the meeting's own words before the approved terms. Within the 60 tokens, every approved term stays and the
+// meeting's least important words are the ones dropped.
+@Test func whisperPromptDropsTheMeetingsWordsBeforeAnyApprovedTerm() throws {
+    let session = (0..<20).map { String(format: "S%02d", $0) }, approved = ["Kikimimi", "kinari", "WhisperKit"]
+    let tokens = try #require(WhisperPrompt.tokens(terms: session + approved, encode: encode, specialBegin: specialBegin))
+    // 27 tokens for the space and the approved terms, then 4 for each three-character term and its "、".
+    #expect(tokens.count == 59)
+    #expect(String(String.UnicodeScalarView(tokens.compactMap { Unicode.Scalar(UInt32($0)) }))
+        == " S12、S13、S14、S15、S16、S17、S18、S19、Kikimimi、kinari、WhisperKit")
+}

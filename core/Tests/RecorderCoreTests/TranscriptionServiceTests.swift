@@ -251,6 +251,7 @@ private struct FakeEngine: TranscriptionEngine {
     #expect(file.segments.last?.text == "はい、 藤原です。")
     #expect(file.transcriber == identity)
     #expect(file.hint == nil)
+    #expect(file.sessionTerms == nil)
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("[00:00:01 自分] はい、 藤原です。"))
     #expect(await engine.requests.count == 1)
     #expect(await engine.requests.first?.hint == [])
@@ -275,6 +276,35 @@ private func entry(_ term: String, updated seconds: Double) -> VocabularyEntry {
     await waitFor { jobState(service, ref) == .done }
     #expect(await engine.requests.first?.hint == ["Kikimimi", "きなりす"])
     #expect(try await store.segments(of: ref)?.hint == ["Kikimimi", "きなりす"])
+}
+
+// WhisperKit keeps the end of a prompt that is too long, so the approved terms come last and the meeting's own words,
+// which nobody checked, are what it drops first. A word the vocabulary already has is offered once, as approved.
+@Test @MainActor func transcriptionOffersTheMeetingsWordsBeforeTheVocabularyAndRecordsThemApart() async throws {
+    for unreadableMemos in [false, true] {
+        let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(root: root), ref = try await finalizedSession(store)
+        try await store.update(ref) {
+            $0.event = SessionEvent(title: "Tsukimino 面接", start: transcriptDate, end: transcriptDate,
+                                    meetingURL: nil, calendarTitle: "Calendar", attendees: ["月見野 ひかり"])
+        }
+        if unreadableMemos {
+            try FileManager.default.createDirectory(at: ref.folder.notes, withIntermediateDirectories: false)
+        } else {
+            try await store.appendNote(ref, SessionNote(kind: .url(try #require(URL(string: "https://acme.com/design")))))
+            try await store.appendNote(ref, SessionNote(kind: .memo("Kikimimi")))
+        }
+        let engine = FakeSessionTranscriber()
+        let vocabulary = Vocabulary(entries: [entry("kinari", updated: 20), entry("Kikimimi", updated: 10)])
+        let service = makeService(store, engine, vocabulary: { vocabulary })
+        service.enqueue(ref)
+        await waitFor { jobState(service, ref) == .done }
+        let sessionTerms = unreadableMemos ? ["月見野 ひかり", "Tsukimino"] : ["acme", "design", "月見野 ひかり", "Tsukimino"]
+        #expect(await engine.requests.first?.hint == sessionTerms + ["Kikimimi", "kinari"])
+        let file = try #require(try await store.segments(of: ref))
+        #expect(file.hint == ["Kikimimi", "kinari"])
+        #expect(file.sessionTerms == sessionTerms)
+    }
 }
 
 // A word approved while the job runs is left out with the hint, and the transcript tab offers to apply it afterwards.
