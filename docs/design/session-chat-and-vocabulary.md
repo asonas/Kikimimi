@@ -76,7 +76,7 @@ struct SessionChatView: View {
     let env: AppEnvironment
     let ref: SessionRef
     @State private var confirming = false
-    @State private var proposalError: String?
+    @State private var approval: Approval?
 
     var body: some View {
         let chat = env.chats.chat(for: ref)
@@ -89,7 +89,7 @@ struct SessionChatView: View {
                     ProposalCard(proposal: proposal,
                                  added: env.vocabulary.vocabulary.contains(proposal),
                                  occurrences: { edited in await chat.occurrences(of: edited) }) { edited in
-                        proposalError = await chat.approve(edited)
+                        approval = await chat.approve(edited)       // refused, applied, or notApplied(reason)
                     }
                 }
             }
@@ -158,11 +158,11 @@ let result = try await ResponsesClient().summarize(input: input, model: model, t
 
 ```swift
 // state.vocabularyBehind = try await store.vocabularyIsBehind(ref, current: env.vocabulary.vocabulary.rules),
-// recomputed only when segments.json / replacements.json mtimes or the vocabulary value change.
-if state.vocabularyBehind, editable {          // `editable` becomes env.transcriptEditable(ref)
+// recomputed only when segments.json / edits.jsonl / replacements.json mtimes or the vocabulary's rules change.
+if state.vocabularyBehind, editable {          // `editable` is env.transcriptEditable(ref)
     Notice(tone: .warning, title: "用語集の変更がこの録音にまだ反映されていません",
            action: .init(label: "用語集を反映") {
-               Task { await state.applyVocabulary(env.vocabulary.vocabulary.rules, store: env.store) }   // whenHandEdited: .keepAsPrevious
+               Task { actionError = await state.applyVocabulary(store: env.store) }   // whenHandEdited: .keepAsPrevious
            })
 }
 ```
@@ -214,8 +214,8 @@ SummaryModelPicker(env: env, title: "チャットのモデル", selection: $sett
 - **「この候補は追加済みか」。** `vocabulary.contains(proposal)` で導く。承認・却下の印は保存しない。用語集が唯一の正だからである。
 - **「この候補で、この録音の何か所が変わるか」。** `chat.occurrences(of: proposal)` で導く。この録音の Edit でない行に、候補だけから作った規則を当て、変わる箇所を数える。カードで誤認識の表記を直すと数え直す。
 - **「この録音は用語集に遅れているか」。**
-  - Edit でない行について、`apply(この Session の規則, 生の文)` と `apply(今の規則, 生の文)` を比べる。
-  - どちらも導いた値である。`segments.json` の更新時刻、`replacements.json` の更新時刻、`vocabulary` のどれかが変わった時だけ計算し直す。
+  - Edit でない行について、`apply(この Session の規則, 生の文)` と `apply(今の規則, 生の文)` を比べる。規則が違っても、見える行が変わらなければ遅れていない。
+  - どちらも導いた値である。`segments.json`、`edits.jsonl`、`replacements.json` の更新時刻と、用語集の規則のどれかが変わった時だけ計算し直す。`edits.jsonl` も入れるのは、Edit が、新しい規則の当たる唯一の行を Edit の行にする事があるからである。
 - **Whisper のヒント。** `vocabulary.hint` で、用語を `updatedAt` の古い順に並べ、新しい物を末尾に置く。WhisperKit は末尾を残す。
 
 ### 保存の形式
@@ -248,6 +248,7 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 ```
 
 - **書くのは2か所。** `saveTranscription` が、ジョブを始めた時に取った写しを書く。`applyRules` が、「用語集を反映」かこの録音のチャットでの承認の時に書く。
+- **どちらも、フォルダの写しと同じ規則なら書かない。** 空の用語集で書き起こした録音には `replacements.json` が無く、この PR より前の録音と同じバイト列で描く。規則のある録音を空の用語集で書き起こし直すと、規則の無い写しを書く。
 - **無ければ** `ReplacementRules.none` である。
 - **新しい `schemaVersion`** は、`references.json` と同じく読み込みを失敗させる。`applyRules` はそのファイルを上書きしない。
 - `protected` は、どれかの `from` を含む用語である。正しい語はそれ自身として一致し、書き換わらない。例: `from: "asona" -> "asonas"` なら `"asonas"` が `protected` に入る。
@@ -350,16 +351,23 @@ catch:
 カードは、モデルの候補をそのまま出し、承認の前に正しい表記と誤認識の表記を直せる。カードには、この録音で何か所変わるか（`occurrences`）を出す。日本語には単語の区切りが無く、短い表記が広く当たる事に、承認の前に気付けるようにするためである。直した値も、用語集に入る前に `VocabularyStore.add` の確かめを通る。断られた時は、理由をカードに出す。
 
 ```text
-approve(proposal):                                     // as edited on the card
-  try vocabularyStore.add(proposal, session: ref.id)  // merges into an entry with the same term; throws on conflicts
-  guard mayRewriteTranscript(ref) else return "要約の作成中のため、この録音にはまだ反映していません"   // the transcript tab will offer 反映
-  outcome = try await store.applyRules(ref, vocabularyStore.vocabulary.rules, whenHandEdited: .skip)
-  if outcome == .skippedHandEdited:
-      return "transcript.md が手で編集されているため、この録音には反映していません"              // the transcript tab will offer 反映
-  return nil
+approve(proposal) -> Approval:                         // as edited on the card
+  try vocabularyStore.add(proposal, session: ref.id)  // merges into an entry with the same term
+      catch -> .refused(reason)                         // the card stays editable and shows why
+  guard mayRewriteTranscript(ref) else -> .notApplied(.transcriptInUse)   // the transcript tab will offer 反映
+  switch try await store.applyRules(ref, vocabularyStore.vocabulary.rules, whenHandEdited: .skip):
+      .applied, .unchanged -> .applied
+      .skippedHandEdited   -> .notApplied(.handEdited)                    // the transcript tab will offer 反映
+  catch markdownNotUpdated -> .applied                  // the copy is saved; the tab offers to write transcript.md again
+  catch                    -> .notApplied(.failed(reason))
 ```
 
-文言は UI の PR で決める。
+`approve` は文字列ではなく `Approval` を返す。カードは、用語集が断った時だけ入力の欄に理由を出し、それ以外は「追加済み」に変わって、その下に反映の結果を1行出す。候補がこの録音のどこも変えない時（`occurrences` が0）は、反映してもしなくても読む文は同じなので、何も出さない。
+
+- 反映した: 「この録音の文字起こしに反映しました。」
+- 要約の作成中: 「要約の作成中のため、この録音にはまだ反映していません。文字起こしのタブから反映できます。」
+- 手で編集されている: 「transcript.md が手で編集されているため、この録音には反映していません。文字起こしのタブから反映できます。」
+- 失敗: 「この録音には反映できませんでした: 理由」
 
 - `add` は繰り返しても同じ結果になる。同じ候補を2回承認しても、新しく足す誤認識の表記は無く、`updatedAt` が進むだけである。
 - `add` と `applyRules` の間でアプリが落ちても、この録音は「遅れている」状態になるだけである。それは導いた値なので、「用語集を反映」が出る。
@@ -384,7 +392,7 @@ approve(proposal):                                     // as edited on the card
 - **読む時に、`TranscriptReader.lines` の中で当てる。** 順は、Edit を重ねる、Reading policy を当てる、行にまとめる、`editID == nil` の行すべてに `rules` を当てる、である。
   - Edit の行は書き換えない。利用者の文が最終である。ADR-0004 の「自動の書き換えは手修正を上書きしてはならない」を、構造で守る。
   - Edit の行は既に Reading policy を飛ばしており、置換も同じ理由で飛ばす。
-  - 行にまとめた後に当てるので、Segment の境目をまたぐ誤認識の表記も当たる。
+  - 行にまとめた後に当てるので、Segment の境目をまたぐ誤認識の表記も当たる。ただし行にまとめる時に Segment の間へ空白が入るので、当たるのは、その空白を含めて書き起こしに出た通りに写した表記である。
 - **`segments.json` はエンジンの出力のままである。** 規則を消して反映すれば、エンジンの文に戻る。移行は要らない。
 - **行の編集を開くと、置換した後の文が出る。** 保存すると、その文を持つ Edit になる。その Edit は今まで通り行を Lock する。
 - **`saveEdit` の確かめ（`id` と `segmentIDs`）は影響を受けない。** 置換は文しか変えないからである。
@@ -517,7 +525,7 @@ approve(proposal):                                     // as edited on the card
 - **`VocabularyStore`:** 変える操作が3つと、値が1つ。
   - ファイルの形式と新しい版を断る事、確かめ、用語での統合、衝突の検出、`updatedAt` の順を隠す。
   - 使う側は `Vocabulary` の値を受け取り、導いたプロパティ（`hint`、`rules`、`relevant`、`contains`）だけで用語集を使う。用途ごとに使い方が1つになる。
-- **`SessionStore`** は公開メソッドが8つ増える。どれも、Session フォルダの持ち主は1つという規則を、2つの新しいファイルと1つの共通の読み込みに当てた物なので、新しい型は要らない。
+- **`SessionStore`** は公開メソッドが6つ増え、1つの名前が変わる。どれも、Session フォルダの持ち主は1つという規則を、2つの新しいファイルと1つの共通の読み込みに当てた物なので、新しい型は要らない。
 
 ## 3. 型の素描
 
@@ -734,8 +742,8 @@ extension SessionStore {
     public func clearChat(_ ref: SessionRef) throws { fatalError("not implemented") }
 
     // MARK: replacements.json
-    /// `.none` when absent; throws for a newer schemaVersion.
-    public func rules(of ref: SessionRef) throws -> ReplacementRules { fatalError("not implemented") }
+    // Read inside the private overlay(of:): `.none` when absent; throws for a newer schemaVersion, so nothing that reads
+    // the overlay before writing replaces the file. No public rules(of:): nothing outside the store needs it.
     /// Same order and refusals as appendEdit: lease check, read segments.json, compare transcript.md with the render
     /// under the OLD overlay. If it differs: `.skip` returns `.skippedHandEdited` having written nothing (a pinned
     /// snapshot would make transcriptIsBehindOverlay true, and the next materials(of:) would move the hand-edited file
@@ -746,12 +754,13 @@ extension SessionStore {
                            whenHandEdited: HandEditedTranscript) throws -> RulesOutcome { fatalError("not implemented") }
     /// Whether applying `current` instead of this session's rules would change any non-Edit line.
     public func vocabularyIsBehind(_ ref: SessionRef, current: ReplacementRules) throws -> Bool { fatalError("not implemented") }
-    /// How many places `rules` would change in this session's non-Edit lines, read with its own overlay.
-    public func occurrences(_ ref: SessionRef, of rules: ReplacementRules) throws -> Int { fatalError("not implemented") }
+    // No store-level occurrences: SessionChat.occurrences(of:) counts on transcriptLines, which already read through
+    // the overlay.
 
     /// Changed: writes replacements.json (taken with the hint when the job started) BEFORE segments.json, then
     /// transcript.md. A crash after the rules leaves old segments read with newer rules: valid, and repaired by the rerun.
-    // public func saveTranscription(_ ref: SessionRef, _ file: SegmentsFile, rules: ReplacementRules) throws
+    /// A copy equal to the folder's is not written. `rules` defaults to `.none` (an empty vocabulary).
+    // public func saveTranscription(_ ref: SessionRef, _ file: SegmentsFile, rules: ReplacementRules = .none) throws
 }
 ```
 
@@ -880,8 +889,9 @@ public final class SessionChat {
 
     /// Adds the proposal (as edited on the card) to the vocabulary, then applies the vocabulary to this recording when
     /// its transcript may be rewritten (not while a summary reads it), skipping without writing when transcript.md was
-    /// edited by hand. Returns the message to show, or nil.
-    public func approve(_ proposal: VocabularyProposal) async -> String? { fatalError("not implemented") }
+    /// edited by hand. Returns what happened, for the card: `.refused(reason)`, `.applied`, or
+    /// `.notApplied(.transcriptInUse | .handEdited | .failed(reason))`.
+    public func approve(_ proposal: VocabularyProposal) async -> Approval { fatalError("not implemented") }
 
     /// For `ChatSessions.cancelAll`: like `stop`, with the reason shown on the pending question.
     func cancel(reason: String) { fatalError("not implemented") }
@@ -1074,7 +1084,7 @@ extension AppEnvironment {
 - **Whisper のヒントは、およそ10〜12語まで**（推定）で、新しい物を残す。古い用語も置換と表記の手がかりには使われる。代わりに、プロンプトは WhisperKit の上限の内に収まり、用語を途中で切らない。
 - **候補のカードは消えない。** 回答の下に「追加」か「追加済み」で残る。代わりに、判断の状態を保存しない。
 - **チャットは要約と、同意（`summaryConsent`）と取得の切り替え（`fetchReferenceURLs`）を共有し、モデルだけ別に持つ。** 説明する同意と取得の切り替えは1つずつのままである。モデルを分けたのは、要約と会話で向くモデルが違い得るからで、利用者が決めた。
-- **`SessionStore` の公開メソッドが8つ増える。** 代わりに、Session フォルダの持ち主は1つのままである。
+- **`SessionStore` の公開メソッドが6つ増える。** 代わりに、Session フォルダの持ち主は1つのままである。
 
 ## 5. 未決事項と危険
 
