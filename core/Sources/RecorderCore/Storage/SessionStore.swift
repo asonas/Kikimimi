@@ -158,6 +158,7 @@ public struct SessionListing: Sendable, Equatable, Identifiable {
     public var durationSeconds: Double?     // SessionTimeline.duration, nil until finalized
     public var state: SessionState
     public var hasSummary: Bool = false
+    public var hasChat: Bool = false
 }
 
 public enum TranscriptEditError: Error, Sendable, Equatable {
@@ -329,7 +330,8 @@ public actor SessionStore {
                                            startedAt: value.startedAt,
                                            durationSeconds: hasAudio ? SessionTimeline.duration(of: value) : nil,
                                            state: try state(of: ref),
-                                           hasSummary: manager.fileExists(atPath: folder.summary.path)))
+                                           hasSummary: manager.fileExists(atPath: folder.summary.path),
+                                           hasChat: manager.fileExists(atPath: folder.chat.path)))
         }
         return listings.sorted {
             if $0.startedAt != $1.startedAt { return $0.startedAt > $1.startedAt }
@@ -530,7 +532,7 @@ public actor SessionStore {
             return NoteReferenceLine(url: url, title: record?.title, oneLine: record?.oneLine,
                                      timelineSeconds: note.timelineSeconds(in: meta))
         }
-        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, edits: try edits(of: ref), summary: summary, now: date, references: lines).utf8)
+        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, edits: try edits(of: ref), summary: summary, chat: try exchanges(of: ref), now: date, references: lines).utf8)
         try Task.checkCancellation()
         let base = noteBaseName(for: ref, meta: meta)
         let note: URL
