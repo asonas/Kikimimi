@@ -84,14 +84,12 @@ extension AppEnvironment {
         // A queued or waiting transcription is withdrawn by `trash`; one that is running would write into the moved folder
         let job = transcription.jobs.first { $0.id == session.id }?.state
         if case .running? = job { return false }
-        return localCapture(for: session.ref) == .none && summaryJobs.jobs[session.ref] != .running
-            && !autoFollowUp.isRunning(session.ref) && !termination.requested
+        return localCapture(for: session.ref) == .none && !isBusySending(session.ref) && !termination.requested
     }
 
     func trash(_ ref: SessionRef, confirmedNote: URL?) async throws {
-        // The sheet's button may have been enabled before a summary or the automatic run started
-        guard localCapture(for: ref) == .none, summaryJobs.jobs[ref] != .running, !autoFollowUp.isRunning(ref),
-              !termination.requested else { throw SessionTrashError.inUse }
+        // The sheet's button may have been enabled before something started sending this recording
+        guard localCapture(for: ref) == .none, !isBusySending(ref), !termination.requested else { throw SessionTrashError.inUse }
         let pending = transcription.jobs.first { $0.id == ref.id && $0.state.isBusy }
         if let pending {
             if case .running = pending.state { throw SessionTrashError.inUse }

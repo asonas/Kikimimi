@@ -40,9 +40,18 @@ final class AppEnvironment {
 
     func setSummaryProvider(_ provider: SummaryProvider) {
         guard settings.settings.summaryProvider != provider else { return }
-        summaryJobs.cancelAll()
+        cancelSending()
         settings.settings.summaryProvider = provider
     }
+    /// The one place that stops everything sending to the provider: a switch of provider, a credential that went away.
+    func cancelSending() { summaryJobs.cancelAll() }
+    /// A request through ChatGPT may have rotated the sign-in's tokens, so it is read again after one. Not awaited: a slow
+    /// keychain read must not hold back the result an automatic export waits for. The API key path never reads that item.
+    func refreshAfterSending(_ provider: SummaryProvider) {
+        if provider == .chatGPT { Task { await chatGPT.refresh() } }
+    }
+    /// Something is sending this recording's content to the provider: deleting the recording now would lose its result.
+    func isBusySending(_ ref: SessionRef) -> Bool { summaryJobs.jobs[ref] == .running || autoFollowUp.isRunning(ref) }
     var summaryProviderReady: Bool {
         switch settings.settings.summaryProvider {
         case .apiKey: summaryCredentials.hasKey
@@ -153,11 +162,11 @@ final class AppEnvironment {
         transcription.onTranscribed = { [weak self] ref, origin in self?.autoFollowUp.transcribed(ref, origin: origin) }
         summaryCredentials.onUnavailable = { [weak self] in
             guard let self, self.settings.settings.summaryProvider == .apiKey else { return }
-            self.summaryJobs.cancelAll()
+            self.cancelSending()
         }
         chatGPT.onUnavailable = { [weak self] in
             guard let self, self.settings.settings.summaryProvider == .chatGPT else { return }
-            self.summaryJobs.cancelAll()
+            self.cancelSending()
         }
     }
     // live() pseudocode:
