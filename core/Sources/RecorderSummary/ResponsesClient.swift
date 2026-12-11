@@ -123,12 +123,17 @@ public struct ResponsesClient: Sendable {
         return request
     }
 
-    public func summarize(transcript: String, model: String, tokenSource: any BearerTokenSource,
-                          instructions: String = SummaryPrompt.instructions) async throws -> String {
+    /// The one path every Responses request takes, streaming or not.
+    ///
+    /// `onText` receives the whole output so far (cumulative, not only the new delta) after every delta, in order, on the
+    /// calling task. A caller replaces what it shows instead of appending. Returns the full text once
+    /// `response.completed` arrives; failed, incomplete and error events throw instead.
+    func respond(instructions: String, input: [ResponsesMessage], model: String, tokenSource: any BearerTokenSource,
+                 onText: @Sendable (String) -> Void) async throws -> String {
         try Task.checkCancellation()
         let token = try await tokenSource.bearerToken()
         try Task.checkCancellation()
-        let response = try await transport(request(transcript: transcript, model: model, token: token, instructions: instructions))
+        let response = try await transport(request(instructions: instructions, input: input, model: model, token: token))
         defer { response.cancel() }
         return try await withTaskCancellationHandler {
             guard (200..<300).contains(response.status) else {
@@ -137,13 +142,27 @@ public struct ResponsesClient: Sendable {
                 throw SummaryError.httpFailure(status: response.status, data: data)
             }
             var parser = SummarySSEParser()
+            var output = ""
             for try await chunk in response.body {
                 try Task.checkCancellation()
-                if let result = try parser.append(chunk) { return result }
+                for event in try parser.append(chunk) {
+                    switch event {
+                    case .delta(let delta):
+                        output += delta
+                        onText(output)
+                    case .completed: return output
+                    }
+                }
             }
             try Task.checkCancellation()
             throw SummaryError.incompleteStream
         } onCancel: { response.cancel() }
+    }
+
+    public func summarize(transcript: String, model: String, tokenSource: any BearerTokenSource,
+                          instructions: String = SummaryPrompt.instructions) async throws -> String {
+        try await respond(instructions: instructions, input: [.user(transcript)], model: model, tokenSource: tokenSource,
+                          onText: { _ in })
     }
 
     public func summarize(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> String {
@@ -162,16 +181,25 @@ private struct SummarySSEParser {
     private var line = Data()
     private var data: [String] = []
     private var eventName = ""
-    private var output = ""
 
-    mutating func append(_ chunk: Data) throws -> String? {
+    enum Event: Equatable {
+        case delta(String)
+        case completed
+    }
+
+    /// Events in the order they ended in `chunk`. Stops at `.completed`: whatever follows it is not read.
+    mutating func append(_ chunk: Data) throws -> [Event] {
+        var events: [Event] = []
         for byte in chunk {
             if byte == 10 {
                 guard var text = String(data: line, encoding: .utf8) else { throw SummaryError.invalidStream }
                 line.removeAll(keepingCapacity: true)
                 if text.hasSuffix("\r") { text.removeLast() }
                 if text.isEmpty {
-                    if let result = try dispatch() { return result }
+                    if let event = try dispatch() {
+                        events.append(event)
+                        if event == .completed { return events }
+                    }
                 } else if text.hasPrefix("data:") {
                     var value = String(text.dropFirst(5))
                     if value.hasPrefix(" ") { value.removeFirst() }
@@ -181,10 +209,10 @@ private struct SummarySSEParser {
                 }
             } else { line.append(byte) }
         }
-        return nil
+        return events
     }
 
-    private mutating func dispatch() throws -> String? {
+    private mutating func dispatch() throws -> Event? {
         defer { data.removeAll(keepingCapacity: true); eventName = "" }
         guard !data.isEmpty else { return nil }
         let payload = data.joined(separator: "\n")
@@ -205,8 +233,8 @@ private struct SummarySSEParser {
         switch event.type ?? eventName {
         case "response.output_text.delta":
             guard let delta = event.delta else { throw SummaryError.invalidStream }
-            output += delta
-        case "response.completed": return output
+            return .delta(delta)
+        case "response.completed": return .completed
         case "response.failed", "error":
             let error = event.response?.error ?? event.error ?? APIError(message: event.message, code: event.code, param: event.param)
             if let mapped = SummaryError.chatGPTError(code: error.code, param: error.param) { throw mapped }
