@@ -147,6 +147,14 @@ private func ask(_ client: ChatClient, _ question: String, history: [ChatExchang
     #expect(try sent.input(0).map { $0["role"] as? String } == ["user", "user", "assistant", "user", "assistant", "user"])
 }
 
+@Test func anExchangeAnsweredOnlyWithProposalsIsNotSentBackAsAnEmptyTurn() async throws {
+    let sent = Sent()
+    _ = try await ask(client(sent), "四つ目", history: [exchange("一つ目", "回答1"), exchange("「Cohere」を登録して", "\n"),
+                                                       exchange("三つ目", "回答3")])
+
+    #expect(try sent.items(0).dropFirst().map { $0 } == ["user: 一つ目", "assistant: 回答1", "user: 三つ目", "assistant: 回答3", "user: 四つ目"])
+}
+
 @Test func theInstructionsAndTheRecordingAreTheSameBytesEveryTurnAndEachRequestStartsWithTheLast() async throws {
     let sent = Sent()
     let client = client(sent)

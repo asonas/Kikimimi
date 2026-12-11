@@ -58,9 +58,12 @@ enum ChatPrompt {
 
     /// FALLBACK POINT: the design leaves open whether the ChatGPT path accepts a past answer as an `assistant` item. If it
     /// does not, this one function folds the history into the last user message instead; nothing else changes.
+    /// An exchange whose answer was only proposals is left out: an assistant item with no text may be refused, and that
+    /// would fail every later question of the chat.
     static func input(for request: ChatRequest) -> [ResponsesMessage] {
         var input: [ResponsesMessage] = [.user(grounding(request.materials, vocabulary: request.vocabulary))]
-        for exchange in kept(request.history) {
+        let answered = request.history.filter { !$0.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        for exchange in kept(answered) {
             input += [.user(message(exchange.question, pages: exchange.pages)), .assistant(exchange.answer)]
         }
         input.append(.user(message(request.question, pages: request.pages)))
