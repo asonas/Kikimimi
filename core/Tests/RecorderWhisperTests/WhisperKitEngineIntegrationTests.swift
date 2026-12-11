@@ -11,14 +11,16 @@ import Testing
     #expect(WhisperKitEngine.trackOrder(PerTrack<URL>()).isEmpty)
 }
 
-// Explicit opt-in, preinstalled tiny only. No test calls install/download, including when the model is missing.
+// Explicit opt-in, preinstalled model only (tiny unless IR_MODEL_VARIANT names another). No test calls install/download,
+// including when the model is missing.
 // IR_MODEL_BASE points at the Models directory containing installed.json, not the downloaded snapshot itself.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["IR_INTEGRATION"] == "1"))
 struct WhisperKitIntegrationTests {
     private func installedEngine() async throws -> WhisperKitEngine {
-        let base = ProcessInfo.processInfo.environment["IR_MODEL_BASE"].map { URL(fileURLWithPath: $0) }
+        let environment = ProcessInfo.processInfo.environment
+        let base = environment["IR_MODEL_BASE"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Kikimimi/Models")
-        let engine = LiveWhisper.engine(base: base, slot: ModelSlot(), variant: "openai_whisper-tiny")
+        let engine = LiveWhisper.engine(base: base, slot: ModelSlot(), variant: environment["IR_MODEL_VARIANT"] ?? "openai_whisper-tiny")
         guard await engine.status() == .ready else { throw TranscriberError.modelNotInstalled }
         return engine
     }
@@ -55,6 +57,24 @@ struct WhisperKitIntegrationTests {
         }
         #expect(events.values.filter { $0.track == .remote }.count > 2, "Expected a 2 Hz in-track progress sample")
         #expect(await !engine.isModelLoaded)
+    }
+
+    // The fixture is speech at 8 s and 68 s with digital silence between, where Whisper could repeat its prompt. Both
+    // runs are printed so the change in confidence can be compared; none of the hint's terms but 面接 is spoken.
+    // Larger models put one segment over a whole VAD window, so the speech is found by the window it falls in.
+    @Test func transcribesTheSameFixtureWithAndWithoutAHint() async throws {
+        let engine = try await installedEngine(), file = try fixture("kyoko-80s")
+        for hint in [[], ["Kikimimi", "あそなす", "WhisperKit", "面接"]] {
+            let remote = try #require(try await engine.transcribe(.init(audio: .init(remote: file), language: "ja", hint: hint)) { _, _ in }[.remote])
+            print("WHISPER HINT \(hint): \(remote.map { "[\($0.start)-\($0.end) logprob \($0.avgLogprob) noSpeech \($0.noSpeechProb)] \($0.text)" })")
+            for seconds: Float in [8, 68] {
+                #expect(remote.contains { $0.text.contains("録音") && $0.start - 1.5 <= seconds && seconds <= $0.end + 1.5 },
+                        "Expected Kyoko speech over \(seconds)s with hint \(hint)")
+            }
+            let unspoken = hint.filter { $0 != "面接" }
+            #expect(!remote.contains { segment in unspoken.contains { segment.text.contains($0) } },
+                    "Whisper repeated the hint: \(remote.map(\.text))")
+        }
     }
 
     @Test func cancellationReturnsWithinFiveSecondsAndUnloadsModel() async throws {
