@@ -31,11 +31,12 @@ struct SummaryPane: View {
             SettingsSection("参照URL", accessory: {
                 HelpPopover(label: "参照URLの説明", lines: [
                     "収録中に入力したURLのページを、要約の直前に取得します。",
+                    "チャットでは、質問に貼ったURLのページを、質問を送る前に取得します。",
                     "ログインが必要なページは取得できません。",
                 ])
             }) {
-                SettingsRow("要約のときにURLの内容を取得する", description: "入力したURLのページも、参照資料として送ります。") {
-                    Toggle("要約のときにURLの内容を取得する", isOn: Binding(
+                SettingsRow("URLの内容を取得する", description: "要約では入力したURL、チャットでは質問に貼ったURLのページも、本文を送ります。") {
+                    Toggle("URLの内容を取得する", isOn: Binding(
                         get: { env.settings.settings.fetchReferenceURLs },
                         set: { env.settings.settings.fetchReferenceURLs = $0 }))
                         .labelsHidden().toggleStyle(.switch)
@@ -92,7 +93,8 @@ struct SummaryPane: View {
         let settings = env.settings.settings
         return ["送るのは\(sendContents)です。", "チャットでは、質問のたびに\(chatContents)を送ります。"]
             + (settings.liveSummary ? ["録音中は「その場で要約する」で、操作なしで送ります。"] : [])
-            + (settings.fetchReferenceURLs ? ["入力したURLのページは、要約の直前に取得します。"] : [])
+            + (settings.fetchReferenceURLs
+               ? ["入力したURLのページは、要約の直前に取得します。", "質問に貼ったURLのページは、質問を送る前に取得します。"] : [])
             + ["音声ファイルは送信しません。"]
     }
 

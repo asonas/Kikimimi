@@ -7,8 +7,12 @@ import Testing
 }
 
 @Test(arguments: [true, false])
-func aChatNamesEverythingItSendsAndNoPageBodies(fetchesPages: Bool) {
+func aChatNamesEverythingItSends(fetchesPages: Bool) {
     let phrase = SendContents.phrase(.chat, fetchesPages: fetchesPages)
     for sent in ["文字起こし", "要約", "メモ", "URL", "質問と回答"] { #expect(phrase.contains(sent)) }
-    #expect(!phrase.contains("ページ"))
+}
+
+@Test func aChatNamesPageBodiesOnlyWhileTheyAreFetched() {
+    #expect(SendContents.phrase(.chat, fetchesPages: true).contains("質問に貼ったURLのページの本文"))
+    #expect(!SendContents.phrase(.chat, fetchesPages: false).contains("ページ"))
 }
