@@ -378,6 +378,32 @@ public actor SessionStore {
         }
     }
 
+    /// A line that does not decode is skipped, as for `edits`: a crash can cut the last line short, and a newer build may
+    /// have written a shape this one cannot read. The exchanges before it must survive.
+    public func exchanges(of ref: SessionRef) throws -> [ChatExchange] {
+        guard FileManager.default.fileExists(atPath: ref.folder.chat.path) else { return [] }
+        let reader = decoder()
+        return try Data(contentsOf: ref.folder.chat).split(separator: 10).compactMap {
+            try? reader.decode(ChatExchange.self, from: Data($0))
+        }
+    }
+
+    /// Refused while the capture lease is held. Called only with an answer received to the end: this is the one line a
+    /// question ever gets.
+    public func appendExchange(_ ref: SessionRef, _ exchange: ChatExchange) throws {
+        _ = try writableMeta(ref)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try appendLine(encoder.encode(exchange), to: ref.folder.chat)
+    }
+
+    /// Removes the whole chat. Succeeds when there is none.
+    public func clearChat(_ ref: SessionRef) throws {
+        _ = try writableMeta(ref)
+        guard FileManager.default.fileExists(atPath: ref.folder.chat.path) else { return }
+        try FileManager.default.removeItem(at: ref.folder.chat)
+    }
+
     /// Replaces `line`, as `transcriptLines` returned it, with `text` and locks it. Empty text hides the line.
     /// Throws `TranscriptEditError.lineChanged` when the transcript no longer has that line, as after a new transcription:
     /// the edit would lock the range of a line the user is not looking at.
