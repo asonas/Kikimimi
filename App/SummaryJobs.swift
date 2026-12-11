@@ -77,10 +77,3 @@ final class SummaryJobs {
         for ref in Array(operations.keys) { cancel(ref: ref) }
     }
 }
-
-enum SummarySendContents {
-    /// What a summary run sends. URLs go even when fetching is off; page bodies only when it is on.
-    static func phrase(fetchesPages: Bool) -> String {
-        fetchesPages ? "文字起こし、収録中のメモ、入力したURLと取得したページの本文" : "文字起こし、収録中のメモ、入力したURL"
-    }
-}

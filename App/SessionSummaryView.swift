@@ -69,7 +69,7 @@ struct SessionSummaryView: View {
         }
     }
 
-    private var sendContents: String { SummarySendContents.phrase(fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var sendContents: String { SendContents.phrase(.summary, fetchesPages: env.settings.settings.fetchReferenceURLs) }
     private var job: SummaryJob? { env.summaryJobs.jobs[ref] }
     private var isRunning: Bool { job == .running }
     /// A later manual run that fails for another reason still shows its own text here
