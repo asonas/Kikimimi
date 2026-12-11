@@ -33,6 +33,8 @@ struct SummaryModelPicker: View {
     /// Names the picker for VoiceOver, since the row label is the same in every section.
     let title: String
     @Binding var selection: String
+    /// False for all but one picker of a pane: the lists are shared, and each picker would fetch them again.
+    var loadsList = true
 
     private struct RequestKey: Equatable {
         let provider: SummaryProvider
@@ -74,7 +76,7 @@ struct SummaryModelPicker: View {
             if let error = env.summaryModels.errors[provider] { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).padding(16) }
         }
         .task(id: requestKey) {
-            guard env.summaryProviderReady else { return }
+            guard loadsList, env.summaryProviderReady else { return }
             await reload()
         }
     }
