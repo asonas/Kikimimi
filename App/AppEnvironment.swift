@@ -136,7 +136,8 @@ final class AppEnvironment {
             }
         }
         let transcription = TranscriptionService(store: store, engines: engines, liveModel: { settings.settings.liveModel },
-            afterModel: { settings.settings.afterModel }, language: { settings.settings.language })
+            afterModel: { settings.settings.afterModel }, language: { settings.settings.language },
+            vocabulary: { vocabulary.vocabulary })
         let devices = LiveAudio.devices()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
             mic: { settings.settings.mic },

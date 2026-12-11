@@ -9,7 +9,11 @@ public struct TranscribeRequest: Sendable {
     /// Final .m4a per track to transcribe. Sparse: an absent track is not run.
     public var audio: PerTrack<URL>
     public var language: String         // "ja"; explicit, never auto-detected
-    public init(audio: PerTrack<URL>, language: String) { self.audio = audio; self.language = language }
+    /// Vocabulary terms, oldest first. Engines with a prompt slot (Whisper) may use them; others ignore them.
+    public var hint: [String]
+    public init(audio: PerTrack<URL>, language: String, hint: [String] = []) {
+        self.audio = audio; self.language = language; self.hint = hint
+    }
 }
 
 public enum TranscriberError: Error, Sendable, Equatable {
@@ -205,6 +209,7 @@ public final class TranscriptionService {
     private let liveModel: @MainActor () -> LiveModelChoice
     private let afterModel: @MainActor () -> TranscriptionModel
     private let language: @MainActor () -> String
+    private let vocabulary: @MainActor () -> Vocabulary
     private var statuses: [TranscriptionModel: ModelStatus] = [:]
     private var filesOnDisk: [TranscriptionModel: Bool] = [:]
     public private(set) var jobs: [TranscriptionJob] = []
@@ -228,9 +233,10 @@ public final class TranscriptionService {
     public init(store: SessionStore, engines: TranscriptionEngines,
                 liveModel: @escaping @MainActor () -> LiveModelChoice,
                 afterModel: @escaping @MainActor () -> TranscriptionModel,
-                language: @escaping @MainActor () -> String) {
+                language: @escaping @MainActor () -> String,
+                vocabulary: @escaping @MainActor () -> Vocabulary = { .empty }) {
         self.store = store; self.engines = engines
-        self.liveModel = liveModel; self.afterModel = afterModel; self.language = language
+        self.liveModel = liveModel; self.afterModel = afterModel; self.language = language; self.vocabulary = vocabulary
         statusTask = Task { [weak self, engines] in
             var read: [TranscriptionModel: ModelStatus] = [:], files: [TranscriptionModel: Bool] = [:]
             for model in TranscriptionModel.allCases {
@@ -430,12 +436,13 @@ public final class TranscriptionService {
                 audio[track] = ref.folder.audio(track); durations[track] = facts.durationSeconds
             }
             progress = TranscriptionProgress(durations: durations)
-            let language = language()
+            // The file records the hint the engine was offered, whatever the vocabulary becomes during the run.
+            let language = language(), hint = vocabulary().hint
             try Task.checkCancellation()
             let raw: PerTrack<[EngineSegmentDTO]>
             if audio.present.isEmpty { raw = .init() }
             else {
-                raw = try await engine.transcribe(.init(audio: audio, language: language)) { [weak self] track, fraction in
+                raw = try await engine.transcribe(.init(audio: audio, language: language, hint: hint)) { [weak self] track, fraction in
                     Task { @MainActor [weak self] in self?.progressChanged(ref, token: token, track: track, fraction: fraction) }
                 }
             }
@@ -448,7 +455,8 @@ public final class TranscriptionService {
             }
             let segments = try TimelineBuilder.build(tracks: normalized, offsets: SessionTimeline.offsets(of: meta.tracks))
             let file = SegmentsFile(schemaVersion: SegmentsFile.currentSchemaVersion, createdAt: Date(),
-                transcriber: engine.identity(language: language), tracks: statuses, segments: segments)
+                transcriber: engine.identity(language: language), tracks: statuses, segments: segments,
+                hint: hint.isEmpty ? nil : hint)
             try Task.checkCancellation()
             try await store.saveTranscription(ref, file)
             // Cancellation after the store's commit boundary cannot turn a completed save back into queued work.

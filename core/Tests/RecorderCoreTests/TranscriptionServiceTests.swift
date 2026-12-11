@@ -170,16 +170,18 @@ private struct FakeEngine: TranscriptionEngine {
 
 /// Whisper runs on `session` and `models`; every other model is not installed.
 @MainActor private func makeService(_ store: SessionStore, _ session: FakeSessionTranscriber,
-                                    _ models: FakeModels = FakeModels()) -> TranscriptionService {
-    makeService(store, engines: [.whisperTurbo: FakeEngine(session: session, models: models)], after: AfterChoice(.whisperTurbo))
+                                    _ models: FakeModels = FakeModels(),
+                                    vocabulary: @escaping @MainActor () -> Vocabulary = { .empty }) -> TranscriptionService {
+    makeService(store, engines: [.whisperTurbo: FakeEngine(session: session, models: models)], after: AfterChoice(.whisperTurbo),
+                vocabulary: vocabulary)
 }
 
 /// A model missing from `engines` is not installed.
-@MainActor private func makeService(_ store: SessionStore, engines: [TranscriptionModel: FakeEngine],
-                                    after: AfterChoice) -> TranscriptionService {
+@MainActor private func makeService(_ store: SessionStore, engines: [TranscriptionModel: FakeEngine], after: AfterChoice,
+                                    vocabulary: @escaping @MainActor () -> Vocabulary = { .empty }) -> TranscriptionService {
     TranscriptionService(store: store, engines: .init { model in
         engines[model] ?? FakeEngine(session: FakeSessionTranscriber(model: model.rawValue), models: FakeModels(ready: false))
-    }, liveModel: { after.live }, afterModel: { after.model }, language: { "ja" })
+    }, liveModel: { after.live }, afterModel: { after.model }, language: { "ja" }, vocabulary: vocabulary)
 }
 
 /// The role settings, observable as the app's settings are. `model` is the after-recording one; live is off unless set.
@@ -248,8 +250,31 @@ private struct FakeEngine: TranscriptionEngine {
     #expect(file.segments.map(\.start) == [0, 1.5])
     #expect(file.segments.last?.text == "はい、 藤原です。")
     #expect(file.transcriber == identity)
+    #expect(file.hint == nil)
     #expect(try String(contentsOf: ref.folder.transcript, encoding: .utf8).contains("[00:00:01 自分] はい、 藤原です。"))
     #expect(await engine.requests.count == 1)
+    #expect(await engine.requests.first?.hint == [])
+}
+
+private func entry(_ term: String, updated seconds: Double) -> VocabularyEntry {
+    .init(id: UUID(), term: term, heard: [], note: nil, session: nil,
+          addedAt: Date(timeIntervalSince1970: seconds), updatedAt: Date(timeIntervalSince1970: seconds))
+}
+
+@Test @MainActor func transcriptionOffersTheVocabularyFromJobStartAndRecordsIt() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), ref = try await finalizedSession(store)
+    let engine = FakeSessionTranscriber()
+    await engine.configure(blocks: true)
+    var vocabulary = Vocabulary(entries: [entry("あそなす", updated: 20), entry("Kikimimi", updated: 10)])
+    let service = makeService(store, engine, vocabulary: { vocabulary })
+    service.enqueue(ref)
+    await waitFor { await engine.requests.count == 1 }
+    vocabulary = Vocabulary(entries: vocabulary.entries + [entry("WhisperKit", updated: 30)])
+    await engine.release(1)
+    await waitFor { jobState(service, ref) == .done }
+    #expect(await engine.requests.first?.hint == ["Kikimimi", "あそなす"])
+    #expect(try await store.segments(of: ref)?.hint == ["Kikimimi", "あそなす"])
 }
 
 @Test @MainActor func transcriptionSkipsSilentAndMissingTracksWithoutCallingEngine() async throws {
