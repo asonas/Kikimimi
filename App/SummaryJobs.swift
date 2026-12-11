@@ -28,6 +28,7 @@ final class SummaryJobs {
         let source = env.summaryTokenSource
         let provider = env.settings.settings.summaryProvider
         let fetchReferenceURLs = env.settings.settings.fetchReferenceURLs
+        let vocabulary = env.vocabulary.vocabulary
         jobs[ref] = .running
         let task = Task { () -> SummaryJob? in
             var outcome: SummaryJob?
@@ -35,11 +36,7 @@ final class SummaryJobs {
                 let materials = try await env.store.materials(of: ref)
                 let urls = materials.links.map(\.url)
                 let pages = fetchReferenceURLs ? try await ReferenceFetcher().fetch(urls) : urls.map { ReferencePage(url: $0) }
-                let references = pages.enumerated().map { index, page in
-                    (id: "R\(index + 1)", url: page.url, title: page.title, text: page.text)
-                }
-                let input = SummaryInput(transcript: materials.transcript,
-                                         memos: materials.memos.map { (time: $0.time, text: $0.text) }, references: references)
+                let input = SummaryInput(materials: materials, pages: pages, vocabulary: vocabulary)
                 let result = try await ResponsesClient().summarize(input: input, model: model, tokenSource: source)
                 let (summary, oneLines) = SummaryOutput.split(result)
                 try Task.checkCancellation()

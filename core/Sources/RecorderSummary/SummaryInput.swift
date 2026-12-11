@@ -1,4 +1,5 @@
 import Foundation
+import RecorderCore
 
 enum PromptText {
     /// For text that sits inside a tag or an attribute of the prompt: it cannot close the tag or open another.
@@ -12,10 +13,27 @@ public struct SummaryInput: Sendable {
     public let transcript: String
     public let memos: [(time: String, text: String)]
     public let references: [(id: String, url: URL, title: String?, text: String?)]
+    /// Already narrowed to this recording (`Vocabulary.relevant(to:)`); every entry here is sent.
+    public let vocabulary: [VocabularyEntry]
     public init(transcript: String, memos: [(time: String, text: String)] = [],
-                references: [(id: String, url: URL, title: String?, text: String?)] = []) {
-        self.transcript = transcript; self.memos = memos; self.references = references
+                references: [(id: String, url: URL, title: String?, text: String?)] = [],
+                vocabulary: [VocabularyEntry] = []) {
+        self.transcript = transcript; self.memos = memos; self.references = references; self.vocabulary = vocabulary
     }
+
+    /// Reference ids follow the order of `pages`, which is the order of `materials.links`.
+    public init(materials: SessionMaterials, pages: [ReferencePage], vocabulary: Vocabulary) {
+        self.init(transcript: materials.transcript, memos: materials.memos.map { (time: $0.time, text: $0.text) },
+                  references: pages.enumerated().map { (id: "R\($0.offset + 1)", url: $0.element.url, title: $0.element.title, text: $0.element.text) },
+                  vocabulary: vocabulary.relevant(to: materials))
+    }
+
+    /// The vocabulary line is added only when there is a vocabulary block for it to talk about, so a request without
+    /// relevant terms is byte-identical to one made before the vocabulary existed.
+    public var instructions: String {
+        vocabulary.isEmpty ? SummaryPrompt.instructions : SummaryPrompt.instructions + "\n" + SummaryPrompt.vocabularyLine
+    }
+
     public var userContent: String {
         let escape = PromptText.escape
         var parts = [transcript]
@@ -24,6 +42,11 @@ public struct SummaryInput: Sendable {
             parts.append("<reference id=\"\(escape(reference.id))\" url=\"\(escape(reference.url.absoluteString))\">\n"
                 + (reference.title.map { "title: \(escape($0))\n" } ?? "")
                 + (reference.text.map(escape) ?? "取得できませんでした") + "\n</reference>")
+        }
+        if !vocabulary.isEmpty {
+            parts.append("<vocabulary>\n" + vocabulary.map { entry in
+                escape(entry.term) + (entry.heard.isEmpty ? "" : " (誤認識: " + entry.heard.map(escape).joined(separator: "、") + ")")
+            }.joined(separator: "\n") + "\n</vocabulary>")
         }
         return parts.joined(separator: "\n\n")
     }

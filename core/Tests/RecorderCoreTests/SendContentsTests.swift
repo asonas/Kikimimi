@@ -1,9 +1,11 @@
 import Testing
 @testable import RecorderCore
 
-@Test func aSummaryPromisesWhatTheUserAgreedToBeforeChatExisted() {
-    #expect(SendContents.phrase(.summary, fetchesPages: true) == "文字起こし、収録中のメモ、入力したURLと取得したページの本文")
-    #expect(SendContents.phrase(.summary, fetchesPages: false) == "文字起こし、収録中のメモ、入力したURL")
+@Test func aSummaryNamesTheVocabularyTermsItSendsAndKeepsTheRest() {
+    #expect(SendContents.phrase(.summary, fetchesPages: true)
+        == "文字起こし、収録中のメモ、入力したURLと取得したページの本文、用語集のうちこの録音に出てくる語")
+    #expect(SendContents.phrase(.summary, fetchesPages: false)
+        == "文字起こし、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語")
 }
 
 @Test(arguments: [true, false])

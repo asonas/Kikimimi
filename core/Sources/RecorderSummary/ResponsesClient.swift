@@ -169,7 +169,7 @@ public struct ResponsesClient: Sendable {
     }
 
     public func summarize(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> String {
-        try await summarize(transcript: input.userContent, model: model, tokenSource: tokenSource)
+        try await summarize(transcript: input.userContent, model: model, tokenSource: tokenSource, instructions: input.instructions)
     }
 }
 
