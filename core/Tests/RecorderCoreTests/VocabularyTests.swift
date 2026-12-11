@@ -39,3 +39,19 @@ private func entry(_ term: String, _ heard: [String] = [], updatedAt: Double = 1
     let vocabulary = Vocabulary(entries: [absent, byHeard, onlyInOneLine, bySummary, byMemo, byTitle])
     #expect(vocabulary.relevant(to: materials).map(\.term) == ["asonas", "Kikimimi", "MLX", "Cohere"])
 }
+
+@Test func aLatinFormInsideALongerLatinWordDoesNotMakeAnEntryRelevant() {
+    func relevant(_ transcript: String, _ vocabulary: Vocabulary) -> [String] {
+        vocabulary.relevant(to: SessionMaterials(transcript: transcript, summary: nil, memos: [], links: [])).map(\.term)
+    }
+    let kai = Vocabulary(entries: [entry("Kai")])
+    #expect(relevant("Kaizenの話", kai) == [])
+    #expect(relevant("the kaiKai2", kai) == [])
+    #expect(relevant("Kaiさんが話した", kai) == ["Kai"])
+    #expect(relevant("thanks, Kai.", kai) == ["Kai"])
+    #expect(relevant("改善のKaizen、そしてKai", kai) == ["Kai"])
+    // A heard form follows the same rule, and Japanese text needs no word boundary
+    let api = Vocabulary(entries: [entry("API", ["api"]), entry("Kikimimi", ["ききみみ"])])
+    #expect(relevant("rapidな開発", api) == [])
+    #expect(relevant("聞くとききみみのapiを", api) == ["API", "Kikimimi"])
+}

@@ -50,14 +50,17 @@ public struct Vocabulary: Sendable, Equatable {
 
     public var rules: ReplacementRules { ReplacementRules(entries: entries) }
 
-    /// Entries whose term or a heard form occurs in the recording's transcript, summary, memos or link titles.
-    /// Only these are sent to the provider. Depends on the materials only, never on chat questions, so the chat
-    /// grounding stays byte-stable across turns.
+    /// Entries whose term or a heard form occurs in the recording's transcript, summary, memos or link titles, under the
+    /// edge rule `ReplacementRules.apply` uses: "Kai" is not mentioned by "Kaizen". Only these are sent to the provider.
+    /// Depends on the materials only, never on chat questions, so the chat grounding stays byte-stable across turns.
     public func relevant(to materials: SessionMaterials) -> [VocabularyEntry] {
-        let texts = [materials.transcript] + [materials.summary].compactMap { $0 } + materials.memos.map(\.text)
-            + materials.links.compactMap(\.title)
+        let texts = ([materials.transcript] + [materials.summary].compactMap { $0 } + materials.memos.map(\.text)
+            + materials.links.compactMap(\.title)).map(Array.init)
         return entries.filter { entry in
-            ([entry.term] + entry.heard).contains { form in texts.contains { $0.contains(form) } }
+            ([entry.term] + entry.heard).contains { form in
+                let form = Array(form)
+                return texts.contains { text in text.indices.contains { text.hasForm(form, at: $0) } }
+            }
         }
     }
 
@@ -137,15 +140,6 @@ public struct ReplacementRules: Sendable, Equatable, Codable {
         /// nil for a protected word, written as itself.
         let replacement: String?
 
-        func matches(_ text: [Character], at start: Int) -> Bool {
-            let end = start + characters.count
-            guard end <= text.count, text[start..<end].elementsEqual(characters) else { return false }
-            if characters[0].isASCIIAlphanumeric, start > 0, text[start - 1].isASCIIAlphanumeric { return false }
-            if characters[characters.count - 1].isASCIIAlphanumeric, end < text.count, text[end].isASCIIAlphanumeric {
-                return false
-            }
-            return true
-        }
     }
 
     private func scan(_ text: String) -> (text: String, changes: Int) {
@@ -159,7 +153,7 @@ public struct ReplacementRules: Sendable, Equatable, Codable {
         let characters = Array(text)
         var output = "", changes = 0, position = 0
         while position < characters.count {
-            if let match = index[characters[position]]?.first(where: { $0.matches(characters, at: position) }) {
+            if let match = index[characters[position]]?.first(where: { characters.hasForm($0.characters, at: position) }) {
                 if let replacement = match.replacement {
                     output += replacement
                     changes += 1
@@ -173,6 +167,17 @@ public struct ReplacementRules: Sendable, Equatable, Codable {
             }
         }
         return (output, changes)
+    }
+}
+
+private extension [Character] {
+    /// `form` sits at `start`, and an ASCII alphanumeric edge of it does not run on into an ASCII alphanumeric outside.
+    func hasForm(_ form: [Character], at start: Int) -> Bool {
+        let end = start + form.count
+        guard !form.isEmpty, end <= count, self[start..<end].elementsEqual(form) else { return false }
+        if form[0].isASCIIAlphanumeric, start > 0, self[start - 1].isASCIIAlphanumeric { return false }
+        if form[form.count - 1].isASCIIAlphanumeric, end < count, self[end].isASCIIAlphanumeric { return false }
+        return true
     }
 }
 

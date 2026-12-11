@@ -13,6 +13,8 @@ public protocol ChatResponder: Sendable {
 /// Everything one question sends, gathered from the session folder right before sending.
 public struct ChatRequest: Sendable, Equatable {
     public let materials: SessionMaterials
+    /// Already narrowed by `Vocabulary.relevant(to:)` to the entries this recording mentions.
+    public let vocabulary: [VocabularyEntry]
     /// Every saved exchange, oldest first. The responder decides how many fit.
     public let history: [ChatExchange]
     public let question: String
@@ -20,8 +22,10 @@ public struct ChatRequest: Sendable, Equatable {
     /// recording.
     public let pages: [ChatPage]
 
-    public init(materials: SessionMaterials, history: [ChatExchange], question: String, pages: [ChatPage] = []) {
-        self.materials = materials; self.history = history; self.question = question; self.pages = pages
+    public init(materials: SessionMaterials, vocabulary: [VocabularyEntry] = [], history: [ChatExchange], question: String,
+                pages: [ChatPage] = []) {
+        self.materials = materials; self.vocabulary = vocabulary; self.history = history; self.question = question
+        self.pages = pages
     }
 }
 
@@ -31,10 +35,15 @@ public enum ChatProgress: Sendable, Equatable {
 }
 
 public struct ChatReply: Sendable, Equatable {
+    /// The visible answer, without the proposal section.
     public let text: String
     public let model: String
+    /// Read from the answer's proposal section.
+    public let proposals: [VocabularyProposal]
 
-    public init(text: String, model: String) { self.text = text; self.model = model }
+    public init(text: String, model: String, proposals: [VocabularyProposal] = []) {
+        self.text = text; self.model = model; self.proposals = proposals
+    }
 }
 
 public enum ChatError: Error, Sendable, Equatable, LocalizedError {
@@ -93,6 +102,7 @@ public final class SessionChat {
     }
 
     @ObservationIgnored private let store: SessionStore
+    @ObservationIgnored private let vocabulary: VocabularyStore
     @ObservationIgnored private let makeResponder: @MainActor () -> (any ChatResponder)?
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let sent: @MainActor () -> Void
@@ -103,9 +113,11 @@ public final class SessionChat {
 
     /// `sent` runs after every turn whose request reached the provider, whatever its outcome: a request may have rotated
     /// the ChatGPT sign-in, which the app then refreshes. A turn that was stopped while it fetched pages never got there.
-    init(ref: SessionRef, store: SessionStore, responder: @escaping @MainActor () -> (any ChatResponder)?,
+    init(ref: SessionRef, store: SessionStore, vocabulary: VocabularyStore,
+         responder: @escaping @MainActor () -> (any ChatResponder)?,
          now: @escaping @Sendable () -> Date = { Date() }, sent: @escaping @MainActor () -> Void = {}) {
-        self.ref = ref; self.store = store; self.makeResponder = responder; self.now = now; self.sent = sent
+        self.ref = ref; self.store = store; self.vocabulary = vocabulary; self.makeResponder = responder; self.now = now
+        self.sent = sent
     }
 
     /// Reads chat.jsonl. Safe to call again: a pending question is kept, and so is an exchange that was saved while this
@@ -156,6 +168,27 @@ public final class SessionChat {
         pending = nil
     }
 
+    /// How many places in this recording's transcript the proposal's own rules would change: what its card shows, and
+    /// counts again as the user edits it. Lines the user edited by hand are left out, since rules never rewrite them.
+    /// nil when the transcript cannot be read.
+    public func occurrences(of proposal: VocabularyProposal) async -> Int? {
+        let rules = proposal.rules
+        guard !rules.isEmpty else { return 0 }
+        guard let lines = try? await store.transcriptLines(of: ref) else { return nil }
+        return lines.filter { $0.editID == nil }.reduce(0) { $0 + rules.changes(in: $1.text) }
+    }
+
+    /// Adds the proposal, as edited on its card, to the vocabulary, noting this recording as where it came from. Returns
+    /// why the vocabulary refused it, or nil.
+    public func approve(_ proposal: VocabularyProposal) -> String? {
+        do {
+            try vocabulary.add(proposal, session: ref.id)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
     /// Waits for the turn that started last. For tests.
     func settle() async { await task?.value }
 
@@ -204,7 +237,8 @@ public final class SessionChat {
             guard generation == current else { return }
             reachedResponder = true
             var reply: ChatReply?
-            let request = ChatRequest(materials: materials, history: exchanges, question: asked.question, pages: pages)
+            let request = ChatRequest(materials: materials, vocabulary: vocabulary.vocabulary.relevant(to: materials),
+                                      history: exchanges, question: asked.question, pages: pages)
             for try await progress in responder.answer(request) {
                 guard generation == current else { return }
                 switch progress {
@@ -214,12 +248,15 @@ public final class SessionChat {
             }
             guard generation == current else { return }
             guard let reply else { throw ChatError.replyIncomplete }
-            guard !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatError.emptyReply }
+            // "Register this word" may be answered with the section alone
+            guard !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !reply.proposals.isEmpty else {
+                throw ChatError.emptyReply
+            }
             // Past the last check: the line goes to disk whatever happens next, so `stop` must not turn this into a
             // failure whose retry would write the answer a second time.
             pending?.phase = .saving(reply.text)
             let exchange = ChatExchange(id: asked.id, askedAt: asked.askedAt, answeredAt: now(), question: asked.question,
-                                        pages: pages, answer: reply.text, model: reply.model)
+                                        pages: pages, answer: reply.text, model: reply.model, proposals: reply.proposals)
             try await store.appendExchange(ref, exchange)
             exchanges.append(exchange)
             pending = nil
@@ -234,19 +271,20 @@ public final class SessionChat {
 @MainActor
 public final class ChatSessions {
     private let store: SessionStore
+    private let vocabulary: VocabularyStore
     private let responder: @MainActor () -> (any ChatResponder)?
     private let sent: @MainActor () -> Void
     /// By `SessionRef` like the summary jobs: a folder the user renamed is a new ref, with the folder it now has.
     private var chats: [SessionRef: SessionChat] = [:]
 
-    public init(store: SessionStore, responder: @escaping @MainActor () -> (any ChatResponder)?,
-                sent: @escaping @MainActor () -> Void = {}) {
-        self.store = store; self.responder = responder; self.sent = sent
+    public init(store: SessionStore, vocabulary: VocabularyStore,
+                responder: @escaping @MainActor () -> (any ChatResponder)?, sent: @escaping @MainActor () -> Void = {}) {
+        self.store = store; self.vocabulary = vocabulary; self.responder = responder; self.sent = sent
     }
 
     public func chat(for ref: SessionRef) -> SessionChat {
         if let chat = chats[ref] { return chat }
-        let chat = SessionChat(ref: ref, store: store, responder: responder, sent: sent)
+        let chat = SessionChat(ref: ref, store: store, vocabulary: vocabulary, responder: responder, sent: sent)
         chats[ref] = chat
         return chat
     }
