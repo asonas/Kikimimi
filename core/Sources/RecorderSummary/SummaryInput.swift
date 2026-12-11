@@ -1,5 +1,13 @@
 import Foundation
 
+enum PromptText {
+    /// For text that sits inside a tag or an attribute of the prompt: it cannot close the tag or open another.
+    static func escape(_ text: String) -> String {
+        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+}
+
 public struct SummaryInput: Sendable {
     public let transcript: String
     public let memos: [(time: String, text: String)]
@@ -9,10 +17,7 @@ public struct SummaryInput: Sendable {
         self.transcript = transcript; self.memos = memos; self.references = references
     }
     public var userContent: String {
-        func escape(_ text: String) -> String {
-            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
-        }
+        let escape = PromptText.escape
         var parts = [transcript]
         if !memos.isEmpty { parts.append("# 収録中のメモ\n" + memos.map { "[\($0.time)] \($0.text)" }.joined(separator: "\n")) }
         for reference in references {

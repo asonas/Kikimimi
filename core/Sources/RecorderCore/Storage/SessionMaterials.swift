@@ -5,6 +5,8 @@ public struct SessionMaterials: Sendable, Equatable {
     public struct Memo: Sendable, Equatable {
         public let time: String
         public let text: String
+
+        public init(time: String, text: String) { self.time = time; self.text = text }
     }
 
     public struct Link: Sendable, Equatable {
@@ -15,6 +17,10 @@ public struct SessionMaterials: Sendable, Equatable {
         public let title: String?
         public let oneLine: String?
         public let time: String
+
+        public init(url: URL, noteID: UUID, title: String?, oneLine: String?, time: String) {
+            self.url = url; self.noteID = noteID; self.title = title; self.oneLine = oneLine; self.time = time
+        }
     }
 
     public static let maxLinks = 10
@@ -25,6 +31,11 @@ public struct SessionMaterials: Sendable, Equatable {
     public let memos: [Memo]
     /// The first `maxLinks` distinct URLs of the memos, in note order.
     public let links: [Link]
+
+    /// Public so that tests of a module that depends only on RecorderSummary can build what a recording sends by hand.
+    public init(transcript: String, summary: String?, memos: [Memo], links: [Link]) {
+        self.transcript = transcript; self.summary = summary; self.memos = memos; self.links = links
+    }
 }
 
 extension SessionStore {
