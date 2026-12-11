@@ -55,6 +55,11 @@ final class AppEnvironment {
     func refreshAfterSending(_ provider: SummaryProvider) {
         if provider == .chatGPT { Task { await chatGPT.refresh() } }
     }
+    /// A summary in progress has already read the transcript; a change now would put text in the note that the summary
+    /// does not reflect. Its completion also switches the tab, which would discard a draft.
+    func transcriptEditable(_ ref: SessionRef) -> Bool {
+        summaryJobs.jobs[ref] != .running && !autoFollowUp.isRunning(ref) && !termination.requested
+    }
     /// Something is sending this recording's content to the provider: deleting the recording now would lose its result.
     func isBusySending(_ ref: SessionRef) -> Bool {
         summaryJobs.jobs[ref] == .running || autoFollowUp.isRunning(ref) || chats.isBusy(ref)

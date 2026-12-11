@@ -93,11 +93,7 @@ struct SessionDetailView: View {
         }
     }
 
-    /// A summary in progress has already read the transcript; an edit now would put text in the note that the summary
-    /// does not reflect. Its completion also switches the tab, which would discard a draft.
-    private var editable: Bool {
-        env.summaryJobs.jobs[session.ref] != .running && !env.autoFollowUp.isRunning(session.ref) && !env.termination.requested
-    }
+    private var editable: Bool { env.transcriptEditable(session.ref) }
     private var page: SessionPage { .resolve(state: session.state, job: job, localCapture: env.localCapture(for: session.ref)) }
     private var job: TranscriptionJobState? { env.transcription.jobs.first { $0.id == session.id }?.state }
     private var subtitle: String {

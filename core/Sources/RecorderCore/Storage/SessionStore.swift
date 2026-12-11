@@ -445,11 +445,17 @@ public actor SessionStore {
     /// does with the one before it. A transcript.md left behind by a failed write is kept the same way: the two cannot be
     /// told apart, and the hand-edited one is the one that cannot be made again. A file that cannot be read throws.
     private func keepTranscriptUnlessRendered(_ ref: SessionRef, meta: SessionMeta, segments: SegmentsFile) throws {
-        guard FileManager.default.fileExists(atPath: ref.folder.transcript.path) else { return }
-        let existing = try Data(contentsOf: ref.folder.transcript)
-        if existing != Data(TranscriptRenderer.render(meta: meta, segments: segments, overlay: try overlay(of: ref)).utf8) {
+        if let existing = try transcriptUnlikeRender(ref, meta: meta, segments: segments, overlay: overlay(of: ref)) {
             try atomicWrite(existing, ref.folder.transcriptBackup)
         }
+    }
+
+    /// The bytes of transcript.md when they are not what `overlay` renders to; nil when they are, or when there is none.
+    private func transcriptUnlikeRender(_ ref: SessionRef, meta: SessionMeta, segments: SegmentsFile,
+                                        overlay: TranscriptOverlay) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: ref.folder.transcript.path) else { return nil }
+        let existing = try Data(contentsOf: ref.folder.transcript)
+        return existing == Data(TranscriptRenderer.render(meta: meta, segments: segments, overlay: overlay).utf8) ? nil : existing
     }
 
     /// Brings a transcript.md that is behind the overlay up to date, keeping the one it replaces as transcript.prev.md.
