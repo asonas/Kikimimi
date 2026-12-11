@@ -155,3 +155,37 @@ private struct EmptySetupDevices: InputDeviceCatalog {
     await model.requestMicrophone()
     #expect(model.readiness.mic == .authorized)
 }
+
+@Test func aBlobFromBeforeTheChatStartsTheChatModelOnTheSummaryModel() throws {
+    let loaded = try settings(json: #"{"summaryModel":"custom-model",\#(olderBlob)}"#)
+    #expect(loaded.summaryModel == "custom-model")
+    #expect(loaded.chatModel == "custom-model")
+}
+
+@Test func aBlobWithNeitherModelStartsBothOnTheDefault() throws {
+    let loaded = try settings(json: "{\(olderBlob)}")
+    #expect(loaded.summaryModel == "gpt-6.1-sol")
+    #expect(loaded.chatModel == "gpt-6.1-sol")
+}
+
+@Test func aSavedChatModelSurvivesAReloadApartFromTheSummaryModel() throws {
+    var saved = Settings()
+    saved.summaryModel = "summary-model"
+    saved.chatModel = "chat-model"
+    let loaded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(saved))
+    #expect(loaded.chatModel == "chat-model")
+    #expect(loaded.summaryModel == "summary-model")
+}
+
+@Test @MainActor func theChatModelStartsOnTheSummaryModelOnceAndDoesNotFollowItAfter() throws {
+    let suite = "interview-recorder-tests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    defaults.set(Data(#"{"summaryModel":"first-choice",\#(olderBlob)}"#.utf8), forKey: "settings.v1")
+    let store = SettingsStore(defaults: defaults)
+    #expect(store.settings.chatModel == "first-choice")
+    store.settings.summaryModel = "second-choice"
+    let reloaded = SettingsStore(defaults: defaults).settings
+    #expect(reloaded.summaryModel == "second-choice")
+    #expect(reloaded.chatModel == "first-choice")
+}

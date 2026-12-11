@@ -35,6 +35,8 @@ public struct Settings: Sendable, Equatable, Codable {
     /// nil selects every calendar, including calendars added later.
     public var calendarIDs: Set<String>?
     public var summaryModel = "gpt-6.1-sol"
+    /// The model of the chat. Its own setting: a summary and a conversation about it can want different models.
+    public var chatModel = "gpt-6.1-sol"
     public var summaryConsent = false
     public var summaryProvider = SummaryProvider.apiKey
     public var exportFolder: String?
@@ -46,7 +48,7 @@ public struct Settings: Sendable, Equatable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge
+        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -63,6 +65,8 @@ public struct Settings: Sendable, Equatable, Codable {
         recordingsRoot = try c.decodeIfPresent(URL.self, forKey: .recordingsRoot)
         calendarIDs = try c.decodeIfPresent(Set<String>.self, forKey: .calendarIDs)
         summaryModel = try c.decodeIfPresent(String.self, forKey: .summaryModel) ?? "gpt-6.1-sol"
+        // A blob saved before the chat existed starts it on the model the user already chose for summaries.
+        chatModel = try c.decodeIfPresent(String.self, forKey: .chatModel) ?? summaryModel
         summaryConsent = try c.decodeIfPresent(Bool.self, forKey: .summaryConsent) ?? false
         summaryProvider = try c.decodeIfPresent(SummaryProvider.self, forKey: .summaryProvider) ?? .apiKey
         exportFolder = try c.decodeIfPresent(String.self, forKey: .exportFolder)
