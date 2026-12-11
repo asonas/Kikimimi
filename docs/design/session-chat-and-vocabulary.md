@@ -295,7 +295,7 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 | `core/Sources/RecorderSummary/ChatPrompt.swift` | instructions、根拠の文、履歴の予算、履歴の送り方（唯一の切り替え点） |
 | `core/Sources/RecorderSummary/ChatReplyParser.swift` | ストリーム中に用語の候補の節を隠す事と、完了時に読み取る事 |
 | `core/Sources/RecorderSummary/ChatClient.swift` | `ChatClient: ChatResponder`（`ReferenceFetcher` でページを取り、`ResponsesClient` で答える） |
-| `core/Sources/RecorderSummary/SummaryInput.swift`、`SummaryPrompt.swift` | `SummaryInput(materials:pages:vocabulary:)` と、用語の節と指示の1行 |
+| `core/Sources/RecorderSummary/SummaryInput.swift`、`SummaryPrompt.swift` | `SummaryInput(materials:pages:vocabulary:)` と、用語の節（チャットと同じ `PromptText.vocabularyBlock`）と指示の1行 |
 | `core/Sources/RecorderWhisper/WhisperSession.swift` | `WhisperPrompt.tokens`（純粋）と、`LiveWhisperSession` の `promptTokens` |
 | `App/Chat/SessionChatView.swift`、`App/Chat/ProposalCard.swift` | チャットのタブの画面 |
 | `App/Settings/VocabularyPane.swift` | 設定の「用語集」 |
@@ -420,6 +420,7 @@ approve(proposal) -> Approval:                         // as edited on the card
 - **プロンプトのキャッシュのために、先頭をバイト単位で変えない。**
   - 入力の順は、`instructions`（固定）、根拠のメッセージ（`transcript.md`、`summary.md`、メモ、関係する用語のどれかが変わった時だけ変わる）、履歴を順に、最後に新しい質問である。
   - 用語の節は根拠の*末尾*に置く。用語集が変わっても、キャッシュが外れるのは末尾だけである。
+  - 用語集をモデルに見せる書式は、要約とチャットで1つである（`PromptText.vocabularyBlock`）。1語が1行で、「誤認識」→「用語」：メモの形（誤認識が無い語は「用語」：メモ）、メモも送り、全体を1つのエスケープした `<vocabulary>` の節に入れる。候補の行と同じ形なので、モデルは読む形で書く。形は `VocabularyLine` が持ち、指示の文（`PromptText.vocabularyGrammar`）も要約とチャットで共有する。関係する語だけを送る事と、関係する語が無い要約のリクエストが用語集の前と同じバイト列である事は変わらない。
   - 関係する用語は、質問ではなく根拠から決めるので、質問ごとには変わらない。
   - OpenAI の自動のプロンプトキャッシュはリクエストのパラメーターを要らない（`prompt_cache_key` はわざと送らない）。ChatGPT の経路がキャッシュするかは分からないが、正しさには関係しない。
 - **メモの URL は一覧にするだけで、取り直さない。** 根拠には、最後の要約が references.json に書いた `title` と `oneLine` を付けて並べる。ページの本文は、チャットに貼った URL の分だけである。貼ったページは1回だけ取得してやり取りに保存し、そのやり取りが履歴の予算に入っている間は一緒に送る。後の質問が同じ URL を貼り直すと、取り直さずに保存したページを使い、その質問のやり取りにも写す。質問に付くページが、予算から外れた古いやり取りに頼らないためで、本文は写した分だけ重ねて送る。本文の無いページ（取得に失敗した、または取得を切っていた）は、次に貼られた時に取り直す。

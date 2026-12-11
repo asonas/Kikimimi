@@ -7,6 +7,17 @@ enum PromptText {
         text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
+
+    /// The vocabulary as the summary and the chat both give it to the model: one block, a line for each entry in the
+    /// grammar of the proposals the chat asks for, the note included. nil without entries, so there is no empty block.
+    static func vocabularyBlock(_ entries: [VocabularyEntry]) -> String? {
+        guard !entries.isEmpty else { return nil }
+        let lines = entries.map { VocabularyLine.text(term: $0.term, heard: $0.heard, note: $0.note, transform: escape) }
+        return "<vocabulary>\n" + lines.joined(separator: "\n") + "\n</vocabulary>"
+    }
+
+    /// What a line of that block looks like, for every instruction that points the model at the block.
+    static let vocabularyGrammar = "「誤認識の表記」→「正しい表記」：メモ、または「正しい表記」：メモの形です。"
 }
 
 public struct SummaryInput: Sendable {
@@ -43,11 +54,7 @@ public struct SummaryInput: Sendable {
                 + (reference.title.map { "title: \(escape($0))\n" } ?? "")
                 + (reference.text.map(escape) ?? "取得できませんでした") + "\n</reference>")
         }
-        if !vocabulary.isEmpty {
-            parts.append("<vocabulary>\n" + vocabulary.map { entry in
-                escape(entry.term) + (entry.heard.isEmpty ? "" : " (誤認識: " + entry.heard.map(escape).joined(separator: "、") + ")")
-            }.joined(separator: "\n") + "\n</vocabulary>")
-        }
+        if let block = PromptText.vocabularyBlock(vocabulary) { parts.append(block) }
         return parts.joined(separator: "\n\n")
     }
 }

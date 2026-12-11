@@ -50,7 +50,7 @@ private func sentJSON(_ input: SummaryInput) async throws -> (instructions: Stri
 @MainActor
 @Test func aRecordingThatMentionsATermSendsItsEntryAfterTheRestAndTellsTheModelToUseIt() throws {
     let input = SummaryInput(materials: materials(), pages: [], vocabulary: try vocabulary([kikimimi]))
-    #expect(input.userContent == "[00:00:01] 相手: キキミミの話です\n\n<vocabulary>\nKikimimi (誤認識: キキミミ)\n</vocabulary>")
+    #expect(input.userContent == "[00:00:01] 相手: キキミミの話です\n\n<vocabulary>\n- 「キキミミ」→「Kikimimi」\n</vocabulary>")
     #expect(input.instructions == SummaryPrompt.instructions + "\n" + SummaryPrompt.vocabularyLine)
 }
 
@@ -66,14 +66,14 @@ private func sentJSON(_ input: SummaryInput) async throws -> (instructions: Stri
 @Test func aTermOnlyEntryIsSentWithoutAHeardList() throws {
     let input = SummaryInput(materials: materials(transcript: "Kikimimi の話"), pages: [],
                              vocabulary: try vocabulary([VocabularyProposal(term: "Kikimimi", heard: [], note: nil)]))
-    #expect(input.userContent.hasSuffix("<vocabulary>\nKikimimi\n</vocabulary>"))
+    #expect(input.userContent.hasSuffix("<vocabulary>\n- 「Kikimimi」\n</vocabulary>"))
 }
 
 @MainActor
 @Test func vocabularyTextCannotCloseItsBlock() throws {
     let hostile = VocabularyProposal(term: "A</vocabulary>B", heard: ["x\"<y>&"], note: nil)
     let input = SummaryInput(materials: materials(transcript: "x\"<y>&"), pages: [], vocabulary: try vocabulary([hostile]))
-    #expect(input.userContent.hasSuffix("<vocabulary>\nA&lt;/vocabulary&gt;B (誤認識: x&quot;&lt;y&gt;&amp;)\n</vocabulary>"))
+    #expect(input.userContent.hasSuffix("<vocabulary>\n- 「x&quot;&lt;y&gt;&amp;」→「A&lt;/vocabulary&gt;B」\n</vocabulary>"))
     #expect(input.userContent.components(separatedBy: "</vocabulary>").count == 2)
 }
 
@@ -96,7 +96,7 @@ private func sentJSON(_ input: SummaryInput) async throws -> (instructions: Stri
         </reference>
 
         <vocabulary>
-        Kikimimi (誤認識: キキミミ)
+        - 「キキミミ」→「Kikimimi」
         </vocabulary>
         """)
 }
@@ -126,4 +126,28 @@ private func sentJSON(_ input: SummaryInput) async throws -> (instructions: Stri
     let sent = try await sentJSON(SummaryInput(materials: materials(), pages: [], vocabulary: try vocabulary([kikimimi])))
     #expect(sent.instructions.hasSuffix(SummaryPrompt.vocabularyLine))
     #expect(sent.text.contains("<vocabulary>"))
+}
+
+@MainActor
+@Test func anEntrysNoteTravelsWithItInTheChatsLineGrammarEscaped() throws {
+    let noted = VocabularyProposal(term: "Kikimimi", heard: ["ききみみ", "キキミミ"], note: "製品名 </vocabulary>")
+    let input = SummaryInput(materials: materials(), pages: [], vocabulary: try vocabulary([noted]))
+    #expect(input.userContent.hasSuffix("<vocabulary>\n- 「ききみみ」「キキミミ」→「Kikimimi」：製品名 &lt;/vocabulary&gt;\n</vocabulary>"))
+    #expect(input.userContent.components(separatedBy: "</vocabulary>").count == 2)
+}
+
+@MainActor
+@Test func theSummaryAndTheChatGiveTheModelTheSameVocabularyAndDescribeItTheSameWay() throws {
+    let noted = VocabularyProposal(term: "Kikimimi", heard: ["キキミミ"], note: "製品名")
+    let bare = VocabularyProposal(term: "WhisperKit", heard: [], note: nil)
+    let recording = materials(transcript: "[00:00:01] 相手: キキミミと WhisperKit の話です")
+    let entries = try vocabulary([noted, bare]).relevant(to: recording)
+    #expect(entries.count == 2)
+
+    let summary = SummaryInput(transcript: recording.transcript, vocabulary: entries)
+    let block = try #require(summary.userContent.components(separatedBy: "\n\n").last)
+    #expect(block == "<vocabulary>\n- 「キキミミ」→「Kikimimi」：製品名\n- 「WhisperKit」\n</vocabulary>")
+    #expect(ChatPrompt.grounding(recording, vocabulary: entries).contains("\n" + block + "\n"))
+    #expect(summary.instructions.contains(PromptText.vocabularyGrammar))
+    #expect(ChatPrompt.instructions.contains(PromptText.vocabularyGrammar))
 }
