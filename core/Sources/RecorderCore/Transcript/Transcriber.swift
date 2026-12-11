@@ -436,8 +436,9 @@ public final class TranscriptionService {
                 audio[track] = ref.folder.audio(track); durations[track] = facts.durationSeconds
             }
             progress = TranscriptionProgress(durations: durations)
-            // The file records the hint the engine was offered, whatever the vocabulary becomes during the run.
-            let language = language(), hint = vocabulary().hint
+            // One read gives the hint the engine is offered and the rules the transcript is read with (ADR-0011), so the
+            // folder keeps both as they were, whatever the vocabulary becomes during the run.
+            let language = language(), snapshot = vocabulary(), hint = snapshot.hint
             try Task.checkCancellation()
             let raw: PerTrack<[EngineSegmentDTO]>
             if audio.present.isEmpty { raw = .init() }
@@ -458,7 +459,7 @@ public final class TranscriptionService {
                 transcriber: engine.identity(language: language), tracks: statuses, segments: segments,
                 hint: hint.isEmpty ? nil : hint)
             try Task.checkCancellation()
-            try await store.saveTranscription(ref, file)
+            try await store.saveTranscription(ref, file, rules: snapshot.rules)
             // Cancellation after the store's commit boundary cannot turn a completed save back into queued work.
             finish(ref, token: token, state: .done, remove: removeWhenCancelled)
         } catch {
