@@ -62,7 +62,7 @@ public struct SessionFolder: Sendable, Hashable {
     public var liveSummary: URL { url.appendingPathComponent("live-summary.md") }
     /// The chat about this recording, one completed question and answer per line. Appended only by `SessionStore`.
     public var chat: URL { url.appendingPathComponent("chat.jsonl") }
-    public var exportInputs: [URL] { [transcript, edits, summary, notes, references] }
+    public var exportInputs: [URL] { [transcript, edits, summary, notes, references, chat] }
     public var summaryBackup: URL { url.appendingPathComponent("summary.prev.md") }
     /// Advisory flock held by the capturing process for the whole capture (see CaptureLease). Liveness is a kernel fact.
     public var lock: URL { url.appendingPathComponent("capture.lock") }

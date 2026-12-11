@@ -8,7 +8,7 @@ public enum NoteExportLabels {
         if parts.isEmpty { return folderParts == homeParts ? "ホーム" : "/" }
         return parts.suffix(2).joined(separator: " / ")
     }
-    public static func contents(hasSummary: Bool) -> String {
-        hasSummary ? "文字起こし・作成済みの要約" : "文字起こし"
+    public static func contents(hasSummary: Bool, hasChat: Bool = false) -> String {
+        (["文字起こし"] + (hasSummary ? ["作成済みの要約"] : []) + (hasChat ? ["チャット"] : [])).joined(separator: "・")
     }
 }

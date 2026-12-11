@@ -11,6 +11,7 @@ struct NoteExportSheet: View {
     let step: NoteExportStep
     let target: String
     let hasSummary: Bool
+    var hasChat = false
     let cancel: () -> Void
     let confirm: (URL) -> Void
     let close: () -> Void
@@ -25,7 +26,7 @@ struct NoteExportSheet: View {
                     Text("保存先").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     Text(destinationLabel(destination)).kikimimiText(.label).help(destination.path)
                     Text("含める内容").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                    Text(NoteExportLabels.contents(hasSummary: hasSummary)).kikimimiText(.label)
+                    Text(NoteExportLabels.contents(hasSummary: hasSummary, hasChat: hasChat)).kikimimiText(.label)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))

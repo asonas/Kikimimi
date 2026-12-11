@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SessionNoteRenderer {
-    public static func render(meta: SessionMeta, segments: SegmentsFile, edits: [TranscriptEdit] = [], summary: String?, now: Date,
+    public static func render(meta: SessionMeta, segments: SegmentsFile, edits: [TranscriptEdit] = [], summary: String?, chat: [ChatExchange] = [], now: Date,
                               references: [NoteReferenceLine] = []) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -30,6 +30,16 @@ public enum SessionNoteRenderer {
         if let summary {
             lines += ["## 要約", "", demoteHeadings(summary).trimmingCharacters(in: .newlines), ""]
         }
+        if !chat.isEmpty {
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+            lines += ["## チャット", ""]
+            for exchange in chat {
+                lines += ["**質問**（\(formatter.string(from: exchange.askedAt))）", ""]
+                lines += quoted(exchange.question)
+                lines += ["", "**回答**（\(formatter.string(from: exchange.answeredAt))）", "",
+                          closingOpenFence(demoteHeadings(demoteHeadings(exchange.answer))).trimmingCharacters(in: .newlines), ""]
+            }
+        }
         lines += ["## 書き起こし", ""]
         lines += TranscriptReader.lines(from: segments.segments, edits: edits).map {
             "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
@@ -43,6 +53,28 @@ public enum SessionNoteRenderer {
             }
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The question is the user's own text and can hold anything, including a fence that never closes. A quote ends where
+    /// the quote lines end, so nothing in it can reach the sections after it.
+    private static func quoted(_ text: String) -> [String] {
+        text.trimmingCharacters(in: .newlines).split(separator: "\n", omittingEmptySubsequences: false).map { $0.isEmpty ? ">" : "> \($0)" }
+    }
+
+    /// An answer cut inside a code block would otherwise turn every section after it into code.
+    private static func closingOpenFence(_ markdown: String) -> String {
+        var fence: (character: Character, length: Int)?
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
+            let content = line.trimmingCharacters(in: .whitespaces)
+            guard let first = content.first, first == "`" || first == "~" else { continue }
+            let count = content.prefix(while: { $0 == first }).count
+            if let current = fence {
+                if first == current.character, count >= current.length,
+                   content.dropFirst(count).trimmingCharacters(in: .whitespaces).isEmpty { fence = nil }
+            } else if count >= 3 { fence = (first, count) }
+        }
+        guard let fence else { return markdown }
+        return markdown + "\n" + String(repeating: fence.character, count: fence.length)
     }
 
     static func demoteHeadings(_ markdown: String) -> String {

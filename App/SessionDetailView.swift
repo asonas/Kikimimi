@@ -75,6 +75,7 @@ struct SessionDetailView: View {
                 NoteExportSheet(step: exportStep,
                                 target: session.displayName,
                                 hasSummary: session.hasSummary,
+                                hasChat: session.hasChat,
                                 cancel: { if case .confirming = self.exportStep { self.exportStep = nil } }, confirm: exportNote,
                                 close: { self.exportStep = nil })
             }
