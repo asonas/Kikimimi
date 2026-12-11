@@ -41,6 +41,7 @@ final class AppEnvironment {
     /// One chat per recording for the app's lifetime, so an answer keeps arriving when its page is closed.
     @ObservationIgnored lazy var chats = ChatSessions(
         store: store, vocabulary: vocabulary, responder: { [unowned self] in makeChatResponder() },
+        mayRewriteTranscript: { [unowned self] in transcriptEditable($0) },
         sent: { [unowned self] in refreshAfterSending(settings.settings.summaryProvider) })
 
     func setSummaryProvider(_ provider: SummaryProvider) {

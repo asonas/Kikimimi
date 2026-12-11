@@ -216,7 +216,8 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     let fixture = fixture(); defer { fixture.cleanUp() }
     let first = try await fixture.recording(title: "一つ目"), second = try await fixture.recording(title: "二つ目")
     let fake = FakeResponder()
-    let sessions = ChatSessions(store: fixture.store, vocabulary: fixture.vocabulary(), responder: { fake })
+    let sessions = ChatSessions(store: fixture.store, vocabulary: fixture.vocabulary(), responder: { fake },
+                                mayRewriteTranscript: { _ in true })
     #expect(sessions.chat(for: first) === sessions.chat(for: first))
     #expect(sessions.chat(for: first) !== sessions.chat(for: second))
     for ref in [first, second] {
@@ -656,7 +657,8 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     let fixture = fixture(); defer { fixture.cleanUp() }
     let ref = try await fixture.recording()
     let fake = FakeResponder()
-    let sessions = ChatSessions(store: fixture.store, vocabulary: fixture.vocabulary(), responder: { fake })
+    let sessions = ChatSessions(store: fixture.store, vocabulary: fixture.vocabulary(), responder: { fake },
+                                mayRewriteTranscript: { _ in true })
     fake.fetchHandler = { _ in try await Task.sleep(for: .seconds(30)); return [] }
     let chat = sessions.chat(for: ref)
     chat.draft = "https://example.com/a は?"
@@ -764,12 +766,13 @@ private func proposal(_ term: String, _ heard: [String] = [], note: String? = ni
     let vocabulary = fixture.vocabulary()
     let chat = makeChat(ref, in: fixture, responding: nil, vocabulary: vocabulary)
 
-    #expect(chat.approve(proposal(" Kinyobi ", ["金曜"], note: "曜日")) == nil)
+    #expect(await chat.approve(proposal(" Kinyobi ", ["金曜"], note: "曜日")) == .applied)
     let entry = try #require(vocabulary.vocabulary.entries.first)
     #expect((entry.term, entry.heard, entry.note, entry.session) == ("Kinyobi", ["金曜"], "曜日", ref.id))
     #expect(fixture.vocabulary().vocabulary == vocabulary.vocabulary)
 
-    #expect(chat.approve(proposal("Kikimimi", ["き"])) == VocabularyError.heardTooShort("き").localizedDescription)
-    #expect(chat.approve(proposal("Kinyou", ["金曜"])) == VocabularyError.heardBelongsTo(heard: "金曜", term: "Kinyobi").localizedDescription)
+    #expect(await chat.approve(proposal("Kikimimi", ["き"])) == .refused(VocabularyError.heardTooShort("き").localizedDescription))
+    #expect(await chat.approve(proposal("Kinyou", ["金曜"]))
+            == .refused(VocabularyError.heardBelongsTo(heard: "金曜", term: "Kinyobi").localizedDescription))
     #expect(vocabulary.vocabulary.entries == [entry])
 }

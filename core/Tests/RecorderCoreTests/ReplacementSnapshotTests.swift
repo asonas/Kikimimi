@@ -85,6 +85,12 @@ private struct Fixture {
 
     func texts(_ ref: SessionRef) async throws -> [String] { try #require(try await store.transcriptLines(of: ref)).map(\.text) }
 
+    @MainActor func vocabulary() -> VocabularyStore { VocabularyStore(file: root.appendingPathComponent("vocabulary.json")) }
+
+    @MainActor func chat(_ ref: SessionRef, vocabulary: VocabularyStore, mayRewriteTranscript: Bool = true) -> SessionChat {
+        SessionChat(ref: ref, store: store, vocabulary: vocabulary, responder: { nil }, mayRewriteTranscript: { _ in mayRewriteTranscript })
+    }
+
     func cleanUp() { try? FileManager.default.removeItem(at: root) }
 }
 
@@ -198,4 +204,62 @@ private func modified(_ url: URL) throws -> Date? {
         try await fixture.store.saveTranscription(ref, transcription(segments), rules: rules(["ききみみ": "Kikimimi"]))
     }
     #expect(try Data(contentsOf: ref.folder.replacements) == newer)
+}
+
+private let kikimimi = VocabularyProposal(term: "Kikimimi", heard: ["ききみみ"], note: nil)
+
+@Test @MainActor func approvingInOneRecordingChangesNoOtherRecording() async throws {
+    let fixture = Fixture(); defer { fixture.cleanUp() }
+    let other = try await fixture.recording([spoken("a", 0, "ききみみの話"), spoken("b", 10, "以上です")], title: "別の録音")
+    let here = try await fixture.recording([spoken("a", 0, "ききみみの話")])
+    let before = try Data(contentsOf: other.folder.transcript)
+    let vocabulary = fixture.vocabulary()
+
+    #expect(await fixture.chat(here, vocabulary: vocabulary).approve(kikimimi) == .applied)
+    #expect(try await fixture.texts(here) == ["Kikimimiの話"])
+    #expect(try String(contentsOf: here.folder.transcript, encoding: .utf8).hasSuffix("Kikimimiの話\n"))
+
+    #expect(try await fixture.texts(other) == ["ききみみの話", "以上です"])
+    #expect(try Data(contentsOf: other.folder.transcript) == before)
+    #expect(try await fixture.store.materials(of: other).transcript == String(decoding: before, as: UTF8.self))
+    let last = try #require(try await fixture.store.transcriptLines(of: other)?.last)
+    try await fixture.store.saveEdit(other, replacing: last, text: "以上")
+    #expect(!exists(other.folder.transcriptBackup))
+    #expect(!exists(other.folder.replacements))
+
+    // Until the user applies it there, which replaces only what the app wrote
+    #expect(try await fixture.store.vocabularyIsBehind(other, current: vocabulary.vocabulary.rules))
+    #expect(try await !fixture.store.vocabularyIsBehind(here, current: vocabulary.vocabulary.rules))
+    #expect(try await fixture.store.applyRules(other, vocabulary.vocabulary.rules, whenHandEdited: .keepAsPrevious) == .applied)
+    #expect(try await fixture.texts(other) == ["Kikimimiの話", "以上"])
+    #expect(!exists(other.folder.transcriptBackup))
+}
+
+@Test @MainActor func approvingAddsTheWordButLeavesAHandEditedTranscript() async throws {
+    let fixture = Fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording([spoken("a", 0, "ききみみの話")])
+    let byHand = Data("# 手で書き直した書き起こし\n".utf8)
+    try byHand.write(to: ref.folder.transcript)
+    let vocabulary = fixture.vocabulary()
+
+    #expect(await fixture.chat(ref, vocabulary: vocabulary).approve(kikimimi) == .notApplied(.handEdited))
+    #expect(vocabulary.vocabulary.contains(kikimimi))
+    #expect(!exists(ref.folder.replacements))
+    #expect(try Data(contentsOf: ref.folder.transcript) == byHand)
+    #expect(try await fixture.store.materials(of: ref).transcript == String(decoding: byHand, as: UTF8.self))
+    #expect(!exists(ref.folder.transcriptBackup))
+    #expect(try await fixture.store.vocabularyIsBehind(ref, current: vocabulary.vocabulary.rules))
+}
+
+@Test @MainActor func approvingWhileASummaryReadsTheTranscriptOnlyAddsTheWord() async throws {
+    let fixture = Fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording([spoken("a", 0, "ききみみの話")])
+    let before = try Data(contentsOf: ref.folder.transcript)
+    let vocabulary = fixture.vocabulary()
+
+    #expect(await fixture.chat(ref, vocabulary: vocabulary, mayRewriteTranscript: false).approve(kikimimi) == .notApplied(.transcriptInUse))
+    #expect(vocabulary.vocabulary.contains(kikimimi))
+    #expect(!exists(ref.folder.replacements))
+    #expect(try Data(contentsOf: ref.folder.transcript) == before)
+    #expect(try await fixture.store.vocabularyIsBehind(ref, current: vocabulary.vocabulary.rules))
 }

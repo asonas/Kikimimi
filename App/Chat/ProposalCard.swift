@@ -12,6 +12,9 @@ struct ProposalCard: View {
     @State private var note: String
     /// What this card added. Still read through the vocabulary, so removing it in Settings offers the card again.
     @State private var addedHere: VocabularyProposal?
+    /// What adding did to this recording, while this card is on screen.
+    @State private var approval: Approval?
+    @State private var adding = false
     @State private var count: Int?
     @State private var error: String?
 
@@ -59,7 +62,7 @@ struct ProposalCard: View {
             }
             HStack {
                 Spacer()
-                Button("追加", action: add).buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(edited.term.isEmpty)
+                Button("追加", action: add).buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(edited.term.isEmpty || adding)
                     .accessibilityLabel("「\(edited.term)」を用語集に追加")
             }
         }
@@ -85,6 +88,7 @@ struct ProposalCard: View {
                     Text(heard.map { "「\($0)」" }.joined() + (heard.isEmpty ? "" : " → ") + "「\(entry.term)」").kikimimiText(.body)
                     if let note = entry.note { caption(note) }
                 }
+                if let outcome { caption(outcome) }
             }
             Spacer()
             Label("追加済み", systemImage: "checkmark").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
@@ -102,9 +106,26 @@ struct ProposalCard: View {
         Text(text).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
     }
 
+    /// Nothing to say when the values change nothing in this recording: applied or not, it reads the same.
+    private var outcome: String? {
+        guard count != 0 else { return nil }
+        switch approval {
+        case .applied: return "この録音の文字起こしに反映しました。"
+        case .notApplied(.transcriptInUse): return "要約の作成中のため、この録音にはまだ反映していません。文字起こしのタブから反映できます。"
+        case .notApplied(.handEdited):
+            return "transcript.md が手で編集されているため、この録音には反映していません。文字起こしのタブから反映できます。"
+        case .notApplied(.failed(let reason)): return "この録音には反映できませんでした: \(reason)"
+        case .refused, nil: return nil
+        }
+    }
+
     private func add() {
         let values = edited
-        error = chat.approve(values)
-        if error == nil { addedHere = values }
+        adding = true
+        Task {
+            let result = await chat.approve(values)
+            adding = false
+            if case .refused(let reason) = result { error = reason } else { addedHere = values; approval = result }
+        }
     }
 }
