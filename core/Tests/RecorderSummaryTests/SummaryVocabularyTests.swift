@@ -23,7 +23,7 @@ private func vocabulary(_ proposals: [VocabularyProposal]) throws -> Vocabulary 
 }
 
 private let kikimimi = VocabularyProposal(term: "Kikimimi", heard: ["キキミミ"], note: nil)
-private let unrelated = VocabularyProposal(term: "Zeppelin", heard: ["ツェッペリン"], note: nil)
+private let unrelated = VocabularyProposal(term: "Tsukimino", heard: ["ツキミノ"], note: nil)
 
 private func materials(transcript: String = "[00:00:01] 相手: キキミミの話です", memos: [SessionMaterials.Memo] = [],
                        links: [SessionMaterials.Link] = []) -> SessionMaterials {
@@ -58,8 +58,8 @@ private func sentJSON(_ input: SummaryInput) async throws -> (instructions: Stri
 @Test func onlyTheEntriesThatOccurInTheRecordingAreSent() throws {
     let input = SummaryInput(materials: materials(), pages: [], vocabulary: try vocabulary([unrelated, kikimimi]))
     #expect(input.vocabulary.map(\.term) == ["Kikimimi"])
-    #expect(!input.userContent.contains("Zeppelin"))
-    #expect(!input.userContent.contains("ツェッペリン"))
+    #expect(!input.userContent.contains("Tsukimino"))
+    #expect(!input.userContent.contains("ツキミノ"))
 }
 
 @MainActor

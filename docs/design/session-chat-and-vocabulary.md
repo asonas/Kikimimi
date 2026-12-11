@@ -251,7 +251,7 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 - **どちらも、フォルダの写しと同じ規則なら写しを書かない。** 空の用語集で書き起こした録音には `replacements.json` が無く、この PR より前の録音と同じバイト列で描く。規則のある録音を空の用語集で書き起こし直すと、規則の無い写しを書く。
 - **無ければ** `ReplacementRules.none` である。
 - **新しい `schemaVersion`** は、`references.json` と同じく読み込みを失敗させる。`applyRules` はそのファイルを上書きしない。
-- `protected` は、どれかの `from` を含む用語である。正しい語はそれ自身として一致し、書き換わらない。例: `from: "asona" -> "kinari"` なら `"kinari"` が `protected` に入る。
+- `protected` は、どれかの `from` を含む用語である。正しい語はそれ自身として一致し、書き換わらない。例: `from: "kinar" -> "kinari"` なら `"kinari"` が `protected` に入る。
 
 **`segments.json`** に、省略できるキーを1つ足す。`schemaVersion` は2のままで、古いビルドは知らないキーを無視する。
 
