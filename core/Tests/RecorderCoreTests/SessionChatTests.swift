@@ -52,10 +52,10 @@ private final class FakeResponder: ChatResponder, @unchecked Sendable {
 
     func say(_ text: String, call: Int) { stream(call).yield(.text(text)) }
 
-    func complete(_ text: String, call: Int, model: String = "fake-model") {
+    func complete(_ text: String, call: Int, model: String = "fake-model", proposals: [VocabularyProposal] = []) {
         let stream = stream(call)
         stream.yield(.text(text))
-        stream.yield(.finished(ChatReply(text: text, model: model)))
+        stream.yield(.finished(ChatReply(text: text, model: model, proposals: proposals)))
         stream.finish()
     }
 
@@ -130,6 +130,9 @@ private struct Fixture {
         return ref
     }
 
+    /// A store of the vocabulary.json kept with these recordings. Stores made by separate calls share only the file.
+    @MainActor func vocabulary() -> VocabularyStore { VocabularyStore(file: root.appendingPathComponent("vocabulary.json")) }
+
     func cleanUp() { try? FileManager.default.removeItem(at: root) }
 }
 
@@ -140,8 +143,9 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
 }
 
 @MainActor private func makeChat(_ ref: SessionRef, in fixture: Fixture, responding fake: FakeResponder?,
-                             sent: Counter? = nil) -> SessionChat {
-    SessionChat(ref: ref, store: fixture.store, responder: { fake }, now: { askedAt }, sent: { sent?.value += 1 })
+                             sent: Counter? = nil, vocabulary: VocabularyStore? = nil) -> SessionChat {
+    SessionChat(ref: ref, store: fixture.store, vocabulary: vocabulary ?? fixture.vocabulary(), responder: { fake },
+                now: { askedAt }, sent: { sent?.value += 1 })
 }
 
 @Test @MainActor func anAnswerIsSavedOnceAndOnlyWhenItIsComplete() async throws {
@@ -212,7 +216,7 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     let fixture = fixture(); defer { fixture.cleanUp() }
     let first = try await fixture.recording(title: "一つ目"), second = try await fixture.recording(title: "二つ目")
     let fake = FakeResponder()
-    let sessions = ChatSessions(store: fixture.store, responder: { fake })
+    let sessions = ChatSessions(store: fixture.store, vocabulary: fixture.vocabulary(), responder: { fake })
     #expect(sessions.chat(for: first) === sessions.chat(for: first))
     #expect(sessions.chat(for: first) !== sessions.chat(for: second))
     for ref in [first, second] {
@@ -340,8 +344,8 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     defer { fixture.cleanUp() }
     let ref = try await fixture.recording()
     let fake = FakeResponder(), sent = Counter(), asked = Counter()
-    let chat = SessionChat(ref: ref, store: fixture.store, responder: { asked.value += 1; return fake }, now: { askedAt },
-                           sent: { sent.value += 1 })
+    let chat = SessionChat(ref: ref, store: fixture.store, vocabulary: fixture.vocabulary(),
+                           responder: { asked.value += 1; return fake }, now: { askedAt }, sent: { sent.value += 1 })
     let occupied = Task { try await fixture.store.saveSummary(ref, markdown: "x") }
     await waitUntil { gate.isBlocked }
     chat.draft = "質問"
@@ -438,8 +442,8 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     let fake = FakeResponder(), sent = Counter()
     fake.autoReply = "金曜です"
     var available = false
-    let chat = SessionChat(ref: ref, store: fixture.store, responder: { available ? fake : nil }, now: { askedAt },
-                           sent: { sent.value += 1 })
+    let chat = SessionChat(ref: ref, store: fixture.store, vocabulary: fixture.vocabulary(),
+                           responder: { available ? fake : nil }, now: { askedAt }, sent: { sent.value += 1 })
 
     chat.draft = "質問"
     chat.send()
@@ -457,7 +461,8 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
 @Test @MainActor func aTurnStoppedBeforeItStartedKeepsTheStopMessageEvenWithoutAResponder() async throws {
     let fixture = fixture(); defer { fixture.cleanUp() }
     let ref = try await fixture.recording()
-    let chat = SessionChat(ref: ref, store: fixture.store, responder: { nil }, now: { askedAt })
+    let chat = SessionChat(ref: ref, store: fixture.store, vocabulary: fixture.vocabulary(), responder: { nil },
+                           now: { askedAt })
 
     chat.draft = "質問"
     chat.send()
@@ -651,7 +656,7 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     let fixture = fixture(); defer { fixture.cleanUp() }
     let ref = try await fixture.recording()
     let fake = FakeResponder()
-    let sessions = ChatSessions(store: fixture.store, responder: { fake })
+    let sessions = ChatSessions(store: fixture.store, vocabulary: fixture.vocabulary(), responder: { fake })
     fake.fetchHandler = { _ in try await Task.sleep(for: .seconds(30)); return [] }
     let chat = sessions.chat(for: ref)
     chat.draft = "https://example.com/a は?"
@@ -689,4 +694,82 @@ private func fixture(atomicWrite: (@Sendable (Data, URL) throws -> Void)? = nil)
     #expect(fake.fetches == [[linkA]])
     #expect(fake.requests[1].pages == [FakeResponder.page(linkA)])
     #expect(try await fixture.store.exchanges(of: ref).map(\.pages) == [[FakeResponder.page(linkA)]])
+}
+
+private func proposal(_ term: String, _ heard: [String] = [], note: String? = nil) -> VocabularyProposal {
+    VocabularyProposal(term: term, heard: heard, note: note)
+}
+
+@Test @MainActor func aQuestionSendsOnlyTheVocabularyTheRecordingMentions() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let vocabulary = fixture.vocabulary()
+    let mentioned = try vocabulary.add(proposal("Kinyobi", ["金曜"]), session: nil)
+    try vocabulary.add(proposal("Kikimimi", ["ききみみ"]), session: nil)
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake, vocabulary: vocabulary)
+    fake.autoReply = "回答"
+
+    chat.draft = "質問"
+    chat.send()
+    await chat.settle()
+
+    #expect(fake.requests.map(\.vocabulary) == [[mentioned]])
+}
+
+@Test @MainActor func anAnswersProposalsAreSavedWithItEvenWhenTheyAreAllItHas() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let fake = FakeResponder(), chat = makeChat(ref, in: fixture, responding: fake)
+    let proposed = [proposal("Kinyobi", ["金曜"], note: "曜日"), proposal("WhisperKit")]
+
+    chat.draft = "用語は?"
+    chat.send()
+    await waitUntil { fake.requests.count == 1 }
+    fake.complete("金曜は誤認識です", call: 0, proposals: proposed)
+    await chat.settle()
+    // Asked only to register a word, the model may answer with the section alone
+    chat.draft = "「Cohere」を登録して"
+    chat.send()
+    await waitUntil { fake.requests.count == 2 }
+    fake.complete("", call: 1, proposals: [proposal("Cohere")])
+    await chat.settle()
+
+    let saved = try await fixture.store.exchanges(of: ref)
+    #expect(saved.map(\.answer) == ["金曜は誤認識です", ""])
+    #expect(saved.map(\.proposals) == [proposed, [proposal("Cohere")]])
+    #expect(chat.exchanges == saved)
+    #expect(chat.pending == nil)
+}
+
+@Test @MainActor func theCardCountsWhereTheProposalWouldChangeTheTranscriptOutsideEditedLines() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let chat = makeChat(ref, in: fixture, responding: nil)
+
+    #expect(await chat.occurrences(of: proposal("Kinyobi", ["金曜"])) == 1)
+    #expect(await chat.occurrences(of: proposal("Kinyobi", ["金曜", "来週", "おはよう"])) == 3)
+    #expect(await chat.occurrences(of: proposal("Kinyobi", ["土曜"])) == 0)
+    // No rule: a term on its own, and a heard form the vocabulary would refuse
+    #expect(await chat.occurrences(of: proposal("Kinyobi")) == 0)
+    #expect(await chat.occurrences(of: proposal("Kinyobi", ["金"])) == 0)
+
+    let edited = try #require(try await fixture.store.transcriptLines(of: ref)?.first { $0.text.contains("金曜") })
+    try await fixture.store.saveEdit(ref, replacing: edited, text: "決まったのは来週の金曜です")
+    #expect(await chat.occurrences(of: proposal("Kinyobi", ["金曜", "おはよう"])) == 1)
+}
+
+@Test @MainActor func approvingAddsTheCardsValuesWithThisRecordingOrTellsWhyNot() async throws {
+    let fixture = fixture(); defer { fixture.cleanUp() }
+    let ref = try await fixture.recording()
+    let vocabulary = fixture.vocabulary()
+    let chat = makeChat(ref, in: fixture, responding: nil, vocabulary: vocabulary)
+
+    #expect(chat.approve(proposal(" Kinyobi ", ["金曜"], note: "曜日")) == nil)
+    let entry = try #require(vocabulary.vocabulary.entries.first)
+    #expect((entry.term, entry.heard, entry.note, entry.session) == ("Kinyobi", ["金曜"], "曜日", ref.id))
+    #expect(fixture.vocabulary().vocabulary == vocabulary.vocabulary)
+
+    #expect(chat.approve(proposal("Kikimimi", ["き"])) == VocabularyError.heardTooShort("き").localizedDescription)
+    #expect(chat.approve(proposal("Kinyou", ["金曜"])) == VocabularyError.heardBelongsTo(heard: "金曜", term: "Kinyobi").localizedDescription)
+    #expect(vocabulary.vocabulary.entries == [entry])
 }

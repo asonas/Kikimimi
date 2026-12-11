@@ -40,7 +40,7 @@ final class AppEnvironment {
     @ObservationIgnored lazy var autoFollowUp = AutoFollowUp(environment: self)
     /// One chat per recording for the app's lifetime, so an answer keeps arriving when its page is closed.
     @ObservationIgnored lazy var chats = ChatSessions(
-        store: store, responder: { [unowned self] in makeChatResponder() },
+        store: store, vocabulary: vocabulary, responder: { [unowned self] in makeChatResponder() },
         sent: { [unowned self] in refreshAfterSending(settings.settings.summaryProvider) })
 
     func setSummaryProvider(_ provider: SummaryProvider) {
