@@ -14,8 +14,8 @@ public enum SendContents {
             fetchesPages ? "文字起こし、収録中のメモ、入力したURLと取得したページの本文" : "文字起こし、収録中のメモ、入力したURL"
         case .chat:
             // The pages of a recording's URLs are read only by a summary; a chat reads those of the links in its questions.
-            fetchesPages ? "文字起こし、要約、収録中のメモ、入力したURL、チャットの質問と回答、質問に貼ったURLのページの本文"
-                         : "文字起こし、要約、収録中のメモ、入力したURL、チャットの質問と回答"
+            fetchesPages ? "文字起こし、要約、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語、チャットの質問と回答、質問に貼ったURLのページの本文"
+                         : "文字起こし、要約、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語、チャットの質問と回答"
         }
     }
 }
