@@ -14,7 +14,7 @@ When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the 
 
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
 
-## Linear specifics
+## GitHub specifics
 
-- These are applied as Linear issue labels (not workflow states). If a label doesn't exist in the team yet, create it once and reuse it.
-- When applying `wontfix`, also move the issue to the Canceled state.
+- These are GitHub issue labels on `asonas/Kikimimi`. If one is missing, create it once with `gh label create` and reuse it.
+- When applying `wontfix`, also close the issue with `gh issue close <number> --reason "not planned"`.
