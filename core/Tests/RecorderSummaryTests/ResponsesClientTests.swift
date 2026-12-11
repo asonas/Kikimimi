@@ -138,3 +138,31 @@ private actor StreamStarted {
         await withCheckedContinuation { continuation = $0 }
     }
 }
+
+private func requestJSON(_ request: URLRequest) throws -> [String: Any] {
+    let data = try #require(request.httpBody)
+    return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+}
+
+@Test func requestWithSeveralInputItemsKeepsTheFiveTopLevelKeys() throws {
+    let request = try client("").request(
+        instructions: "指示", input: [.user("質問1"), .assistant("回答1"), .user("質問2")], model: "gpt-6.1-sol", token: "fake-token")
+    let json = try requestJSON(request)
+    #expect(Set(json.keys) == ["model", "instructions", "input", "store", "stream"])
+    #expect(json["instructions"] as? String == "指示")
+    #expect(json["store"] as? Bool == false)
+    #expect(json["stream"] as? Bool == true)
+    let input = try #require(json["input"] as? [[String: Any]])
+    #expect(input.map { $0["role"] as? String } == ["user", "assistant", "user"])
+}
+
+@Test func assistantItemEncodesAsOutputTextAndUserItemAsInputText() throws {
+    let request = try client("").request(
+        instructions: "指示", input: [.user("質問"), .assistant("回答")], model: "test", token: "fake-token")
+    let json = try requestJSON(request)
+    let input = try #require(json["input"] as? [[String: Any]])
+    #expect(input.count == 2)
+    #expect(input[0]["content"] as? [[String: String]] == [["type": "input_text", "text": "質問"]])
+    #expect(input[1]["role"] as? String == "assistant")
+    #expect(input[1]["content"] as? [[String: String]] == [["type": "output_text", "text": "回答"]])
+}

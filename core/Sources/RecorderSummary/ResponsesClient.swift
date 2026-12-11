@@ -61,6 +61,21 @@ public struct SummaryHTTPResponse: Sendable {
     }
 }
 
+/// One input item of a Responses request. The request resends the whole conversation on every call (`store: false`), and the
+/// API names the content type by who spoke: the user's text is `input_text`, the model's earlier answer is `output_text`.
+/// Internal: callers outside RecorderSummary never see how a conversation is encoded.
+enum ResponsesMessage: Sendable, Equatable {
+    case user(String)
+    case assistant(String)
+
+    var item: [String: Any] {
+        switch self {
+        case .user(let text): ["role": "user", "content": [["type": "input_text", "text": text]]]
+        case .assistant(let text): ["role": "assistant", "content": [["type": "output_text", "text": text]]]
+        }
+    }
+}
+
 public struct ResponsesClient: Sendable {
     private let transport: @Sendable (URLRequest) async throws -> SummaryHTTPResponse
 
@@ -92,13 +107,17 @@ public struct ResponsesClient: Sendable {
 
     func request(transcript: String, model: String, token: String,
                  instructions: String = SummaryPrompt.instructions) throws -> URLRequest {
+        try request(instructions: instructions, input: [.user(transcript)], model: model, token: token)
+    }
+
+    func request(instructions: String, input: [ResponsesMessage], model: String, token: String) throws -> URLRequest {
         var request = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "model": model, "instructions": instructions,
-            "input": [["role": "user", "content": [["type": "input_text", "text": transcript]]]],
+            "input": input.map(\.item),
             "store": false, "stream": true
         ])
         return request
