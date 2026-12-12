@@ -1,4 +1,5 @@
 import Foundation
+import RecorderCore
 
 /// Keeps a short running summary of a conversation still going on, from the previous summary and the lines after it.
 public enum LiveSummaryPrompt {
@@ -16,7 +17,14 @@ public enum LiveSummaryPrompt {
     該当が無い見出しには「- まだありません」と書いてください。
     """
 
-    public static func input(previousSummary: String?, newLines: String) -> String {
-        "<previous_summary>\n\(previousSummary ?? "")\n</previous_summary>\n<new_lines>\n\(newLines)\n</new_lines>"
+    /// The instructions, with the line about the earlier summary only when the request carries one.
+    public static func instructions(earlier: EarlierSummary?) -> String {
+        earlier == nil ? instructions : instructions + "\n" + PromptText.previousMeetingLine
+    }
+
+    /// The earlier summary comes first: it stays the same for the whole recording while the rest changes.
+    public static func input(previousSummary: String?, newLines: String, earlier: EarlierSummary? = nil) -> String {
+        let block = earlier.map { PromptText.previousMeetingBlock($0) + "\n" } ?? ""
+        return block + "<previous_summary>\n\(previousSummary ?? "")\n</previous_summary>\n<new_lines>\n\(newLines)\n</new_lines>"
     }
 }
