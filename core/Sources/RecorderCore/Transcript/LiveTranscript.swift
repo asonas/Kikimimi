@@ -20,8 +20,11 @@ public struct LiveLine: Codable, Sendable, Equatable, Identifiable {
     public var start: Double
     public var end: Double
     public var text: String
-    public init(id: UUID = UUID(), track: Track, start: Double, end: Double, text: String) {
-        self.id = id; self.track = track; self.start = start; self.end = end; self.text = text
+    /// Set once the text was edited by hand: the id of the `TranscriptEdit` the edit becomes when the recording is
+    /// transcribed.
+    public var edit: UUID?
+    public init(id: UUID = UUID(), track: Track, start: Double, end: Double, text: String, edit: UUID? = nil) {
+        self.id = id; self.track = track; self.start = start; self.end = end; self.text = text; self.edit = edit
     }
 }
 
@@ -221,6 +224,19 @@ actor LivePipeline {
     }
 }
 
+public struct LiveEditDraft: Sendable, Equatable {
+    public let line: UUID
+    /// The text when the editor opened.
+    public let original: String
+    public var text: String
+    public init(line: LiveLine) { self.line = line.id; original = line.text; text = line.text }
+}
+
+public enum LiveEditError: Error, Equatable {
+    /// The recording ended, or the line is not a closed line of it.
+    case notEditable
+}
+
 public enum LiveState: Sendable, Equatable {
     case off, loading, running
     case failed(String)
@@ -240,6 +256,13 @@ public final class LiveTranscription {
     public private(set) var session: SessionRef?
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
+    /// Lines can be edited by hand from `begin` until `end()`.
+    public var canEdit: Bool { state != .off }
+    /// The editor open on a line. One for the recording, not per window: every window shows the same draft, so two
+    /// windows cannot save different texts over each other.
+    public var editing: LiveEditDraft?
+    /// The recording's transcriber, saved with its lines.
+    @ObservationIgnored private var identity: TranscriberIdentity?
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private let language: @MainActor () -> String
     @ObservationIgnored private var input: AsyncStream<LiveAudioFrames>.Continuation?
@@ -265,8 +288,9 @@ public final class LiveTranscription {
         generation += 1
         let current = generation
         self.input = continuation; self.pipeline = pipeline
-        lines = []; provisional = [:]; dropped = 0; state = .loading; session = ref
         let language = language(), store = store, identity = transcriber.identity(language: language)
+        lines = []; provisional = [:]; dropped = 0; editing = nil
+        state = .loading; session = ref; self.identity = identity
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
             Task.detached {
@@ -326,7 +350,7 @@ public final class LiveTranscription {
         for task in tasks { task.cancel() }
         ending = tasks
         tasks = []
-        provisional = [:]
+        provisional = [:]; editing = nil
         state = .off
     }
 
@@ -340,6 +364,26 @@ public final class LiveTranscription {
     private func update(_ generation: Int, _ change: (LiveTranscription) -> Void) {
         guard generation == self.generation, input != nil || pipeline != nil else { return }
         change(self)
+    }
+
+    /// Replaces a closed line's text. Line breaks become spaces; empty text hides the line, as an edit after the
+    /// recording does.
+    public func edit(_ id: UUID, text: String) async throws {
+        guard canEdit, let ref = session, let identity, let index = lines.firstIndex(where: { $0.id == id }) else {
+            throw LiveEditError.notEditable
+        }
+        let before = lines[index]
+        var line = before
+        line.text = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        line.edit = UUID()
+        lines[index] = line
+        let generation = generation
+        do { try await store.appendLiveLine(ref, line, transcriber: identity) } catch {
+            if generation == self.generation, let index = lines.firstIndex(where: { $0.id == id }), lines[index] == line {
+                lines[index] = before
+            }
+            throw error
+        }
     }
 
     static func line(_ utterance: Utterance, _ segments: [EngineSegmentDTO], id: UUID = UUID()) -> LiveLine? {

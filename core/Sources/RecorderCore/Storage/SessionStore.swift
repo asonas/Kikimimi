@@ -271,6 +271,64 @@ public actor SessionStore {
         }
     }
 
+    /// The lines of live.jsonl in the order they were first written; a later line with the same id replaces the earlier
+    /// one. A line that does not decode is skipped, as in edits.jsonl.
+    func liveLines(of ref: SessionRef) throws -> [LiveLine] {
+        guard FileManager.default.fileExists(atPath: ref.folder.live.path) else { return [] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var lines: [LiveLine] = []
+        for data in try Data(contentsOf: ref.folder.live).split(separator: 10) {
+            guard let line = try? decoder.decode(LiveLine.self, from: Data(data)) else { continue }
+            if let index = lines.firstIndex(where: { $0.id == line.id }) {
+                lines[index] = line
+            } else {
+                lines.append(line)
+            }
+        }
+        return lines
+    }
+
+    /// Seconds the live and the after-recording transcriptions may time the same cut apart. A guess, not measured.
+    static let liveEditSlack = 1.0
+
+    /// Lines edited by hand while recording become edits of `file`, once: an edit whose id is in edits.jsonl, reverted
+    /// or not, is not added again. An edit holds the segments of its speaker whose midpoint is in its range, so editing
+    /// it again after the recording replaces it (ADR-0004); once a new transcription drops them, it locks by range.
+    /// A line waits for a later transcription while a shown segment of its speaker runs across either of its ends, by more
+    /// than `liveEditSlack` on both sides of that end: as an edit it would either hide the rest of that segment or repeat
+    /// its own words beside it. Returns the edits appended after `existing`.
+    private func importLiveEdits(_ ref: SessionRef, meta: SessionMeta, into file: SegmentsFile,
+                                 existing: [TranscriptEdit]) throws -> [TranscriptEdit] {
+        let edited = try liveLines(of: ref).filter { $0.edit != nil }
+        guard !edited.isEmpty else { return [] }
+        let known = Set(existing.map(\.id)), hint = ReadingHint(file.hint)
+        // A segment belongs to one edit at most: edits sharing a segment replace each other
+        var claimed = Set(TranscriptEdits.active(existing).flatMap(\.replacement.segmentIDs))
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        var added: [TranscriptEdit] = []
+        for line in edited {
+            guard let id = line.edit, !known.contains(id) else { continue }
+            let start = line.timelineSeconds(in: meta), end = start + (line.end - line.start)
+            guard !file.segments.contains(where: { segment in
+                segment.speaker == line.track && !ReadingPolicy.standard.excludes(segment, hint: hint) && [start, end].contains {
+                    segment.start < $0 - Self.liveEditSlack && $0 + Self.liveEditSlack < segment.end
+                }
+            }) else { continue }
+            let covered = file.segments.filter {
+                let middle = ($0.start + $0.end) / 2
+                return $0.speaker == line.track && start <= middle && middle < end && !claimed.contains($0.id)
+            }.map(\.id)
+            claimed.formUnion(covered)
+            let edit = TranscriptEdit(id: id, at: now(), replace: .init(
+                speaker: line.track, start: start, end: end, text: line.text, segmentIDs: covered))
+            try appendLine(encoder.encode(edit), to: ref.folder.edits)
+            added.append(edit)
+        }
+        return added
+    }
+
     /// Like `appendLiveLine`, writable while the capture lease is held.
     public func saveLiveSummary(_ ref: SessionRef, markdown: String) throws {
         try atomicWrite(Data(markdown.utf8), ref.folder.liveSummary)
@@ -552,8 +610,9 @@ public actor SessionStore {
         return overlay > transcript
     }
 
-    /// Writes `rules`, the copy of the vocabulary taken when the job started, then segments.json, then renders and writes
-    /// transcript.md (existing transcript.md moves to transcript.prev.md first).
+    /// Writes `rules`, the copy of the vocabulary taken when the job started, then the lines edited while recording as
+    /// edits (ADR-0014), then segments.json, then renders and writes transcript.md (existing transcript.md moves to
+    /// transcript.prev.md first).
     /// The order matters: transcript.md is derived, so a crash between the writes leaves a stale-but-valid state
     /// that `rerender` (same function, same inputs) repairs; old segments read with the new rules are valid too.
     /// A copy equal to the folder's is not written again, so a recording transcribed with an empty vocabulary has none.
@@ -566,13 +625,14 @@ public actor SessionStore {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let segments = try encoder.encode(file)
         let current = try overlay(of: ref)
-        let overlay = TranscriptOverlay(edits: current.edits, rules: rules)
-        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: overlay).utf8)
         let previous = FileManager.default.fileExists(atPath: ref.folder.transcript.path)
             ? try Data(contentsOf: ref.folder.transcript) : nil
         try Task.checkCancellation()
         // Once this synchronous commit begins, finish even if capture starts concurrently.
         if rules != current.rules { try atomicWrite(ReplacementsFile.encode(rules), ref.folder.replacements) }
+        let imported = try importLiveEdits(ref, meta: meta, into: file, existing: current.edits)
+        let overlay = TranscriptOverlay(edits: current.edits + imported, rules: rules)
+        let markdown = Data(TranscriptRenderer.render(meta: meta, segments: file, overlay: overlay).utf8)
         try atomicWrite(segments, ref.folder.segments)
         if let previous { try atomicWrite(previous, ref.folder.transcriptBackup) }
         try atomicWrite(markdown, ref.folder.transcript)
