@@ -8,7 +8,7 @@ final class StreamingReveal {
     static let fade = 0.25
     private struct Entry { var text: [Character]; var stable: Int; var start: TimeInterval }
     private var entries: [UUID: Entry] = [:]
-    /// Lines whose later changes appear at once: a line edited by hand is read as a whole.
+    /// Lines whose later changes appear at once: a line transcribed again or edited by hand is read as a whole.
     var whole: Set<UUID> = []
     /// Lines already there when the view appears are shown whole.
     private let quietUntil = ProcessInfo.processInfo.systemUptime + 0.3

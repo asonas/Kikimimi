@@ -2,7 +2,7 @@ import SwiftUI
 import RecorderCore
 
 /// The text of one live line. A closed line can be edited while recording, from a button shown on hover or the context
-/// menu.
+/// menu, and lights up for a moment when it was transcribed again.
 struct LiveLineText: View {
     let live: LiveTranscription
     let line: LiveLine
@@ -28,7 +28,7 @@ struct LiveLineText: View {
     }
 
     @ViewBuilder private var reading: some View {
-        let _ = { if line.edit != nil { reveal.whole.insert(line.id) } }()
+        let _ = { if live.rewritten[line.id] != nil || line.edit != nil { reveal.whole.insert(line.id) } }()
         // One editor at a time, so that opening another does not drop a draft
         let editable = !speaking && live.canEdit && live.editing == nil
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -44,6 +44,7 @@ struct LiveLineText: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(RewriteFlash(at: live.rewritten[line.id]))
             if editable {
                 // Hidden rather than removed, so that it stays reachable from the keyboard and VoiceOver
                 Button("修正", action: open).buttonStyle(KikimimiButtonStyle.text).kikimimiText(.small)
@@ -92,5 +93,35 @@ struct LiveLineText: View {
             }
             saving = false
         }
+    }
+}
+
+/// A background that lights up when `at` is new and fades within about 1.5 s.
+private struct RewriteFlash: ViewModifier {
+    let at: Date?
+    @State private var lit = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .background(KikimimiColor.selected.opacity(lit ? 1 : 0), in: RoundedRectangle(cornerRadius: 4))
+            .task(id: at) {
+                // A row rebuilt by a lazy stack lights up only for what is left of the 1.5 s
+                guard let at else { return }
+                let left = 1.5 - Date().timeIntervalSince(at)
+                guard left > 0.2 else { lit = false; return }
+                lit = true
+                do {
+                    if reduceMotion {
+                        try await Task.sleep(for: .seconds(left))
+                        lit = false
+                    } else {
+                        try await Task.sleep(for: .milliseconds(100))
+                        withAnimation(.easeOut(duration: left - 0.1)) { lit = false }
+                    }
+                } catch {
+                    // Replaced by a newer flash, which owns `lit` now
+                }
+            }
     }
 }
