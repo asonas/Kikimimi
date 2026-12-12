@@ -14,6 +14,7 @@ private let liveModel = TranscriberIdentity(engine: "fake-live", engineVersion: 
 /// Every utterance comes back as "発言".
 private struct SpeakingTranscriber: LiveTranscriber {
     func identity(language: String) -> TranscriberIdentity { liveModel }
+    var timesSegmentsWithinInput: Bool { false }
     func load() async throws {}
     func unload() async {}
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {

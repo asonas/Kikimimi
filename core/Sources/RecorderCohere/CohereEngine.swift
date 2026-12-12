@@ -358,6 +358,9 @@ actor CohereLiveTranscriber: LiveTranscriber {
         spec.identity(language: language, chunking: "utterance")
     }
 
+    /// `CohereSession` returns one segment per window of up to 35 s.
+    nonisolated var timesSegmentsWithinInput: Bool { false }
+
     /// `load` and `unload` are called by one task in turn, never concurrently.
     func load() async throws {
         guard !holding else { return }

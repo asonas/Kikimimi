@@ -272,7 +272,8 @@ public actor SessionStore {
     }
 
     /// The lines of live.jsonl in the order they were first written; a later line with the same id replaces the earlier
-    /// one. A line that does not decode is skipped, as in edits.jsonl.
+    /// one, except that a line not edited by hand never replaces an edited one: an edit and a rewrite of the same line
+    /// may be written in either order. A line that does not decode is skipped, as in edits.jsonl.
     func liveLines(of ref: SessionRef) throws -> [LiveLine] {
         guard FileManager.default.fileExists(atPath: ref.folder.live.path) else { return [] }
         let decoder = JSONDecoder()
@@ -281,7 +282,7 @@ public actor SessionStore {
         for data in try Data(contentsOf: ref.folder.live).split(separator: 10) {
             guard let line = try? decoder.decode(LiveLine.self, from: Data(data)) else { continue }
             if let index = lines.firstIndex(where: { $0.id == line.id }) {
-                lines[index] = line
+                if line.edit != nil || lines[index].edit == nil { lines[index] = line }
             } else {
                 lines.append(line)
             }

@@ -7,6 +7,9 @@ import Observation
 public protocol LiveTranscriber: Sendable {
     /// Provenance saved with every line this transcriber makes. Pure; no model load.
     nonisolated func identity(language: String) -> TranscriberIdentity
+    /// Whether segments are timed where they were heard within the input. False when each input comes back as one
+    /// segment over all of it: then text transcribed from several lines' audio cannot be split back into the lines.
+    nonisolated var timesSegmentsWithinInput: Bool { get }
     func load() async throws
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO]
     func unload() async
@@ -21,7 +24,7 @@ public struct LiveLine: Codable, Sendable, Equatable, Identifiable {
     public var end: Double
     public var text: String
     /// Set once the text was edited by hand: the id of the `TranscriptEdit` the edit becomes when the recording is
-    /// transcribed.
+    /// transcribed. An edited line is never transcribed again.
     public var edit: UUID?
     public init(id: UUID = UUID(), track: Track, start: Double, end: Double, text: String, edit: UUID? = nil) {
         self.id = id; self.track = track; self.start = start; self.end = end; self.text = text; self.edit = edit
@@ -197,6 +200,14 @@ actor LivePipeline {
         waiter.resume(returning: work)
     }
 
+    enum Poll: Sendable, Equatable { case work(LiveWork), empty, closed }
+
+    /// Like `next()`, without waiting.
+    func poll() -> Poll {
+        if closed { return .closed }
+        return take().map { .work($0) } ?? .empty
+    }
+
     func take() -> LiveWork? {
         if let utterance = queue.pop() { return .final(utterance) }
         let grown = [Track.remote, .me].compactMap { track -> Utterance? in
@@ -226,7 +237,7 @@ actor LivePipeline {
 
 public struct LiveEditDraft: Sendable, Equatable {
     public let line: UUID
-    /// The text when the editor opened.
+    /// The text when the editor opened: a rewrite may change the line while the editor is open.
     public let original: String
     public var text: String
     public init(line: LiveLine) { self.line = line.id; original = line.text; text = line.text }
@@ -256,11 +267,15 @@ public final class LiveTranscription {
     public private(set) var session: SessionRef?
     /// Utterances skipped because the model fell behind.
     public private(set) var dropped = 0
+    /// When each line was last transcribed again with the speech that followed it and its text changed.
+    public private(set) var rewritten: [UUID: Date] = [:]
     /// Lines can be edited by hand from `begin` until `end()`.
     public var canEdit: Bool { state != .off }
     /// The editor open on a line. One for the recording, not per window: every window shows the same draft, so two
     /// windows cannot save different texts over each other.
     public var editing: LiveEditDraft?
+    /// Nil when the recording's transcriber cannot rewrite lines: see `LiveTranscriber.timesSegmentsWithinInput`.
+    @ObservationIgnored private var recent: RecentSpeech?
     /// The recording's transcriber, saved with its lines.
     @ObservationIgnored private var identity: TranscriberIdentity?
     @ObservationIgnored private let store: SessionStore
@@ -289,7 +304,8 @@ public final class LiveTranscription {
         let current = generation
         self.input = continuation; self.pipeline = pipeline
         let language = language(), store = store, identity = transcriber.identity(language: language)
-        lines = []; provisional = [:]; dropped = 0; editing = nil
+        lines = []; provisional = [:]; dropped = 0; rewritten = [:]; editing = nil
+        recent = transcriber.timesSegmentsWithinInput ? RecentSpeech() : nil
         state = .loading; session = ref; self.identity = identity
         tasks = [
             Task.detached { for await frames in stream { await pipeline.ingest(frames) } },
@@ -303,7 +319,22 @@ public final class LiveTranscription {
                 do {
                     try await transcriber.load()
                     self?.update(current) { $0.state = .running }
-                    while let work = await pipeline.next() {
+                    work: while true {
+                        let work: LiveWork
+                        switch await pipeline.poll() {
+                        case .closed: break work
+                        case .work(let next): work = next
+                        case .empty:
+                            // Speech waiting goes first; lines are transcribed again only when nothing else is to do
+                            if let job = self?.dueRewrite(current) {
+                                let segments = try await transcriber.transcribe(job.samples, language: language)
+                                try Task.checkCancellation()
+                                try await self?.rewrite(current, ref, job, segments, transcriber: identity)
+                                continue work
+                            }
+                            guard let next = await pipeline.next() else { break work }
+                            work = next
+                        }
                         let utterance = switch work { case .final(let u), .interim(let u): u }
                         let segments = try await transcriber.transcribe(utterance.samples, language: language)
                         try Task.checkCancellation()
@@ -322,7 +353,10 @@ public final class LiveTranscription {
                                 if let text = live.provisional[utterance.track], text.start <= utterance.start {
                                     live.provisional[utterance.track] = nil
                                 }
-                                if let line { live.lines.append(line) }
+                                if let line {
+                                    live.lines.append(line)
+                                    live.recent?.add(line, samples: utterance.samples)
+                                }
                             }
                         }
                     }
@@ -362,12 +396,12 @@ public final class LiveTranscription {
     }
 
     private func update(_ generation: Int, _ change: (LiveTranscription) -> Void) {
-        guard generation == self.generation, input != nil || pipeline != nil else { return }
+        guard running(generation) else { return }
         change(self)
     }
 
-    /// Replaces a closed line's text. Line breaks become spaces; empty text hides the line, as an edit after the
-    /// recording does.
+    /// Replaces a closed line's text and keeps it from being transcribed again. Line breaks become spaces; empty text
+    /// hides the line, as an edit after the recording does.
     public func edit(_ id: UUID, text: String) async throws {
         guard canEdit, let ref = session, let identity, let index = lines.firstIndex(where: { $0.id == id }) else {
             throw LiveEditError.notEditable
@@ -376,21 +410,57 @@ public final class LiveTranscription {
         var line = before
         line.text = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
         line.edit = UUID()
+        // Before the write, so a rewrite started meanwhile neither shows nor saves over it
         lines[index] = line
+        recent?.lock(id)
         let generation = generation
         do { try await store.appendLiveLine(ref, line, transcriber: identity) } catch {
             if generation == self.generation, let index = lines.firstIndex(where: { $0.id == id }), lines[index] == line {
                 lines[index] = before
+                recent?.lock(id, before.edit != nil)
             }
             throw error
         }
     }
 
-    static func line(_ utterance: Utterance, _ segments: [EngineSegmentDTO], id: UUID = UUID()) -> LiveLine? {
-        let kept = EngineOutput.normalize(segments, audioDuration: utterance.duration).filter {
-            !ReadingPolicy.standard.excludes(TimelineSegment(id: "", start: $0.start, end: $0.end, speaker: utterance.track,
+    /// False once the recording `generation` belongs to has ended.
+    private func running(_ generation: Int) -> Bool {
+        generation == self.generation && (input != nil || pipeline != nil)
+    }
+
+    private func dueRewrite(_ generation: Int) -> RewriteJob? {
+        running(generation) ? recent?.due() : nil
+    }
+
+    /// The writes of a rewrite and of an edit by hand may reach the store in either order; `SessionStore.liveLines`
+    /// keeps the edit. Saved with the recording's transcriber, its `chunking` naming the window of recent lines.
+    private func rewrite(_ generation: Int, _ ref: SessionRef, _ job: RewriteJob, _ segments: [EngineSegmentDTO],
+                         transcriber: TranscriberIdentity) async throws {
+        guard running(generation), let chunking = recent?.chunking else { return }
+        var source = transcriber
+        source.chunking = chunking
+        for (id, text) in recent?.apply(job, segments) ?? [] {
+            guard running(generation), var line = lines.first(where: { $0.id == id }), line.edit == nil else { continue }
+            line.text = text
+            try await store.appendLiveLine(ref, line, transcriber: source)
+            // Shown even if the recording ended during the write, which is saved. An edit by hand during the write wins
+            guard generation == self.generation, let index = lines.firstIndex(where: { $0.id == id }),
+                  lines[index].edit == nil else { continue }
+            lines[index] = line
+            rewritten[id] = Date()
+        }
+    }
+
+    /// The segments shown: normalized, without what `ReadingPolicy.standard` leaves out of a transcript.
+    nonisolated static func kept(_ segments: [EngineSegmentDTO], track: Track, duration: Double) -> [EngineSegment] {
+        EngineOutput.normalize(segments, audioDuration: duration).filter {
+            !ReadingPolicy.standard.excludes(TimelineSegment(id: "", start: $0.start, end: $0.end, speaker: track,
                 text: $0.text, avgLogprob: $0.avgLogprob, noSpeechProb: $0.noSpeechProb, compressionRatio: $0.compressionRatio))
         }
+    }
+
+    nonisolated static func line(_ utterance: Utterance, _ segments: [EngineSegmentDTO], id: UUID = UUID()) -> LiveLine? {
+        let kept = kept(segments, track: utterance.track, duration: utterance.duration)
         guard !kept.isEmpty else { return nil }
         return LiveLine(id: id, track: utterance.track, start: utterance.start, end: utterance.start + utterance.duration,
                         text: kept.map(\.text).joined(separator: " "))

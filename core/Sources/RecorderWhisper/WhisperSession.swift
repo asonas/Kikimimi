@@ -101,7 +101,7 @@ actor WhisperKitUtteranceSession: UtteranceSession {
         options.language = language
         options.detectLanguage = false
         options.skipSpecialTokens = true
-        // No chunking: the caller already cut one utterance of at most a few seconds.
+        // No chunking: the caller sends one utterance, or recent lines joined, within Whisper's 30 s window.
         let results = try await kit.transcribe(audioArray: samples, decodeOptions: options)
         return results.flatMap(\.segments).map {
             EngineSegmentDTO(start: $0.start, end: $0.end, text: $0.text,

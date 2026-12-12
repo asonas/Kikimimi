@@ -117,6 +117,7 @@ private actor FakeLiveTranscriber: LiveTranscriber {
     nonisolated func identity(language: String) -> TranscriberIdentity {
         .init(engine: "fake-live", engineVersion: "1", model: "fake-live-model", language: language, chunking: "utterance")
     }
+    nonisolated var timesSegmentsWithinInput: Bool { false }
     func load() async throws { loads += 1 }
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] {
         if failTranscribe { throw TranscriberError.engine("decoder died") }
