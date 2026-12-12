@@ -133,7 +133,7 @@ private actor FakeInstaller {
 }
 
 private func engine(_ base: URL, _ fake: FakeInstaller, slot: ModelSlot = ModelSlot()) -> WhisperKitEngine {
-    WhisperKitEngine(base: base, variant: variant, slot: slot,
+    WhisperKitEngine(base: base, model: .turbo(variant: variant), slot: slot,
         download: { try await fake.download($0, base: $1, progress: $2) }, prewarm: { try await fake.prewarm($0, base: $1) })
 }
 
@@ -463,7 +463,7 @@ private func neighbours(_ base: URL) throws -> [URL] {
     let partials = base.appendingPathComponent("models/argmaxinc/whisperkit-coreml/.cache/huggingface/download/\(variant)")
     try FileManager.default.createDirectory(at: partials, withIntermediateDirectories: true)
     try Data("meta".utf8).write(to: partials.appendingPathComponent("config.json.metadata"))
-    let engine = WhisperKitEngine(base: base, variant: "tiny", slot: ModelSlot(),
+    let engine = WhisperKitEngine(base: base, model: .turbo(variant: "tiny"), slot: ModelSlot(),
                                   download: { _, _, _ in folder }, prewarm: { _, _ in tokenizer })
     try await engine.install { _ in }
     #expect(await engine.status() == .ready)
