@@ -8,6 +8,8 @@ final class StreamingReveal {
     static let fade = 0.25
     private struct Entry { var text: [Character]; var stable: Int; var start: TimeInterval }
     private var entries: [UUID: Entry] = [:]
+    /// Lines whose later changes appear at once: a line edited by hand is read as a whole.
+    var whole: Set<UUID> = []
     /// Lines already there when the view appears are shown whole.
     private let quietUntil = ProcessInfo.processInfo.systemUptime + 0.3
 
@@ -16,11 +18,15 @@ final class StreamingReveal {
     func reveal(_ id: UUID, _ text: String, now: TimeInterval) -> (stable: Int, start: TimeInterval) {
         let chars = Array(text)
         guard let entry = entries[id] else {
-            let entry = Entry(text: chars, stable: now < quietUntil ? chars.count : 0, start: now)
+            let entry = Entry(text: chars, stable: now < quietUntil || whole.contains(id) ? chars.count : 0, start: now)
             entries[id] = entry
             return (entry.stable, entry.start)
         }
         guard entry.text != chars else { return (entry.stable, entry.start) }
+        if whole.contains(id) {
+            entries[id] = Entry(text: chars, stable: chars.count, start: now)
+            return (chars.count, now)
+        }
         let revealed = min(entry.text.count, entry.stable + Int(max(0, now - entry.start) / Self.interval))
         let shared = zip(entry.text, chars).prefix { $0 == $1 }.count
         let next = Entry(text: chars, stable: min(shared, revealed), start: now)

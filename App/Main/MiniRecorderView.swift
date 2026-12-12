@@ -289,6 +289,8 @@ private struct MiniTimeline: View {
                 .onAppear { proxy.scrollTo(Self.end, anchor: .bottom) }
                 // A line can land before a still-spoken one, so the count changes even when the last entry does not
                 .onChange(of: "\(entries.count)" + (entries.last.map { "\($0.entry.id)\(text(of: $0.entry).count)" } ?? "")) { _, _ in
+                    // An open editor stays where it is
+                    guard live.editing == nil else { return }
                     withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(Self.end, anchor: .bottom) }
                 }
             }
@@ -325,8 +327,7 @@ private struct MiniTimeline: View {
             .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             switch entry {
             case .line(let line, let speaking):
-                StreamingText(id: line.id, text: line.text, reveal: reveal,
-                              color: speaking ? KikimimiColor.secondary : KikimimiColor.ink)
+                LiveLineText(live: live, line: line, speaking: speaking, reveal: reveal)
                     .kikimimiText(.body)
             case .note(let note):
                 switch note.kind {
