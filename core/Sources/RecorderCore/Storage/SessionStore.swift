@@ -161,6 +161,13 @@ public struct SessionListing: Sendable, Equatable, Identifiable {
     public var hasChat: Bool = false
 }
 
+/// The summary of an earlier recording of the same calendar event, as it is sent: cut to `SessionStore.earlierSummaryLimit`.
+public struct EarlierSummary: Sendable, Equatable {
+    public let meeting: EarlierMeeting
+    public let text: String
+    public init(meeting: EarlierMeeting, text: String) { self.meeting = meeting; self.text = text }
+}
+
 public enum TranscriptEditError: Error, Sendable, Equatable {
     /// The line to edit is not in the transcript any more. Nothing was saved.
     case lineChanged
@@ -349,6 +356,48 @@ public actor SessionStore {
             if $0.startedAt != $1.startedAt { return $0.startedAt > $1.startedAt }
             return $0.ref.folder.url.path < $1.ref.folder.url.path
         }
+    }
+
+    /// Most characters of an earlier summary that are sent, the note that it was cut included.
+    static let earlierSummaryLimit = 6_000
+
+    /// The summary of the latest earlier recording of the same calendar event, or nil. Matches on the external
+    /// identifier (the same for every occurrence of a recurring event), or on the event identifier when the event
+    /// has no external one, and always within the same calendar: EventKit allows one external identifier in several
+    /// calendars. A recording without a usable identifier never matches, so another meeting's summary is never chosen.
+    /// A summary that cannot be read counts as absent, and the next earlier recording is tried.
+    public func earlierSummary(of ref: SessionRef) throws -> EarlierSummary? {
+        let current = try meta(of: ref)
+        guard let event = current.event else { return nil }
+        func usable(_ identifier: String?) -> String? {
+            guard let identifier, !identifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return identifier
+        }
+        let identifiers: [KeyPath<SessionEvent, String?>] = [\.externalIdentifier, \.eventIdentifier]
+        guard let (identifier, value) = identifiers.lazy.compactMap({ path in usable(event[keyPath: path]).map { (path, $0) } }).first
+        else { return nil }
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: root.path) else { return nil }
+        let candidates = try manager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey])
+            .compactMap { url -> (SessionMeta, SessionFolder)? in
+                guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return nil }
+                let folder = SessionFolder(url: url)
+                guard let other = try? decoder().decode(SessionMeta.self, from: Data(contentsOf: folder.meta)),
+                      other.id != current.id, other.startedAt < current.startedAt,
+                      other.event?.calendarTitle == event.calendarTitle,
+                      other.event.flatMap({ usable($0[keyPath: identifier]) }) == value else { return nil }
+                return (other, folder)
+            }
+            .sorted { $0.0.startedAt > $1.0.startedAt }
+        for (other, folder) in candidates {
+            guard let text = try? String(contentsOf: folder.summary, encoding: .utf8),
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+            let note = "\n(長いため、ここから先は省略しました)"
+            let sent = text.count > Self.earlierSummaryLimit ? String(text.prefix(Self.earlierSummaryLimit - note.count)) + note : text
+            return EarlierSummary(meeting: EarlierMeeting(id: other.id, startedAt: other.startedAt, title: other.title ?? other.event?.title),
+                                  text: sent)
+        }
+        return nil
     }
 
     public func state(of ref: SessionRef) throws -> SessionState {
@@ -594,13 +643,18 @@ public actor SessionStore {
     }
 
     /// Only complete summaries reach this method; preserve one previous result before atomic replacement.
-    public func saveSummary(_ ref: SessionRef, markdown: String) throws {
-        _ = try writableMeta(ref)
+    /// `earlier` is the recording whose summary this one was written with. It is recorded even when nil, so a rerun
+    /// that sent no earlier summary does not leave the mark of the last one.
+    public func saveSummary(_ ref: SessionRef, markdown: String, earlier: EarlierMeeting? = nil) throws {
+        var meta = try writableMeta(ref)
         let previous = FileManager.default.fileExists(atPath: ref.folder.summary.path)
             ? try Data(contentsOf: ref.folder.summary) : nil
         try Task.checkCancellation()
         if let previous { try atomicWrite(previous, ref.folder.summaryBackup) }
         try atomicWrite(Data(markdown.utf8), ref.folder.summary)
+        guard meta.summaryEarlier != earlier else { return }
+        meta.summaryEarlier = earlier
+        try writeMeta(meta, to: ref.folder)
     }
 
     @discardableResult

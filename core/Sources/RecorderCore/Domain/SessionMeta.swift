@@ -15,6 +15,8 @@ public struct SessionMeta: Sendable, Equatable, Codable {
     public var title: String?
     public var event: SessionEvent?
     public var export: SessionExport?
+    /// The earlier recording whose summary went into this recording's summary. nil when none was sent.
+    public var summaryEarlier: EarlierMeeting?
     /// IANA identifier at capture time, so local date and folder name are re-derivable.
     public var timeZone: String
     public var startedAt: Date
@@ -140,7 +142,7 @@ extension TrackSource: Codable {
 
 extension SessionMeta {
     private enum Keys: String, CodingKey {
-        case schemaVersion, id, company, title, event, export, timeZone, startedAt, endedAt, endReason, app, clock, tracks
+        case schemaVersion, id, company, title, event, export, summaryEarlier, timeZone, startedAt, endedAt, endReason, app, clock, tracks
     }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -153,6 +155,7 @@ extension SessionMeta {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         event = try c.decodeIfPresent(SessionEvent.self, forKey: .event)
         export = try c.decodeIfPresent(SessionExport.self, forKey: .export)
+        summaryEarlier = try c.decodeIfPresent(EarlierMeeting.self, forKey: .summaryEarlier)
         timeZone = try c.decode(String.self, forKey: .timeZone)
         startedAt = try c.decode(Date.self, forKey: .startedAt)
         let endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
@@ -172,10 +175,19 @@ extension SessionMeta {
         try c.encodeIfPresent(company, forKey: .company); try c.encodeIfPresent(title, forKey: .title)
         try c.encodeIfPresent(event, forKey: .event)
         try c.encodeIfPresent(export, forKey: .export)
+        try c.encodeIfPresent(summaryEarlier, forKey: .summaryEarlier)
         try c.encode(timeZone, forKey: .timeZone); try c.encode(startedAt, forKey: .startedAt)
         if case let .finished(endedAt, reason) = capture {
             try c.encode(endedAt, forKey: .endedAt); try c.encode(reason, forKey: .endReason)
         }
         try c.encode(app, forKey: .app); try c.encode(clock, forKey: .clock); try c.encode(tracks, forKey: .tracks)
     }
+}
+
+/// An earlier recording of the same calendar event, whose summary is sent as reference material.
+public struct EarlierMeeting: Sendable, Equatable, Codable {
+    public let id: UUID
+    public let startedAt: Date
+    public let title: String?
+    public init(id: UUID, startedAt: Date, title: String?) { self.id = id; self.startedAt = startedAt; self.title = title }
 }
