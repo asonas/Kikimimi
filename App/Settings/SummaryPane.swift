@@ -7,6 +7,10 @@ struct SummaryPane: View {
     @State private var jevKey = ""
     private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
     private var chatContents: String { SendContents.phrase(.chat, env.settings.settings) }
+    /// The line under the settings names the main things a summary sends; the earlier summary is another recording's.
+    private var summaryHeadline: String {
+        env.settings.settings.includeEarlierSummary ? "文字起こしとメモ、同じ予定の前回の要約" : "文字起こしとメモ"
+    }
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {
@@ -28,6 +32,14 @@ struct SummaryPane: View {
                     get: { env.settings.settings.chatModel }, set: { env.settings.settings.chatModel = $0 }), loadsList: false)
             }
             liveSummarySection
+            SettingsSection("前回の要約") {
+                SettingsRow("同じ予定の前回の要約も送る", description: earlierDescription) {
+                    Toggle("同じ予定の前回の要約も送る", isOn: Binding(
+                        get: { env.settings.settings.includeEarlierSummary },
+                        set: { env.settings.settings.includeEarlierSummary = $0 }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
             SettingsSection("参照URL", accessory: {
                 HelpPopover(label: "参照URLの説明", lines: [
                     "収録中に入力したURLのページを、要約の直前に取得します。",
@@ -44,8 +56,8 @@ struct SummaryPane: View {
             }
             HStack(spacing: 4) {
                 Text(env.settings.settings.autoSummarizeAndExport
-                     ? "文字起こしが終わると、文字起こしとメモをOpenAIへ送ります。"
-                     : "「要約を作成」を押すと、文字起こしとメモをOpenAIへ送ります。")
+                     ? "文字起こしが終わると、\(summaryHeadline)をOpenAIへ送ります。"
+                     : "「要約を作成」を押すと、\(summaryHeadline)をOpenAIへ送ります。")
                     .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
                 HelpPopover(label: "送信する内容", lines: sendingLines)
             }
@@ -151,6 +163,15 @@ struct SummaryPane: View {
             return settings.liveSummaryJudge == .jev ? "下でJevのAPIキーを保存すると入れられます。" : "OpenAIのAPIキーを保存すると入れられます。"
         }
         return nil
+    }
+
+    /// The live summary's points go to the judge as they are, so points written from the earlier summary go there too.
+    private var earlierDescription: String {
+        let base = "予定から始めた録音で、同じ予定の前回の要約を、日付と題名も添えて、参考資料としてOpenAIへ送ります。"
+        let settings = env.settings.settings
+        guard settings.liveSummary else { return base }
+        let judge = settings.liveSummaryJudge == .jev ? "Jev" : "Decisions API"
+        return base + "録音中の要約では、前回の要約をもとに書いた要点も、判定のため\(judge)へ送ります。"
     }
 
     private var liveSummaryDescription: String {

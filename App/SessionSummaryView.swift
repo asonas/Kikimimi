@@ -7,6 +7,7 @@ struct SessionSummaryView: View {
     let transcriptAvailable: Bool
     @State private var summary: String?
     @State private var error: String?
+    @State private var earlier: EarlierMeeting?
     @State private var confirming = false
 
     var body: some View {
@@ -31,6 +32,7 @@ struct SessionSummaryView: View {
                 Text(message).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
             }
             if let summary {
+                if let earlier { EarlierMeetingNote(meeting: earlier, env: env) }
                 MarkdownLinesView(markdown: summary).frame(maxWidth: 888, alignment: .leading)
                 MainDivider()
                 HStack(spacing: 12) {
@@ -50,9 +52,10 @@ struct SessionSummaryView: View {
             env.summaryCredentials.refresh()
             await env.chatGPT.refresh()
             loadSummary()
+            await loadEarlier()
         }
         .onChange(of: job) { _, job in
-            if case .finished = job { loadSummary() }
+            if case .finished = job { loadSummary(); Task { await loadEarlier() } }
             if case .running = job { error = nil }
         }
     }
@@ -77,6 +80,10 @@ struct SessionSummaryView: View {
     private func start() {
         error = nil
         env.summaryJobs.start(ref: ref)
+    }
+
+    private func loadEarlier() async {
+        earlier = try? await env.store.meta(of: ref).summaryEarlier
     }
 
     private func loadSummary() {
