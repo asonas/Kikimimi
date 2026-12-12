@@ -13,8 +13,10 @@ public enum SendContents {
         let fetchesPages = settings.fetchReferenceURLs
         return switch purpose {
         case .summary:
-            fetchesPages ? "文字起こし、収録中のメモ、入力したURLと取得したページの本文、用語集のうちこの録音に出てくる語とそのメモ"
-                         : "文字起こし、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ"
+            (fetchesPages ? "文字起こし、収録中のメモ、入力したURLと取得したページの本文、用語集のうちこの録音に出てくる語とそのメモ"
+                          : "文字起こし、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ")
+                // Another recording's content: it leaves only while the user has asked for it, and the one sentence says so
+                + (settings.includeEarlierSummary ? "、同じ予定の前回の要約（日付と題名つき）" : "")
         case .chat:
             // The pages of a recording's URLs are read only by a summary; a chat reads those of the links in its questions.
             fetchesPages ? "文字起こし、要約、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ、チャットの質問と回答、質問に貼ったURLのページの本文"

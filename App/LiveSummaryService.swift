@@ -22,11 +22,11 @@ struct LiveSummaryService: LiveSummarizer {
         catch DecisionsError.rateLimited { throw LiveSummaryError.rateLimited }
     }
 
-    func summarize(previous: String?, newLines: String) async throws -> String {
+    func summarize(previous: String?, newLines: String, earlier: EarlierSummary?) async throws -> String {
         do {
             return try await ResponsesClient().summarize(
-                transcript: LiveSummaryPrompt.input(previousSummary: previous, newLines: newLines), model: model,
-                tokenSource: summarySource, instructions: LiveSummaryPrompt.instructions)
+                transcript: LiveSummaryPrompt.input(previousSummary: previous, newLines: newLines, earlier: earlier), model: model,
+                tokenSource: summarySource, instructions: LiveSummaryPrompt.instructions(earlier: earlier))
         } catch SummaryError.rateLimited { throw LiveSummaryError.rateLimited }
     }
 }

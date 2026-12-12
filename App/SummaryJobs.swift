@@ -36,7 +36,11 @@ final class SummaryJobs {
                 let materials = try await env.store.materials(of: ref)
                 let urls = materials.links.map(\.url)
                 let pages = fetchReferenceURLs ? try await ReferenceFetcher().fetch(urls) : urls.map { ReferencePage(url: $0) }
-                let input = SummaryInput(materials: materials, pages: pages, vocabulary: vocabulary)
+                // A lookup that fails only leaves the earlier summary out
+                var earlier = env.settings.settings.includeEarlierSummary ? try? await env.store.earlierSummary(of: ref) : nil
+                // The pages above were awaited: a switch turned off meanwhile must still hold
+                if !env.settings.settings.includeEarlierSummary { earlier = nil }
+                let input = SummaryInput(materials: materials, pages: pages, vocabulary: vocabulary, earlier: earlier)
                 let result = try await ResponsesClient().summarize(input: input, model: model, tokenSource: source)
                 let (summary, oneLines) = SummaryOutput.split(result)
                 try Task.checkCancellation()
@@ -47,7 +51,7 @@ final class SummaryJobs {
                     }
                     try await env.store.saveReferences(ref, records)
                 }
-                try await env.store.saveSummary(ref, markdown: summary)
+                try await env.store.saveSummary(ref, markdown: summary, earlier: earlier?.meeting)
                 outcome = .finished(Date())
             } catch {
                 outcome = error is CancellationError || Task.isCancelled ? nil : .failed(error.localizedDescription)

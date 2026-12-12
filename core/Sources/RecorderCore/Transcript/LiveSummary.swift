@@ -5,7 +5,8 @@ import Observation
 public protocol LiveSummarizer: Sendable {
     /// Probability, 0 to 1, that `newLines` change `previous` enough to write it again.
     func changed(previous: String, newLines: String) async throws -> Double
-    func summarize(previous: String?, newLines: String) async throws -> String
+    /// `earlier` is for reference only; it is not given to `changed`.
+    func summarize(previous: String?, newLines: String, earlier: EarlierSummary?) async throws -> String
 }
 
 public enum LiveSummaryError: Error, Sendable, Equatable {
@@ -27,6 +28,8 @@ public final class LiveSummary {
     public private(set) var state: LiveSummaryState = .off
     public private(set) var markdown: String?
     public private(set) var updatedAt: Date?
+    /// The earlier recording whose summary was sent with the last summary of this recording. nil until one was.
+    public private(set) var earlier: EarlierMeeting?
     @ObservationIgnored private let store: SessionStore
     @ObservationIgnored private let makeSummarizer: @MainActor () -> any LiveSummarizer
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -43,13 +46,15 @@ public final class LiveSummary {
     }
 
     /// `lines`: the closed lines of the recording so far, read at each check. `allowed` is asked before anything is
-    /// sent: turning the summary off, or losing what it sends with, ends it.
+    /// sent: turning the summary off, or losing what it sends with, ends it. `includeEarlier` is asked before each
+    /// summary: turning it off stops the earlier summary going out from the next one.
     public func begin(_ ref: SessionRef, allowed: @escaping @MainActor () -> Bool = { true },
+                      includeEarlier: @escaping @MainActor () -> Bool = { false },
                       lines: @escaping @MainActor () -> [LiveLine]) {
         precondition(task == nil, "end() the previous recording first")
         generation += 1
         let current = generation, store = store, summarizer = makeSummarizer(), interval = interval
-        markdown = nil; updatedAt = nil; state = .waiting
+        markdown = nil; updatedAt = nil; earlier = nil; state = .waiting
         task = Task { [weak self] in
             var summarized = 0
             /// Lines up to here were already judged; with nothing new, the same question is not asked again.
@@ -85,15 +90,19 @@ public final class LiveSummary {
                     } else if fresh.count < Self.firstLines {
                         continue
                     }
+                    // Looked up fresh each time: a recording trashed meanwhile, or a switch turned on later, must not go stale
+                    var sending = includeEarlier() ? try? await store.earlierSummary(of: ref) : nil
                     guard mayStillSend() else { return }
+                    if !includeEarlier() { sending = nil }
                     self.state = .updating
-                    let result = try await summarizer.summarize(previous: self.markdown, newLines: text)
+                    let result = try await summarizer.summarize(previous: self.markdown, newLines: text, earlier: sending)
                     // A result arriving after the recording stopped must not write into a folder being finalized
                     try Task.checkCancellation()
                     guard self.generation == current else { return }
                     try await store.saveLiveSummary(ref, markdown: result)
                     try Task.checkCancellation()
                     self.markdown = result; self.updatedAt = Date(); self.state = .waiting
+                    if let sending { self.earlier = sending.meeting }
                     summarized = all.count
                     retried = false
                     approved = false
@@ -120,7 +129,7 @@ public final class LiveSummary {
         ending = task
         task = nil
         generation += 1
-        markdown = nil; updatedAt = nil
+        markdown = nil; updatedAt = nil; earlier = nil
         state = .off
     }
 

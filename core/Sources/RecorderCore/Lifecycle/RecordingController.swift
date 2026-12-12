@@ -85,12 +85,13 @@ public final class RecordingController {
 
         /// Summarizes `live`'s lines while recording, when the live transcription runs and `enabled` holds.
         @MainActor public func summarizingLive(with summary: LiveSummary, of live: LiveTranscription,
-                                               enabled: @escaping @MainActor () -> Bool) -> Self {
+                                               enabled: @escaping @MainActor () -> Bool,
+                                               includeEarlier: @escaping @MainActor () -> Bool = { false }) -> Self {
             var hooks = self
             let begin = liveBegin, end = liveEnd, changed = phaseChanged
             hooks.liveBegin = { ref in
                 let sink = begin(ref)
-                if sink != nil, enabled() { summary.begin(ref, allowed: enabled) { live.lines } }
+                if sink != nil, enabled() { summary.begin(ref, allowed: enabled, includeEarlier: includeEarlier) { live.lines } }
                 return sink
             }
             hooks.liveEnd = { summary.end(); await end() }
