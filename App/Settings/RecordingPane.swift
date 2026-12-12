@@ -23,25 +23,11 @@ struct RecordingPane: View {
         SettingsPage("録音") {
             SettingsSection("録音に必要な許可") {
                 SettingsRow("マイク", description: "自分の声を録音します。" + (env.readiness.readiness.mic == .authorized ? "" : "\n" + micText)) {
-                    switch env.readiness.readiness.mic {
-                    case .notDetermined: Button("許可する") { Task { await env.readiness.requestMicrophone() } }
-                    case .denied, .restricted: Button("システム設定を開く") { openPrivacy("Microphone") }
-                    case .authorized: StatusIndicator(text: "許可済み", tone: .ready, subject: "マイク")
-                    }
+                    MicrophonePermissionControl(env: env)
                 }
                 SettingsDivider()
                 SettingsRow("画面収録", description: "相手のアプリの音声を取り込みます。映像は保存しません。" + (env.readiness.readiness.screen == .ready ? "" : "\n" + screenText)) {
-                    switch env.readiness.readiness.screen {
-                    case .notGranted(let requested):
-                        if requested { Button("システム設定を開く") { openPrivacy("ScreenCapture") } }
-                        else { Button("許可する") {
-                            env.settings.settings.screenCaptureRequested = true
-                            env.readiness.requestScreenCapture()
-                        } }
-                    case .grantedNeedsRelaunch: Button("再起動") { env.readiness.relaunchApp() }
-                    case .grantedButFailing: Button("システム設定を開く") { openPrivacy("ScreenCapture") }
-                    case .ready: StatusIndicator(text: "許可済み", tone: .ready, subject: "画面収録")
-                    }
+                    ScreenPermissionControl(env: env)
                 }
             }
             microphoneInput
@@ -160,13 +146,6 @@ struct RecordingPane: View {
         case .notDetermined: "マイクの許可が必要です"
         case .denied: "マイクへのアクセスが拒否されています"
         case .restricted: "マイクへのアクセスが制限されています"
-        }
-    }
-    private func openPrivacy(_ pane: String) {
-        if let url = URL(
-            string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
-        {
-            NSWorkspace.shared.open(url)
         }
     }
 }

@@ -43,7 +43,6 @@ private struct LaunchIcon: View {
     let env: AppEnvironment
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
-    @Environment(\.openSettings) private var openSettings
     private var status: AppStatus { env.status }
     var body: some View {
         Image(systemName: symbol)
@@ -73,10 +72,10 @@ private struct LaunchIcon: View {
                 env.recorderWindows.closeMini = { dismissWindow(id: "mini-recorder") }
                 AppDelegate.showMainWindow?()
                 await env.launched.value
-                if !env.readiness.readiness.canRecord {
-                    UserDefaults.standard.set(SettingsPane.recording.rawValue, forKey: "settings.selectedPane")
-                    openSettings()
-                }
+                if !env.readiness.readiness.canRecord { env.navigation.showSetup() }
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["IR_SHOW_SETUP"] == "1" { env.navigation.showSetup() }
+                #endif
             }
     }
 
