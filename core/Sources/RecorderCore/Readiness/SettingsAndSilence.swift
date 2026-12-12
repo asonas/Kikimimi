@@ -45,10 +45,12 @@ public struct Settings: Sendable, Equatable, Codable {
     public var fetchReferenceURLs = true
     public var liveSummary = false
     public var liveSummaryJudge = LiveSummaryJudge.jev
+    /// Send the earlier summary of the same calendar event, as reference material, with both summaries (ADR-0015).
+    public var includeEarlierSummary = false
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge
+        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -82,6 +84,7 @@ public struct Settings: Sendable, Equatable, Codable {
         afterModel = (try? c.decodeIfPresent(TranscriptionModel.self, forKey: .afterModel)) ?? .whisperTurbo
         liveSummary = try c.decodeIfPresent(Bool.self, forKey: .liveSummary) ?? false
         liveSummaryJudge = try c.decodeIfPresent(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
+        includeEarlierSummary = try c.decodeIfPresent(Bool.self, forKey: .includeEarlierSummary) ?? false
     }
 }
 

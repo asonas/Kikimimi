@@ -13,12 +13,12 @@ struct SendConsentSheet: View {
     let confirmed: () -> Void
 
     var body: some View {
-        let fetchesPages = env.settings.settings.fetchReferenceURLs
+        let settings = env.settings.settings
         MainSheet {
             Text("録音の内容を送信して要約・チャットします").kikimimiText(.heading)
             VStack(alignment: .leading, spacing: 4) {
-                Text("要約では、この録音の\(SendContents.phrase(.summary, fetchesPages: fetchesPages))をOpenAIへ送信します。")
-                Text("チャットでは、質問のたびに、この録音の\(SendContents.phrase(.chat, fetchesPages: fetchesPages))をOpenAIへ送信します。")
+                Text("要約では、この録音の\(SendContents.phrase(.summary, settings))をOpenAIへ送信します。")
+                Text("チャットでは、質問のたびに、この録音の\(SendContents.phrase(.chat, settings))をOpenAIへ送信します。")
                 Text("音声ファイルは送信しません。")
             }
             .kikimimiText(.body)

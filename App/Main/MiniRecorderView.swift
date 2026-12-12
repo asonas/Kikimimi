@@ -150,6 +150,7 @@ private struct LiveSummaryCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel(open ? "ここまでの要点を閉じる" : "ここまでの要点を開く")
             if open {
+                if let earlier = summary.earlier { EarlierMeetingNote(meeting: earlier) }
                 if let markdown = summary.markdown {
                     ScrollView { points(markdown).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                         .frame(maxHeight: .infinity)

@@ -50,7 +50,7 @@
   - トークナイザーは、WhisperKit の Session の actor（RecorderWhisper の `LiveWhisperSession`）の中にある。
   - Cohere にはプロンプトを入れる所が無い（ADR-0010）。
 - **App のターゲットにはテストが無い**（`project.yml`）。テストの要る論理は、`LiveSummary` と `LiveSummarizer`（`core/Sources/RecorderCore/Transcript/LiveSummary.swift`）のように、ポートの後ろに置いて `core/` に入れる。チャットの `SessionChat` と `ChatResponder` も同じ形である。
-- **送る物について。** データが Mac を出るのは、利用者の操作があった時に、設定したプロバイダへだけである。同意（`summaryConsent`）は要約とチャットで共有する。送る物の説明文には、用語集の語とそのメモも入る。用語集の語は、*ほかの*録音から覚えた物でもあり得る。説明文は `SendContents.phrase(_:fetchesPages:)`（`core/Sources/RecorderCore/Storage/SendContents.swift`）が目的ごとに1か所で持つ。
+- **送る物について。** データが Mac を出るのは、利用者の操作があった時に、設定したプロバイダへだけである。同意（`summaryConsent`）は要約とチャットで共有する。送る物の説明文には、用語集の語とそのメモも入る。用語集の語は、*ほかの*録音から覚えた物でもあり得る。説明文は `SendContents.phrase(_:_:)`（`core/Sources/RecorderCore/Storage/SendContents.swift`）が目的ごとに1か所で持つ。
 - **書き出したノートの節の順は、要約、チャット、書き起こし、参照URL である**（`core/Sources/RecorderCore/Transcript/SessionNoteRenderer.swift`）。書き出しが古いかは、`SessionFolder.exportInputs`（`core/Sources/RecorderCore/Domain/Session.swift`）の更新時刻で決める。
 - **要約のモデルは `Settings.summaryModel`、チャットのモデルは `Settings.chatModel` の文字列である**（`core/Sources/RecorderCore/Readiness/SettingsAndSilence.swift`）。`SummaryModelPicker` は選んだ値を binding で受け、設定の「要約」で2つに使う。
 - 手元の書き起こし30件の長さを測った値（2026-12-11）: 中央値273字、最大45,829字。
@@ -205,7 +205,7 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 | `core/Sources/RecorderCore/Chat/SessionChat.swift` | `ChatResponder` ポート、`ChatRequest`、`ChatProgress`、`ChatReply`、`ChatError`、`Approval`、`PendingQuestion`、`SessionChat`、`ChatSessions` |
 | `core/Sources/RecorderCore/Storage/SessionMaterials.swift` | `SessionMaterials`（値）と `SessionStore.materials(of:)` |
 | `core/Sources/RecorderCore/Storage/SessionStore.swift` | `exchanges` / `appendExchange` / `clearChat`、`applyRules`、`HandEditedTranscript`、`RulesOutcome`、`vocabularyIsBehind`、`transcriptIsBehindOverlay`、private な `overlay(of:)` と `ReplacementsFile`、`saveTranscription(_:_:rules:)` への変更 |
-| `core/Sources/RecorderCore/Storage/SendContents.swift` | `SendPurpose` と `SendContents.phrase(_:fetchesPages:)`。目的ごとの送る物の説明文の唯一の出所 |
+| `core/Sources/RecorderCore/Storage/SendContents.swift` | `SendPurpose` と `SendContents.phrase(_:_:)`。目的ごとの送る物の説明文の唯一の出所 |
 | `core/Sources/RecorderCore/Domain/Session.swift` | `SessionFolder.chat`、`.replacements`、`exportInputs` |
 | `core/Sources/RecorderCore/Readiness/SettingsAndSilence.swift` | `Settings.chatModel` |
 | `core/Sources/RecorderCore/Transcript/Transcriber.swift` | `TranscribeRequest.hint`。`TranscriptionService` は、init で受け取った `vocabulary` から、ジョブの開始時にヒントと規則を一緒に写し、録音から抜き出した語をヒントの前に置く |
@@ -378,11 +378,12 @@ Session の新しいファイルの名前は、すべて `SessionFolder` にだ�
 ### 同意と送る物
 
 - **同意:** `summaryConsent` が要約とチャットの両方を覆う。`SendConsentSheet`（`App/SendConsentSheet.swift`）は、要約とチャットで共有する1つの画面で、どちらから開いても両方が送る物を書く。題は「録音の内容を送信して要約・チャットします」である。
-- **送る物の説明文:** `SendContents.phrase(_:fetchesPages:)` が、目的（`SendPurpose` の `.summary` と `.chat`）ごとの文の唯一の出所である。同意の画面、ボタンの下の1行、設定の画面がこれを読む。文は次の4つである。
+- **送る物の説明文:** `SendContents.phrase(_:_:)` が、目的（`SendPurpose` の `.summary` と `.chat`）ごとの文の唯一の出所である。同意の画面、ボタンの下の1行、設定の画面がこれを読む。`Settings` を受け取り、取得の設定（`fetchReferenceURLs`）で文が分かれる。文は次の4つである。
   - 要約で、取得が入: 「文字起こし、収録中のメモ、入力したURLと取得したページの本文、用語集のうちこの録音に出てくる語とそのメモ」
   - 要約で、取得が切: 「文字起こし、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ」
   - チャットで、取得が入: 「文字起こし、要約、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ、チャットの質問と回答、質問に貼ったURLのページの本文」
   - チャットで、取得が切: 「文字起こし、要約、収録中のメモ、入力したURL、用語集のうちこの録音に出てくる語とそのメモ、チャットの質問と回答」
+  - 設定の「同じ予定の前回の要約も送る」（`includeEarlierSummary`）が入の間は、要約の文の末尾に「、同じ予定の前回の要約（日付と題名つき）」が付く。チャットの文は変わらない（[ADR-0015](../adr/0015-earlier-meeting-summary.md)）。
   - チャットの文は、入力欄の下に「質問のたびに、（説明文）をOpenAIへ送信します。」として常に出す。古い文言で同意した利用者も、もう一度尋ねられる事なく、送る前に毎回、チャットが何を送るかを見られる。
 - **用語の絞り込み**（`Vocabulary.relevant(to:)`）: 用語か誤認識の表記が、*この*録音の書き起こし、要約、メモ、URL の題のどれかに出てくる用語だけを送る。出てくるかは、置換と同じ ASCII の端の規則で決める。「Kai」は「Kaizen」の中には出てこない。ほかの面接で覚えた用語（人名など）が、関係の無い録音と一緒に Mac を出る事は無い。
 - **取得:** `fetchReferenceURLs` はチャットの URL にも効く。切なら URL の文字列だけを送り、本文は送らない。前に取得して履歴や送り直す質問に残っているページの本文も、`ChatClient` が外して送る。

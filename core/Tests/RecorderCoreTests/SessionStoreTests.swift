@@ -543,3 +543,82 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     #expect(try await store(root).meta(of: ref).title == "2026-11-09-23-30")
     #expect(ref.folder.url.lastPathComponent == "2026-11-09_2330_2026-11-09-23-30")
 }
+
+// MARK: earlier summary
+
+private func recorded(_ root: URL, at offset: TimeInterval, external: String? = nil, identifier: String? = nil,
+                      title: String = "週次定例", calendar: String = "仕事", summary: String? = nil) async throws -> SessionRef {
+    let begin = start.addingTimeInterval(offset)
+    let store = SessionStore(root: root, now: { begin }, timeZone: { tokyo })
+    let event = (external == nil && identifier == nil) ? nil
+        : SessionEvent(title: title, start: begin, end: begin.addingTimeInterval(3600), meetingURL: nil, calendarTitle: calendar,
+                       eventIdentifier: identifier, externalIdentifier: external)
+    let (ref, lease) = try await store.create(.init(company: title, remote: .allSystemAudio, event: event),
+                                              mic: mic, remote: .allSystemAudio, app: app)
+    lease.release()
+    if let summary { try await store.saveSummary(ref, markdown: summary) }
+    return ref
+}
+
+@Test func earlierSummaryIsTheLatestEarlierRecordingOfTheSameEvent() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    _ = try await recorded(root, at: -4000, external: "weekly", summary: "古い要約")
+    let previous = try await recorded(root, at: -3000, external: "weekly", summary: "前回の要約")
+    _ = try await recorded(root, at: -2000, external: "weekly", summary: "  \n")
+    _ = try await recorded(root, at: -1500, external: "weekly")
+    _ = try await recorded(root, at: -1000, external: "other", summary: "別の予定の要約")
+    _ = try await recorded(root, at: -500, summary: "予定の無い録音の要約")
+    _ = try await recorded(root, at: 1000, external: "weekly", summary: "後の録音の要約")
+    let current = try await recorded(root, at: 0, external: "weekly", summary: "今回の要約")
+    let found = try #require(try await SessionStore(root: root).earlierSummary(of: current))
+    #expect(found.text == "前回の要約")
+    #expect(found.meeting.id == previous.id)
+    #expect(found.meeting.title == "週次定例")
+}
+
+@Test func earlierSummaryNeverMatchesWithoutAnIdentifierInCommon() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    _ = try await recorded(root, at: -3000, summary: "予定の無い録音の要約")
+    _ = try await recorded(root, at: -2000, external: "other", identifier: "shared", summary: "外部IDが違う録音の要約")
+    _ = try await recorded(root, at: -1000, identifier: "other-occurrence", summary: "別の回の要約")
+    _ = try await recorded(root, at: -900, external: "weekly", calendar: "私用", summary: "別のカレンダーの要約")
+    _ = try await recorded(root, at: -800, external: " ", summary: "空白の外部IDの録音の要約")
+    _ = try await recorded(root, at: -700, identifier: "", summary: "空のIDの録音の要約")
+    let blankCurrent = try await recorded(root, at: -600, external: " ", identifier: "")
+    let noEvent = try await recorded(root, at: 0)
+    let withExternal = try await recorded(root, at: 1, external: "weekly", identifier: "shared")
+    let store = SessionStore(root: root)
+    #expect(try await store.earlierSummary(of: noEvent) == nil)
+    #expect(try await store.earlierSummary(of: withExternal) == nil)
+    #expect(try await store.earlierSummary(of: blankCurrent) == nil)
+}
+
+@Test func earlierSummaryFallsBackToTheEventIdentifierOnlyWithoutAnExternalOne() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let previous = try await recorded(root, at: -1000, identifier: "occurrence", summary: "前回の要約")
+    let current = try await recorded(root, at: 0, identifier: "occurrence")
+    let found = try #require(try await SessionStore(root: root).earlierSummary(of: current))
+    #expect(found.meeting.id == previous.id)
+}
+
+@Test func earlierSummaryIsCutAtTheLimitAndSaysSo() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    _ = try await recorded(root, at: -1000, external: "weekly", summary: String(repeating: "あ", count: 7_000))
+    let current = try await recorded(root, at: 0, external: "weekly")
+    let found = try #require(try await SessionStore(root: root).earlierSummary(of: current))
+    #expect(found.text.hasPrefix("あああ"))
+    #expect(found.text.hasSuffix("省略しました)"))
+    #expect(found.text.count <= SessionStore.earlierSummaryLimit)
+}
+
+@Test func aSummaryRecordsTheEarlierMeetingItWasWrittenWithAndAReRunClearsIt() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let (ref, lease) = try await create(store(root)); lease.release()
+    let earlier = EarlierMeeting(id: UUID(), startedAt: start, title: "週次定例")
+    #expect(try await store(root).meta(of: ref).summaryEarlier == nil)
+    try await store(root).saveSummary(ref, markdown: "1回目", earlier: earlier)
+    #expect(try await store(root).meta(of: ref).summaryEarlier == earlier)
+    try await store(root).saveSummary(ref, markdown: "2回目")
+    #expect(try await store(root).meta(of: ref).summaryEarlier == nil)
+    #expect(try String(contentsOf: ref.folder.summary, encoding: .utf8) == "2回目")
+}

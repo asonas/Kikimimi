@@ -6,6 +6,7 @@ private actor FakeSummarizer: LiveSummarizer {
     var changes: [Double] = []
     var asked: [String] = []
     var written: [(previous: String?, newLines: String)] = []
+    var earlierSent: [EarlierMeeting?] = []
     var failure: (any Error)?
     var held: CheckedContinuation<Void, Never>?
     var holds = false
@@ -19,8 +20,9 @@ private actor FakeSummarizer: LiveSummarizer {
         asked.append(newLines)
         return changes.isEmpty ? 0 : changes.removeFirst()
     }
-    func summarize(previous: String?, newLines: String) async throws -> String {
+    func summarize(previous: String?, newLines: String, earlier: EarlierSummary?) async throws -> String {
         written.append((previous, newLines))
+        earlierSent.append(earlier?.meeting)
         if holds { await withCheckedContinuation { held = $0 } }
         if let failure { throw failure }
         return "## 話題\n- 要点\(written.count)"
@@ -167,4 +169,86 @@ private actor FakeSummarizer: LiveSummarizer {
     var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())) as! [String: Any]
     json.removeValue(forKey: "liveSummaryJudge")
     #expect(try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json)).liveSummaryJudge == .jev)
+}
+
+// MARK: earlier summary
+
+private let weeklyStart = Date(timeIntervalSince1970: 1_794_234_600)
+
+/// An earlier recording of "weekly" with a summary, and the current one, in one folder.
+@MainActor private func weeklySessions() async throws -> (SessionStore, SessionRef, EarlierMeeting, CaptureLease, URL) {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let source = TrackSource.mic(deviceUID: "mic", deviceName: "Mic", channel: nil, deviceChannels: 1)
+    let info = AppInfo(version: "1", build: "1", os: "test")
+    func event(_ begin: Date) -> SessionEvent {
+        SessionEvent(title: "週次定例", start: begin, end: begin.addingTimeInterval(3600), meetingURL: nil,
+                     calendarTitle: "仕事", externalIdentifier: "weekly")
+    }
+    let before = weeklyStart.addingTimeInterval(-86_400)
+    let earlierStore = SessionStore(root: root, now: { before })
+    let (earlierRef, earlierLease) = try await earlierStore.create(
+        SessionDraft(company: "週次定例", remote: .allSystemAudio, event: event(before)), mic: source, remote: .allSystemAudio, app: info)
+    earlierLease.release()
+    try await earlierStore.saveSummary(earlierRef, markdown: "## 未決のこと\n- 料金プランの扱い")
+    let store = SessionStore(root: root, now: { weeklyStart })
+    let (ref, lease) = try await store.create(
+        SessionDraft(company: "週次定例", remote: .allSystemAudio, event: event(weeklyStart)), mic: source, remote: .allSystemAudio, app: info)
+    let earlier = EarlierMeeting(id: try await earlierStore.meta(of: earlierRef).id, startedAt: before, title: "週次定例")
+    return (store, ref, earlier, lease, root)
+}
+
+@Test @MainActor func theEarlierSummaryIsSentOnlyWhileTheSwitchIsOn() async throws {
+    let (store, ref, earlier, lease, root) = try await weeklySessions()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    var on = true
+    let summary = LiveSummary(store: store, summarizer: { fake })
+    summary.interval = .milliseconds(10)
+    summary.begin(ref, includeEarlier: { on }) { lines.all }
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { await fake.written.count == 1 }
+    await waitUntil { summary.earlier != nil }
+    #expect(await fake.earlierSent.first??.id == earlier.id)
+    #expect(summary.earlier?.id == earlier.id)
+    on = false
+    await fake.answer([0.9])
+    lines.add("d")
+    await waitUntil { await fake.written.count == 2 }
+    #expect(await fake.earlierSent.last! == nil)
+    summary.end()
+}
+
+@Test @MainActor func nothingEarlierIsSentWhenTheSwitchIsOff() async throws {
+    let (store, ref, _, lease, root) = try await weeklySessions()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.markdown != nil }
+    #expect(await fake.earlierSent == [nil])
+    #expect(summary.earlier == nil)
+    summary.end()
+}
+
+@Test @MainActor func anEarlierMeetingDoesNotOutliveTheRecording() async throws {
+    let (store, ref, _, lease, root) = try await weeklySessions()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.hold()
+    let summary = LiveSummary(store: store, summarizer: { fake })
+    summary.interval = .milliseconds(10)
+    summary.begin(ref, includeEarlier: { true }) { lines.all }
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { await fake.written.count == 1 }
+    summary.end()
+    await fake.release()
+    await summary.settle()
+    #expect(summary.earlier == nil)
+}
+
+@Test func theEarlierSummaryIsOffUnlessTurnedOn() throws {
+    #expect(Settings().includeEarlierSummary == false)
+    var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())) as! [String: Any]
+    json.removeValue(forKey: "includeEarlierSummary")
+    #expect(try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json)).includeEarlierSummary == false)
 }

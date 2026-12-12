@@ -153,7 +153,8 @@ final class AppEnvironment {
         let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
         let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
             transcriber: { transcription.liveTranscriber(for: settings.settings.liveModel) })
-            .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() })
+            .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() },
+                             includeEarlier: { settings.settings.includeEarlierSummary })
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
             os: ProcessInfo.processInfo.operatingSystemVersionString)
