@@ -5,8 +5,8 @@ struct SummaryPane: View {
     let env: AppEnvironment
     @State private var key = ""
     @State private var jevKey = ""
-    private var sendContents: String { SendContents.phrase(.summary, fetchesPages: env.settings.settings.fetchReferenceURLs) }
-    private var chatContents: String { SendContents.phrase(.chat, fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
+    private var chatContents: String { SendContents.phrase(.chat, env.settings.settings) }
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {

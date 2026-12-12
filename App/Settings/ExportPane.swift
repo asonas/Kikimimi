@@ -88,7 +88,7 @@ struct ExportPane: View {
             }
         }
     }
-    private var sendContents: String { SendContents.phrase(.summary, fetchesPages: env.settings.settings.fetchReferenceURLs) }
+    private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
     private var autoEnabled: Bool { env.settings.settings.autoSummarizeAndExport }
     private var missing: [AutoFollowUpRequirement] { env.autoFollowUp.missingRequirements }
     private var autoDescription: String {

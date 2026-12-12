@@ -149,7 +149,7 @@ struct SessionChatView: View {
             }
             HStack(spacing: 12) {
                 // Under the field at all times, so that whoever agreed under older wording still sees what a question sends
-                Text("質問のたびに、\(SendContents.phrase(.chat, fetchesPages: env.settings.settings.fetchReferenceURLs))をOpenAIへ送信します。")
+                Text("質問のたびに、\(SendContents.phrase(.chat, env.settings.settings))をOpenAIへ送信します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 Spacer()
                 if !chat.exchanges.isEmpty || chat.pending != nil {
