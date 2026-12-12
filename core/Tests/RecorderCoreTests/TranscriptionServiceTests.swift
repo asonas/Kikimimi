@@ -133,6 +133,7 @@ actor StubLiveTranscriber: LiveTranscriber {
     nonisolated func identity(language: String) -> TranscriberIdentity {
         .init(engine: "stub", engineVersion: nil, model: "stub", language: language, chunking: "utterance")
     }
+    nonisolated var timesSegmentsWithinInput: Bool { false }
     func load() async throws {}
     func transcribe(_ samples: [Float], language: String) async throws -> [EngineSegmentDTO] { [] }
     func unload() async {}
@@ -141,6 +142,7 @@ actor StubLiveTranscriber: LiveTranscriber {
 private struct NamedLiveTranscriber: LiveTranscriber {
     let model: String
     var failure: TranscriberError?
+    var timesSegmentsWithinInput = false
     func identity(language: String) -> TranscriberIdentity {
         .init(engine: "fake", engineVersion: "1", model: model, language: language, chunking: "utterance")
     }
@@ -155,6 +157,7 @@ private struct FakeEngine: TranscriptionEngine {
     let models: FakeModels
     /// What the live transcriber's `load` throws.
     var liveFailure: TranscriberError?
+    var liveTimesSegments = false
     var size: ModelSize { models.size }
     func identity(language: String) -> TranscriberIdentity { session.identity(language: language) }
     func transcribe(_ request: TranscribeRequest,
@@ -165,7 +168,9 @@ private struct FakeEngine: TranscriptionEngine {
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws { try await models.install(progress: progress) }
     func remove(check: @Sendable () async throws -> Void) async throws { try await models.remove(check: check) }
     func hasFiles() async -> Bool { await models.hasFiles() }
-    func liveTranscriber() -> any LiveTranscriber { NamedLiveTranscriber(model: session.model, failure: liveFailure) }
+    func liveTranscriber() -> any LiveTranscriber {
+        NamedLiveTranscriber(model: session.model, failure: liveFailure, timesSegmentsWithinInput: liveTimesSegments)
+    }
 }
 
 /// Whisper runs on `session` and `models`; every other model is not installed.
@@ -555,6 +560,18 @@ private func entry(_ term: String, updated seconds: Double) -> VocabularyEntry {
     await waitFor { service.status(of: .whisperTurbo) == .ready }
     #expect(service.liveTranscriber(for: .model(.whisperTurbo))?.identity(language: "ja").model == "whisper")
     #expect(service.liveTranscriber(for: .model(.cohereNano)) == nil)
+}
+
+// Whether a recording rewrites its recent lines follows the chosen model's engine
+@Test @MainActor func liveTranscriberTellsWhetherItsModelTimesSegmentsWithinItsInput() async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let service = makeService(SessionStore(root: root), engines: [
+        .whisperTurbo: FakeEngine(session: FakeSessionTranscriber(model: "whisper"), models: FakeModels(), liveTimesSegments: true),
+        .cohereNano: FakeEngine(session: FakeSessionTranscriber(model: "nano"), models: FakeModels(), liveTimesSegments: false),
+    ], after: AfterChoice(.whisperTurbo))
+    await waitFor { service.status(of: .whisperTurbo) == .ready && service.status(of: .cohereNano) == .ready }
+    #expect(service.liveTranscriber(for: .model(.whisperTurbo))?.timesSegmentsWithinInput == true)
+    #expect(service.liveTranscriber(for: .model(.cohereNano))?.timesSegmentsWithinInput == false)
 }
 
 // Another installed model does not stand in for the chosen one. Installing it, even asked twice, downloads once and runs

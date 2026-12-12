@@ -52,6 +52,8 @@ public actor WhisperKitLiveTranscriber: LiveTranscriber {
         whisperKitIdentity(model: variant, language: language, chunking: "utterance")
     }
 
+    public nonisolated var timesSegmentsWithinInput: Bool { true }
+
     /// Waits while another model is loaded (a transcription, or the previous recording's live model, still finishing).
     /// `load` and `unload` are called by one task in turn, never concurrently.
     public func load() async throws {

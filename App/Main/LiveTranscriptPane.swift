@@ -56,13 +56,15 @@ struct LiveTranscriptPane: View {
                         if lines.isEmpty, speaking == nil {
                             Text("まだ発言はありません").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         }
-                        ForEach(lines) { line in row(line, color: KikimimiColor.ink) }
-                        if let speaking { row(speaking, color: KikimimiColor.secondary) }
+                        ForEach(lines) { line in row(line, speaking: false) }
+                        if let speaking { row(speaking, speaking: true) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
                 }
                 .onChange(of: (speaking ?? lines.last).map { "\($0.id)\($0.text.count)" }, initial: true) { _, _ in
+                    // An open editor stays where it is
+                    guard live.editing == nil else { return }
                     if let id = (speaking ?? lines.last)?.id {
                         withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .bottom) }
                     }
@@ -76,11 +78,11 @@ struct LiveTranscriptPane: View {
         .accessibilityLabel("\(title)の発言")
     }
 
-    private func row(_ line: LiveLine, color: Color) -> some View {
+    private func row(_ line: LiveLine, speaking: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(TranscriptTimestamp.format(meta.map { line.timelineSeconds(in: $0) } ?? line.start))
                 .monospacedDigit().foregroundStyle(KikimimiColor.secondary)
-            StreamingText(id: line.id, text: line.text, reveal: reveal, color: color)
+            LiveLineText(live: live, line: line, speaking: speaking, reveal: reveal)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .kikimimiText(.small)

@@ -181,6 +181,7 @@ private struct MissingModelReporter: LiveTranscriber {
     let missing: @MainActor @Sendable (Int) -> Void
 
     func identity(language: String) -> TranscriberIdentity { wrapped.identity(language: language) }
+    var timesSegmentsWithinInput: Bool { wrapped.timesSegmentsWithinInput }
     func load() async throws {
         let started = await generation()
         do { try await wrapped.load() } catch TranscriberError.modelNotInstalled {
