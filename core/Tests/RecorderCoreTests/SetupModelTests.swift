@@ -93,11 +93,36 @@ func aModelThisBuildDoesNotKnowBecomesThatRolesDefaultAndKeepsTheOtherSettings(l
     #expect(LiveModelChoice.allCases == [.off, .model(.cohereNano), .model(.cohere2B), .model(.whisperTurbo)])
 }
 
+// large-v3 is chosen for the after-recording role only, so the live choices leave it out while the model list has it.
+@Test func largeV3ComesLastInTheModelListAndIsNotALiveChoice() {
+    #expect(TranscriptionModel.allCases == [.cohereNano, .cohere2B, .whisperTurbo, .whisperLargeV3])
+    #expect(!LiveModelChoice.allCases.contains(.model(.whisperLargeV3)))
+    #expect(TranscriptionModel.allCases.filter { !$0.canTranscribeLive } == [.whisperLargeV3])
+}
+
+@Test func theAfterModelKeepsLargeV3AcrossASaveAndReload() throws {
+    var saved = Settings()
+    saved.afterModel = .whisperLargeV3
+    let loaded = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(saved))
+    #expect(loaded.afterModel == .whisperLargeV3)
+}
+
+// A model the live role cannot run is read like a name this build does not know: that role's default, and nothing else reset.
+@Test func aLiveModelThatCannotRunLiveBecomesTheLiveDefaultAndKeepsTheOtherSettings() throws {
+    let mic = #""mic":{"deviceUID":"uid","deviceName":"Mic","channel":2},"#
+    let loaded = try settings(json: "{\(mic)\(olderBlob),\"liveModel\":\"whisperLargeV3\",\"afterModel\":\"whisperLargeV3\"}")
+    #expect(loaded.liveModel == .model(.cohereNano))
+    #expect(loaded.afterModel == .whisperLargeV3)
+    #expect(loaded.mic?.deviceUID == "uid")
+    #expect(loaded.screenCaptureRequested)
+}
+
 @Test func coherePromisesNoLanguageItCannotTranscribeAndNoAutoDetect() {
     #expect(TranscriptionModel.cohereNano.transcribes(language: "ja"))
     #expect(!TranscriptionModel.cohere2B.transcribes(language: "id"))
     #expect(!TranscriptionModel.cohere2B.transcribes(language: "auto"))
     #expect(TranscriptionModel.whisperTurbo.transcribes(language: "id"))
+    #expect(TranscriptionModel.whisperLargeV3.transcribes(language: "id"))
 }
 
 @Test func autoFollowUpListsEveryMissingRequirementInOrder() {
