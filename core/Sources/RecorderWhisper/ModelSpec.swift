@@ -33,3 +33,29 @@ enum ModelSpec {
     }
     static let tokenizerEntries = ["tokenizer.json", "tokenizer_config.json"]
 }
+
+/// What tells one Whisper model of the app from another. Every Whisper model shares the one download base, so the
+/// tokenizer and WhisperKit's folders under it; each has its own install marker.
+struct WhisperModelSpec: Sendable {
+    let variant: String
+    /// The file under the base that records the install and names the variant. Its status reads only its own marker and its
+    /// removal deletes only its own, so installing or removing one model never changes what another reads as installed.
+    let marker: String
+    let requiredEntries: [String]
+    let size: ModelSize
+
+    /// large-v3-turbo, or the variant a debug build overrides it with. Its marker is the one builds from before large-v3
+    /// write and read.
+    static func turbo(variant: String = ModelSpec.defaultVariant) -> Self {
+        Self(variant: variant, marker: ModelSpec.installMarker, requiredEntries: ModelSpec.requiredEntries, size: ModelSpec.size)
+    }
+
+    /// large-v3, not turbo: 32 decoder layers where turbo has 4. The repo folder is `openai_whisper-large-v3` and no other
+    /// folder in it ends with that name, so WhisperKit's glob `*<variant>/*` picks only this one. It has no
+    /// `TextDecoderContextPrefill.mlmodelc`, and WhisperKit 1.1.1 never loads one. The bytes are the folder's file sizes,
+    /// summed from the repo's listing (3,090,319,899).
+    static let largeV3 = Self(
+        variant: "openai_whisper-large-v3", marker: "installed-large-v3.json",
+        requiredEntries: ModelSpec.requiredEntries.filter { $0 != "TextDecoderContextPrefill.mlmodelc" },
+        size: ModelSize(downloadBytes: 3_090_319_899, diskBytes: 3_090_319_899))
+}

@@ -139,6 +139,7 @@ final class AppEnvironment {
             case .whisperTurbo: LiveWhisper.engine(base: models, slot: slot, variant: variant)
             case .cohereNano: CohereMLX.nano(base: models, slot: slot)
             case .cohere2B: CohereMLX.twoB(base: models, slot: slot)
+            case .whisperLargeV3: LiveWhisper.largeV3Engine(base: models, slot: slot)
             }
         }
         let transcription = TranscriptionService(store: store, engines: engines, liveModel: { settings.settings.liveModel },
@@ -205,6 +206,7 @@ final class AppEnvironment {
     //   finalizer  = SessionFinalizer(store: store, audio: LiveAudio.finalizer())
     //   slot       = ModelSlot()                                                                  // one for every engine
     //   engines    = TranscriptionEngines { switch $0 { case .whisperTurbo: LiveWhisper.engine(base: .../Models, slot: slot, variant: LiveWhisper.turboVariant)
+    //                                               case .whisperLargeV3: LiveWhisper.largeV3Engine(base: .../Models, slot: slot)
     //                                               case .cohereNano, .cohere2B: CohereMLX.nano/twoB(base: .../Models, slot: slot) } }
     //   transcription = TranscriptionService(store:, engines: engines, afterModel: { settings.afterModel }, language: { settings.language })
     //   readiness  = ReadinessModel(probe: LiveAudio.permissions(), devices: LiveAudio.devices(), mic: { settings.mic },

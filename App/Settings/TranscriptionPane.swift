@@ -263,7 +263,7 @@ private struct ModelStatusView: View {
                 case .downloading(let fraction):
                     StatusIndicator(text: "ダウンロード中 \(Int(fraction * 100))%", tone: .progress, subject: model.title)
                     if showsBar { DownloadBar(fraction: fraction) }
-                case .optimizing: StatusIndicator(text: model == .whisperTurbo ? "最適化中" : "変換中", tone: .progress, subject: model.title)
+                case .optimizing: StatusIndicator(text: model.optimizingText, tone: .progress, subject: model.title)
                 case .failed: StatusIndicator(text: "エラー", tone: .failed, subject: model.title)
                 }
             }
@@ -281,6 +281,7 @@ private extension TranscriptionModel {
     var title: String {
         switch self {
         case .whisperTurbo: "Whisper large-v3-turbo"
+        case .whisperLargeV3: "Whisper large-v3"
         case .cohereNano: "Cohere Transcribe 2 Nano"
         case .cohere2B: "Cohere Transcribe 2（2B）"
         }
@@ -288,8 +289,16 @@ private extension TranscriptionModel {
     var summary: String {
         switch self {
         case .whisperTurbo: "日本語の会話に使用するモデルです。"
+        case .whisperLargeV3: "turboより大きく、時間がかかります。録音後だけに使えます。"
         case .cohereNano: "小さく速いモデルです。録音中に向きます。"
         case .cohere2B: "大きいモデルです。ダウンロードも大きくなります。"
+        }
+    }
+    /// Whisper's Core ML models are specialized for this Mac once; Cohere's weights are converted.
+    var optimizingText: String {
+        switch self {
+        case .whisperTurbo, .whisperLargeV3: "最適化中"
+        case .cohereNano, .cohere2B: "変換中"
         }
     }
 }

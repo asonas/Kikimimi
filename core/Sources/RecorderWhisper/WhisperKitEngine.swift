@@ -21,6 +21,11 @@ public enum LiveWhisper {
     public static func engine(base: URL, slot: ModelSlot, variant: String) -> WhisperKitEngine {
         WhisperKitEngine(base: base, variant: variant, slot: slot)
     }
+
+    /// large-v3, not turbo, in the same `base` as the turbo engine, with its own install marker.
+    public static func largeV3Engine(base: URL, slot: ModelSlot) -> WhisperKitEngine {
+        WhisperKitEngine(base: base, model: .largeV3, slot: slot)
+    }
 }
 
 /// `chunking` says how the audio reached the model: "vad" for a whole file, "utterance" for what the live cutter closed.
@@ -79,7 +84,8 @@ public actor WhisperKitLiveTranscriber: LiveTranscriber {
 
 public actor WhisperKitEngine: TranscriptionEngine {
     private let base: URL
-    private let variant: String
+    private let model: WhisperModelSpec
+    private nonisolated var variant: String { model.variant }
     private let download: @Sendable (String, URL, @escaping @Sendable (Double) -> Void) async throws -> URL
     private let prewarm: @Sendable (URL, URL) async throws -> URL
     private let sessionLoader: @Sendable (URL, URL) async throws -> any WhisperSession
@@ -91,20 +97,24 @@ public actor WhisperKitEngine: TranscriptionEngine {
     private(set) var isModelLoaded = false
 
     init(base: URL, variant: String, slot: ModelSlot) {
-        self.init(base: base, variant: variant, slot: slot, download: { variant, base, progress in
+        self.init(base: base, model: .turbo(variant: variant), slot: slot)
+    }
+
+    init(base: URL, model: WhisperModelSpec, slot: ModelSlot) {
+        self.init(base: base, model: model, slot: slot, download: { variant, base, progress in
             try await WhisperKit.download(variant: variant, downloadBase: base) { progress($0.fractionCompleted) }
         }, prewarm: { folder, base in try await Self.prepareModel(folder: folder, base: base) })
     }
 
     /// No default slot: an engine built with a private one would not be held back by the others.
-    init(base: URL, variant: String, slot: ModelSlot,
+    init(base: URL, model: WhisperModelSpec, slot: ModelSlot,
          download: @escaping @Sendable (String, URL, @escaping @Sendable (Double) -> Void) async throws -> URL,
          prewarm: @escaping @Sendable (URL, URL) async throws -> URL,
          sampleInterval: Duration = .milliseconds(500),
          sessionLoader: @escaping @Sendable (URL, URL) async throws -> any WhisperSession = {
              try await LiveWhisperSession(folder: $0, tokenizerFolder: $1)
          }) {
-        self.base = base; self.variant = variant; self.download = download; self.prewarm = prewarm
+        self.base = base; self.model = model; self.download = download; self.prewarm = prewarm
         self.sampleInterval = sampleInterval; self.sessionLoader = sessionLoader; self.slot = slot
     }
 
@@ -119,7 +129,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
         WhisperKitLiveTranscriber(slot: slot, variant: variant, folders: { try await self.installedFolders() })
     }
 
-    public nonisolated var size: ModelSize { ModelSpec.size }
+    public nonisolated var size: ModelSize { model.size }
 
     // MARK: Transcriber
 
@@ -198,8 +208,8 @@ public actor WhisperKitEngine: TranscriptionEngine {
 
     // MARK: ModelProvider
 
-    /// Installed iff installed.json (written by us AFTER download + prewarm succeeded) names this variant and every
-    /// ModelSpec.requiredEntries path exists under its folder. We trust neither WhisperKit's folder layout nor a partial snapshot.
+    /// Installed iff this model's marker file (written by us AFTER download + prewarm succeeded) names this variant and every
+    /// required entry of the model exists under its folder. We trust neither WhisperKit's folder layout nor a partial snapshot.
     public func status() async -> ModelStatus { (try? installedModel()) != nil ? .ready : .notInstalled }
 
     public func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
@@ -241,14 +251,14 @@ public actor WhisperKitEngine: TranscriptionEngine {
             throw TranscriberError.engine("The folder of \(variant) in WhisperKit's repo is not known, so nothing was deleted")
         }
         let folders = try ModelSpec.folders(of: name).compactMap { try ModelFolder.existing($0, in: base) }
-        if ownMarker() != nil { try FileManager.default.removeItem(at: base.appendingPathComponent(ModelSpec.installMarker)) }
+        if ownMarker() != nil { try FileManager.default.removeItem(at: base.appendingPathComponent(model.marker)) }
         for folder in folders { try FileManager.default.removeItem(at: folder) }
     }
 
     /// The marker, when it names this variant, whether or not the model it records is whole.
     private func ownMarker() -> InstalledModel? {
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: base.appendingPathComponent(ModelSpec.installMarker)),
+        guard let data = try? Data(contentsOf: base.appendingPathComponent(model.marker)),
               let marker = try? decoder.decode(InstalledModel.self, from: data), marker.variant == variant else { return nil }
         return marker
     }
@@ -270,7 +280,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
         guard let marker = ownMarker() else { return nil }
         let folder = try resolveMarkerPath(marker.folder)
         let tokenizer = try resolveMarkerPath(marker.tokenizerFolder)
-        try validate(folder: folder, entries: ModelSpec.requiredEntries)
+        try validate(folder: folder, entries: model.requiredEntries)
         try validate(folder: tokenizer, entries: ModelSpec.tokenizerEntries)
         return (folder, tokenizer)
     }
@@ -323,7 +333,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
             if value.isFinite { progress(.downloading(fraction: min(1, max(0, value)))) }
         }
         try Task.checkCancellation()
-        try validate(folder: folder, entries: ModelSpec.requiredEntries)
+        try validate(folder: folder, entries: model.requiredEntries)
         progress(.optimizing)
         try Task.checkCancellation()
         try await slot.acquire()
@@ -331,7 +341,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
         do { tokenizer = try await prewarm(folder, base) } catch { await slot.release(); throw error }
         await slot.release()
         try Task.checkCancellation()
-        try validate(folder: folder, entries: ModelSpec.requiredEntries)
+        try validate(folder: folder, entries: model.requiredEntries)
         try validate(folder: tokenizer, entries: ModelSpec.tokenizerEntries)
         let marker = InstalledModel(variant: variant, folder: relativePath(folder),
                                     tokenizerFolder: relativePath(tokenizer), installedAt: Date())
@@ -339,7 +349,7 @@ public actor WhisperKitEngine: TranscriptionEngine {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(marker)
         try Task.checkCancellation()
-        try data.write(to: base.appendingPathComponent(ModelSpec.installMarker), options: .atomic)
+        try data.write(to: base.appendingPathComponent(model.marker), options: .atomic)
         progress(.ready)
     }
 
