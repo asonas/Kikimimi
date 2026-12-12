@@ -71,6 +71,8 @@ struct MainWindowView: View {
                         }
                     case .prepare(let event):
                         PrepareRecordingView(env: env, event: event).id(event?.id)
+                    case .setup:
+                        OnboardingPage(env: env)
                     case .session(let ref):
                         if let session = sessions.first(where: { $0.ref == ref }) {
                             SessionDetailView(env: env, session: session).id(ref)
@@ -143,7 +145,7 @@ struct MainWindowView: View {
                 }
                 if !env.readiness.readiness.canRecord {
                     Notice(tone: .warning, title: "録音の準備が終わっていません",
-                           action: .init(label: "設定を開く") { env.navigation.showSettings(.recording) })
+                           action: .init(label: "準備を続ける") { env.navigation.showSetup() })
                 }
                 VStack(spacing: 12) {
                     HStack {

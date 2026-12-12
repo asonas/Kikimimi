@@ -6,10 +6,11 @@ enum MainRoute: Hashable {
     case session(SessionRef)
     case event(CalendarEvent)
     case prepare(CalendarEvent?)
+    case setup
 
     var section: MainSection {
         switch self {
-        case .session, .prepare(nil): .recordings
+        case .session, .prepare(nil), .setup: .recordings
         case .event, .prepare(.some): .upcoming
         }
     }
@@ -36,6 +37,7 @@ final class MainNavigation {
         detail = .prepare(event)
     }
     func showSession(_ ref: SessionRef) { section = .recordings; detail = .session(ref) }
+    func showSetup() { section = .recordings; detail = .setup }
     func showEvent(_ event: CalendarEvent) { section = .upcoming; detail = .event(event) }
     func showList() { section = .recordings; detail = nil }
     func cancelPrepare() { if case .prepare(let event) = detail { detail = event.map(MainRoute.event) } }
