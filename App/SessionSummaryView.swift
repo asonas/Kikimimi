@@ -63,8 +63,12 @@ struct SessionSummaryView: View {
             await loadEarlier()
         }
         .onChange(of: job) { _, job in
-            if case .finished = job { loadSummary(); Task { await loadEarlier() } }
-            if case .running = job { error = nil }
+            switch job {
+            // A run cancelled while its map was still coming back has already saved the summary
+            case nil, .finished: loadSummary(); Task { await loadEarlier() }
+            case .running: error = nil
+            case .failed: break
+            }
         }
     }
 

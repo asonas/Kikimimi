@@ -1,4 +1,5 @@
 import Foundation
+import RecorderCore
 
 public protocol BearerTokenSource: Sendable {
     func bearerToken() async throws -> String
@@ -170,6 +171,43 @@ public struct ResponsesClient: Sendable {
 
     public func summarize(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> String {
         try await summarize(transcript: input.userContent, model: model, tokenSource: tokenSource, instructions: input.instructions)
+    }
+
+    /// The issue map of the same input the summary reads: the same message, other instructions, the same five keys.
+    public func issueMap(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> IssueGraph {
+        let text = try await respond(instructions: input.issueMapInstructions, input: [.user(input.userContent)], model: model,
+                                     tokenSource: tokenSource, onText: { _ in })
+        return try IssueMapReply.graph(from: text)
+    }
+
+    /// Asks for the summary, then for its issue map once the summary's text has begun: sent at once, two copies of a long
+    /// transcript can pass a low per-minute token limit, and the request refused could be the summary's. From then on
+    /// they stream side by side, and the call takes as long as the slower one. The summary goes to `save` as soon as it
+    /// is complete, and a failed map never fails it: the map's outcome is the result. When the summary fails, so does
+    /// the whole call, and the map is cancelled or never sent.
+    public func summarizeWithIssueMap(input: SummaryInput, model: String, tokenSource: any BearerTokenSource,
+                                      save: @Sendable (String) async throws -> Void) async throws -> Result<IssueGraph, any Error> {
+        let (begun, signal) = AsyncStream<Void>.makeStream()
+        async let summary = { () async throws -> String in
+            defer { signal.finish() }
+            return try await respond(instructions: input.instructions, input: [.user(input.userContent)], model: model,
+                                     tokenSource: tokenSource, onText: { _ in signal.yield(); signal.finish() })
+        }()
+        let requestIssueMap = { @Sendable in
+            await Self.outcome { try await self.issueMap(input: input, model: model, tokenSource: tokenSource) }
+        }
+        // Without any text, the summary ended before it began: it failed, or came back empty
+        guard await begun.first(where: { true }) != nil else {
+            try await save(summary)
+            return await requestIssueMap()
+        }
+        async let issueMap = requestIssueMap()
+        try await save(summary)
+        return await issueMap
+    }
+
+    private static func outcome<Value: Sendable>(_ body: @Sendable () async throws -> Value) async -> Result<Value, any Error> {
+        do { return .success(try await body()) } catch { return .failure(error) }
     }
 }
 

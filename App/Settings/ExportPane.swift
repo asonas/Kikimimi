@@ -64,6 +64,7 @@ struct ExportPane: View {
                     Text("録音名・日時、予定の情報（会議URLや予定IDなど）").kikimimiText(.body)
                     Text("文字起こし（話者・時刻付き）").kikimimiText(.body)
                     Text("要約、チャット、参照URL（ある場合）").kikimimiText(.body)
+                    Text("論点マップ（ある場合）。ノートの隣の.canvasファイルに書き、ノートに埋め込みます").kikimimiText(.body)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     Text("同じ録音のノートを更新します。外部の変更が疑われる場合は、別名で保存できます。").kikimimiText(.small)

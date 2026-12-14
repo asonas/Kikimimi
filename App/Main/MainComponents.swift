@@ -96,7 +96,7 @@ extension AppEnvironment {
         return localCapture(for: session.ref) == .none && !isBusySending(session.ref) && !termination.requested
     }
 
-    func trash(_ ref: SessionRef, confirmedNote: URL?) async throws {
+    func trash(_ ref: SessionRef, confirmedNote: URL?, confirmedCanvas: URL?) async throws {
         // The sheet's button may have been enabled before something started sending this recording
         guard localCapture(for: ref) == .none, !isBusySending(ref), !termination.requested else { throw SessionTrashError.inUse }
         let pending = transcription.jobs.first { $0.id == ref.id && $0.state.isBusy }
@@ -104,7 +104,7 @@ extension AppEnvironment {
             if case .running = pending.state { throw SessionTrashError.inUse }
             transcription.cancel(ref)
         }
-        do { try await store.trash(ref, confirmedNote: confirmedNote) }
+        do { try await store.trash(ref, confirmedNote: confirmedNote, confirmedCanvas: confirmedCanvas) }
         catch {
             // Only while the folder still holds this session: the job carries a path, not an id check
             if let pending, (try? await store.meta(of: ref).id) == ref.id { transcription.enqueue(ref, origin: pending.origin) }

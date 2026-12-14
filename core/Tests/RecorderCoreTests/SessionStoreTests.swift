@@ -526,7 +526,7 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
                              moveToTrash: { trash.move($0) })
     let ref = try await transcribedSession(store)
     let note = try await store.exportNote(ref, to: destination)
-    try await store.trash(ref, confirmedNote: URL(fileURLWithPath: note.path))
+    try await store.trash(ref, confirmedNote: URL(fileURLWithPath: note.path), confirmedCanvas: nil)
     #expect(trash.moved.map(\.standardizedFileURL) == [URL(fileURLWithPath: note.path), ref.folder.url].map(\.standardizedFileURL))
 }
 
@@ -541,18 +541,18 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     let replacedNote = URL(fileURLWithPath: try await store.exportNote(replaced, to: destination).path)
     try Data("---\nsession: \(UUID().uuidString)\n---\n".utf8).write(to: replacedNote)
     // The confirmation showed it before it was replaced
-    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(replaced, confirmedNote: replacedNote) }
+    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(replaced, confirmedNote: replacedNote, confirmedCanvas: nil) }
     #expect(try await store.exportedNote(of: replaced) == nil)
-    try await store.trash(replaced, confirmedNote: nil)
+    try await store.trash(replaced, confirmedNote: nil, confirmedCanvas: nil)
 
     // This session's id, under a name exportNote would not give it
     let renamed = try await transcribedSession(store)
     let other = destination.appendingPathComponent("someone-else.md")
     try Data("---\nsession: \(renamed.id.uuidString)\n---\n".utf8).write(to: other)
     try await store.update(renamed) { $0.export = SessionExport(path: other.path, at: start) }
-    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(renamed, confirmedNote: other) }
+    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(renamed, confirmedNote: other, confirmedCanvas: nil) }
     #expect(try await store.exportedNote(of: renamed) == nil)
-    try await store.trash(renamed, confirmedNote: nil)
+    try await store.trash(renamed, confirmedNote: nil, confirmedCanvas: nil)
 
     #expect(trash.moved.map(\.standardizedFileURL) == [replaced.folder.url, renamed.folder.url].map(\.standardizedFileURL))
 }
@@ -566,7 +566,7 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     // Exported after the confirmation said there was no note
     let ref = try await transcribedSession(store)
     _ = try await store.exportNote(ref, to: destination)
-    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(ref, confirmedNote: nil) }
+    await #expect(throws: SessionTrashError.noteChanged) { try await store.trash(ref, confirmedNote: nil, confirmedCanvas: nil) }
     #expect(trash.moved.isEmpty)
 }
 
@@ -576,16 +576,16 @@ private func transcribedSession(_ store: SessionStore) async throws -> SessionRe
     let store = SessionStore(root: root, now: { start }, timeZone: { tokyo }, atomicWrite: { try $0.write(to: $1, options: .atomic) },
                              moveToTrash: { trash.move($0) })
     let (capturing, lease) = try await create(store); defer { lease.release() }
-    await #expect(throws: SessionTrashError.inUse) { try await store.trash(capturing, confirmedNote: nil) }
+    await #expect(throws: SessionTrashError.inUse) { try await store.trash(capturing, confirmedNote: nil, confirmedCanvas: nil) }
 
     let newer = try await transcribedSession(store)
     try Data(#"{"schemaVersion":2}"#.utf8).write(to: newer.folder.meta)
-    await #expect(throws: SessionMetaError.self) { try await store.trash(newer, confirmedNote: nil) }
+    await #expect(throws: SessionMetaError.self) { try await store.trash(newer, confirmedNote: nil, confirmedCanvas: nil) }
 
     // The folder the user chose now holds another session's meta.json
     let chosen = try await transcribedSession(store), other = try await transcribedSession(store)
     try Data(contentsOf: other.folder.meta).write(to: chosen.folder.meta)
-    await #expect(throws: SessionTrashError.replaced) { try await store.trash(chosen, confirmedNote: nil) }
+    await #expect(throws: SessionTrashError.replaced) { try await store.trash(chosen, confirmedNote: nil, confirmedCanvas: nil) }
     #expect(trash.moved.isEmpty)
 }
 

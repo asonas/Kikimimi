@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 import RecorderCore
 import RecorderSummary
 
@@ -42,18 +43,28 @@ final class SummaryJobs {
                 // The pages above were awaited: a switch turned off meanwhile must still hold
                 if !env.settings.settings.includeEarlierSummary { earlier = nil }
                 let input = SummaryInput(materials: materials, pages: pages, vocabulary: vocabulary, earlier: earlier)
+                let earlierMeeting = earlier?.meeting
                 try Task.checkCancellation()
-                let result = try await ResponsesClient().summarize(input: input, model: model, tokenSource: source)
-                let (summary, oneLines) = SummaryOutput.split(result)
-                try Task.checkCancellation()
-                if !materials.links.isEmpty {
-                    let records = pages.enumerated().map { index, page in
-                        ReferenceRecord(url: page.url, title: page.title,
-                                        oneLine: page.text == nil ? nil : oneLines["R\(index + 1)"], noteID: materials.links[index].noteID)
+                let issueMap = try await ResponsesClient().summarizeWithIssueMap(input: input, model: model, tokenSource: source) {
+                    @MainActor result in
+                    let (summary, oneLines) = SummaryOutput.split(result)
+                    try Task.checkCancellation()
+                    if !materials.links.isEmpty {
+                        let records = pages.enumerated().map { index, page in
+                            ReferenceRecord(url: page.url, title: page.title,
+                                            oneLine: page.text == nil ? nil : oneLines["R\(index + 1)"], noteID: materials.links[index].noteID)
+                        }
+                        try await env.store.saveReferences(ref, records)
                     }
-                    try await env.store.saveReferences(ref, records)
+                    try await env.store.saveSummary(ref, markdown: summary, earlier: earlierMeeting)
                 }
-                try await env.store.saveSummary(ref, markdown: summary, earlier: earlier?.meeting)
+                // A cancelled run may already be followed by another summary, which this map does not belong to
+                try Task.checkCancellation()
+                // The map only adds to the saved summary: neither its failure nor a failed save fails the job
+                do { try await env.store.saveIssueMap(ref, issueMap.get()) } catch {
+                    Logger(subsystem: "as.ason.Kikimimi", category: "summary")
+                        .error("Issue map not saved: \(String(describing: error), privacy: .private)")
+                }
                 outcome = .finished(Date())
             } catch {
                 outcome = error is CancellationError || Task.isCancelled ? nil : .failed(error.localizedDescription)
