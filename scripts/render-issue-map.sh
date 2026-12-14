@@ -14,7 +14,10 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:?usage: scripts/render-issue-map.sh <output-dir>}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
-export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+# swift test and actool need Xcode, not the Command Line Tools. Respect a toolchain the caller already chose.
+if [[ -z "${DEVELOPER_DIR:-}" && "$(xcode-select -p)" != *.app/Contents/Developer ]]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 cd "$root"
 
 swift build --package-path core --target RecorderCore
@@ -39,7 +42,7 @@ xcrun actool App/Assets.xcassets \
   --minimum-deployment-target 15.0 \
   --output-partial-info-plist "$work/partial.plist" >"$work/actool.log" 2>&1 || { cat "$work/actool.log" >&2; exit 1; }
 
-swiftc -swift-version 6 -target arm64-apple-macos15.0 -I "$bin" \
+swiftc -swift-version 6 -target arm64-apple-macos15.0 -I "$bin" -I "$bin/Modules" \
   -o "$app/Contents/MacOS/render-issue-map" \
   scripts/render-issue-map/main.swift App/Main/IssueMapView.swift App/Design/KikimimiTheme.swift "${objects[@]}"
 
