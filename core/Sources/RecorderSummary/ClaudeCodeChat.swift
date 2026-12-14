@@ -239,11 +239,14 @@ public final class ClaudeCodeChat: LiveChatAgent, @unchecked Sendable {
     }
 
     /// Stops the reply inside Claude Code and takes the result that ends it, dropping what comes before. A process that
-    /// does not answer in time is ended, so no late result can reach the next reply.
+    /// does not answer in time is ended, so no late result can reach the next reply. A reply whose result is already on
+    /// its way is not interrupted: Claude Code would have no turn to stop, and what it said to that could reach the next.
     private func interrupt(_ turn: Turn, on connection: Connection, signals: inout AsyncStream<Turn.Signal>.Iterator) async {
-        guard (try? connection.process.write(Self.line(InterruptRequest()))) != nil else {
-            await connection.abandon(grace: exitWait)
-            return
+        if !turn.hasResult {
+            guard (try? connection.process.write(Self.line(InterruptRequest()))) != nil else {
+                await connection.abandon(grace: exitWait)
+                return
+            }
         }
         let deadline = Task { [interruptWait] in
             guard (try? await Task.sleep(for: interruptWait)) != nil else { return }
@@ -374,13 +377,20 @@ private final class Turn: @unchecked Sendable {
     private let inbox: AsyncStream<Signal>.Continuation
     private let lock = NSLock()
     private var stopped = false
+    private var resultSent = false
 
     init() { (signals, inbox) = AsyncStream<Signal>.makeStream() }
 
     /// The consumer went away. A reply stopped before it was sent is never sent.
     var isStopped: Bool { lock.withLock { stopped } }
 
-    func send(_ signal: Signal) { inbox.yield(signal) }
+    /// Claude Code has ended this turn, though the reply may not have taken the result from its mailbox yet.
+    var hasResult: Bool { lock.withLock { resultSent } }
+
+    func send(_ signal: Signal) {
+        if case .item(.result) = signal { lock.withLock { resultSent = true } }
+        inbox.yield(signal)
+    }
 
     func stop() {
         lock.withLock { stopped = true }

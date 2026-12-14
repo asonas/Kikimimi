@@ -94,8 +94,12 @@ private func eventually(_ condition: @Sendable () -> Bool) async -> Bool {
 
 private func json(_ line: Data) -> [String: Any]? { try? JSONSerialization.jsonObject(with: line) as? [String: Any] }
 private func content(_ line: Data) -> String? { (json(line)?["message"] as? [String: Any])?["content"] as? String }
+/// `{"type":"control_request","request_id":"<id>","request":{"subtype":"interrupt"}}` and nothing more, as claude reads it.
 private func isInterrupt(_ line: Data) -> Bool {
-    json(line)?["type"] as? String == "control_request" && (json(line)?["request"] as? [String: Any])?["subtype"] as? String == "interrupt"
+    guard let object = json(line), Set(object.keys) == ["type", "request_id", "request"],
+          let request = object["request"] as? [String: Any], let id = object["request_id"] as? String else { return false }
+    return object["type"] as? String == "control_request" && !id.isEmpty && request.count == 1
+        && request["subtype"] as? String == "interrupt"
 }
 
 // Lines as claude writes them, cut down to what the parser reads
