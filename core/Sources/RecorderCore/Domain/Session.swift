@@ -61,6 +61,9 @@ public struct SessionFolder: Sendable, Hashable {
     public var transcript: URL { url.appendingPathComponent("transcript.md") }
     public var transcriptBackup: URL { url.appendingPathComponent("transcript.prev.md") }
     public var summary: URL { url.appendingPathComponent("summary.md") }
+    /// The issue map of summary.md (ADR-0017), written after it. Saving another summary removes it, so a map here always
+    /// belongs to the summary beside it.
+    public var issueMap: URL { url.appendingPathComponent("issue-map.json") }
     public var notes: URL { url.appendingPathComponent("notes.jsonl") }
     /// Manual edits of transcript lines, appended one per line. segments.json stays what the engine produced.
     public var edits: URL { url.appendingPathComponent("edits.jsonl") }
@@ -73,7 +76,7 @@ public struct SessionFolder: Sendable, Hashable {
     /// This recording's copy of the vocabulary's replacement rules (ADR-0011): read with segments.json, so a change to the
     /// global vocabulary never changes how a recording reads until the copy is replaced.
     public var replacements: URL { url.appendingPathComponent("replacements.json") }
-    public var exportInputs: [URL] { [transcript, edits, summary, notes, references, chat, replacements] }
+    public var exportInputs: [URL] { [transcript, edits, summary, issueMap, notes, references, chat, replacements] }
     public var summaryBackup: URL { url.appendingPathComponent("summary.prev.md") }
     /// Advisory flock held by the capturing process for the whole capture (see CaptureLease). Liveness is a kernel fact.
     public var lock: URL { url.appendingPathComponent("capture.lock") }

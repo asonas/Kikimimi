@@ -1,7 +1,9 @@
 import Foundation
 
 public enum SessionNoteRenderer {
-    public static func render(meta: SessionMeta, segments: SegmentsFile, overlay: TranscriptOverlay = .none, summary: String?, chat: [ChatExchange] = [], now: Date,
+    /// `issueMap` is the file name of the canvas written beside the note; the note embeds it after the summary.
+    public static func render(meta: SessionMeta, segments: SegmentsFile, overlay: TranscriptOverlay = .none, summary: String?,
+                              issueMap: String? = nil, chat: [ChatExchange] = [], now: Date,
                               references: [NoteReferenceLine] = []) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -30,6 +32,7 @@ public enum SessionNoteRenderer {
         if let summary {
             lines += ["## 要約", "", demoteHeadings(summary).trimmingCharacters(in: .newlines), ""]
         }
+        if let issueMap { lines += ["## 論点マップ", "", "![[\(issueMap)]]", ""] }
         if !chat.isEmpty {
             formatter.dateFormat = "yyyy-MM-dd HH:mm"
             lines += ["## チャット", ""]

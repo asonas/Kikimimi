@@ -724,10 +724,26 @@ public actor SessionStore {
             ? try Data(contentsOf: ref.folder.summary) : nil
         try Task.checkCancellation()
         if let previous { try atomicWrite(previous, ref.folder.summaryBackup) }
+        // Before the new summary: a failure in between leaves the old summary without a map, never the new one with
+        // the old map
+        if FileManager.default.fileExists(atPath: ref.folder.issueMap.path) { try FileManager.default.removeItem(at: ref.folder.issueMap) }
         try atomicWrite(Data(markdown.utf8), ref.folder.summary)
         guard meta.summaryEarlier != earlier else { return }
         meta.summaryEarlier = earlier
         try writeMeta(meta, to: ref.folder)
+    }
+
+    /// The map of the summary saved last. The caller saves it after `saveSummary` and before another summary can start.
+    public func saveIssueMap(_ ref: SessionRef, _ graph: IssueGraph) throws {
+        _ = try writableMeta(ref)
+        try atomicWrite(graph.encoded(), ref.folder.issueMap)
+    }
+
+    /// The canvas of the saved map. A map that is missing or no longer reads leaves the note without one: it never
+    /// fails the export.
+    private func issueCanvas(of ref: SessionRef) -> Data? {
+        guard let data = try? Data(contentsOf: ref.folder.issueMap), let graph = try? IssueGraph.parse(data) else { return nil }
+        return IssueCanvas.render(graph)
     }
 
     @discardableResult
@@ -750,23 +766,42 @@ public actor SessionStore {
             return NoteReferenceLine(url: url, title: record?.title, oneLine: record?.oneLine,
                                      timelineSeconds: note.timelineSeconds(in: meta))
         }
-        let data = Data(SessionNoteRenderer.render(meta: meta, segments: segments, overlay: try overlay(of: ref), summary: summary, chat: try exchanges(of: ref), now: date, references: lines).utf8)
+        let overlay = try overlay(of: ref), chat = try exchanges(of: ref)
+        let canvas = issueCanvas(of: ref)
+        /// The note embeds the canvas by its file name, which is known only once the name is taken.
+        let render = { (canvasName: String?) in
+            Data(SessionNoteRenderer.render(meta: meta, segments: segments, overlay: overlay, summary: summary, issueMap: canvasName,
+                                            chat: chat, now: date, references: lines).utf8)
+        }
         try Task.checkCancellation()
         let base = noteBaseName(for: ref, meta: meta)
-        let note: URL
+        let written: (note: URL, data: Data, canvas: URL?)
         if !asCopy, let previous = exportedNote(of: ref, meta: meta),
            previous.deletingLastPathComponent().standardizedFileURL.path == destination.standardizedFileURL.path {
             guard let hash = meta.export?.contentHash,
                   let bytes = try? Data(contentsOf: previous), Data(SHA256.hash(data: bytes)) == hash else {
                 throw SessionExportError.noteChanged(path: previous.path)
             }
+            let canvasURL = Self.canvas(besideNote: previous)
+            let present = FileManager.default.fileExists(atPath: canvasURL.path)
+            let unchanged = present && Self.isUnchanged(canvasURL, as: meta.export?.canvas)
+            // Checked before anything is written, so a refusal leaves the note and the canvas as they were
+            if canvas != nil, present, !unchanged { throw SessionExportError.noteChanged(path: canvasURL.path) }
+            if let canvas { try atomicWrite(canvas, canvasURL) }
+            // The summary now has no map. The canvas of the last one is this app's own bytes, untouched, so it goes to
+            // the Trash rather than stay beside a note that no longer shows it.
+            else if unchanged { try? moveToTrash(canvasURL) }
+            let data = render(canvas == nil ? nil : canvasURL.lastPathComponent)
             try atomicWrite(data, previous)
-            note = previous
+            written = (previous, data, canvas == nil ? nil : canvasURL)
         } else {
-            note = try writeNewNote(data, base: base, to: destination)
+            written = try writeNewNote(base: base, to: destination, canvas: canvas, render: render)
         }
-        var exported = SessionExport(path: note.path, at: date)
-        exported.contentHash = Data(SHA256.hash(data: data))
+        var exported = SessionExport(path: written.note.path, at: date)
+        exported.contentHash = Data(SHA256.hash(data: written.data))
+        if let url = written.canvas, let canvas {
+            exported.canvas = .init(path: url.path, contentHash: Data(SHA256.hash(data: canvas)))
+        }
         exported.inputDates = SessionExport.dates(in: ref.folder)
         meta.export = exported
         do { try writeMeta(meta, to: ref.folder) }
@@ -794,11 +829,12 @@ public actor SessionStore {
         try FileManager.default.removeItem(at: ref.folder.url)
     }
 
-    /// Moves `confirmedNote`, then the session folder, to the Trash. `confirmedNote` is the `exportedNote(of:)` the user was
-    /// shown; when the note is no longer that, nothing moves, so what goes is always what the user confirmed. Refuses a
-    /// session that is capturing or being finalized, and a meta.json from a newer app. A session left waiting for finalize
-    /// can go: recovery would need the same lease. When the note cannot be moved, the folder stays.
-    public func trash(_ ref: SessionRef, confirmedNote: URL?) throws {
+    /// Moves `confirmedCanvas`, `confirmedNote`, then the session folder, to the Trash. They are the `exportedCanvas(of:)`
+    /// and `exportedNote(of:)` the user was shown; when either is no longer that, nothing moves, so what goes is always
+    /// what the user confirmed. Refuses a session that is capturing or being finalized, and a meta.json from a newer app.
+    /// A session left waiting for finalize can go: recovery would need the same lease. When the note cannot be moved, the
+    /// folder stays.
+    public func trash(_ ref: SessionRef, confirmedNote: URL?, confirmedCanvas: URL?) throws {
         // Capture, finalize and recovery hold this lease, so none of them can start on the folder while it is being moved
         guard let lease = CaptureLease.acquire(ref.folder.lock) else {
             // acquire also fails when the folder is gone, which waiting does not fix
@@ -807,7 +843,10 @@ public actor SessionStore {
         defer { lease.release() }
         // The folder may have been replaced since the user chose it, so check what is there now, under the lease
         guard try meta(of: ref).id == ref.id else { throw SessionTrashError.replaced }
-        guard try exportedNote(of: ref) == confirmedNote else { throw SessionTrashError.noteChanged }
+        guard try exportedNote(of: ref) == confirmedNote, try exportedCanvas(of: ref) == confirmedCanvas else {
+            throw SessionTrashError.noteChanged
+        }
+        if let confirmedCanvas { try moveToTrash(confirmedCanvas) }
         if let confirmedNote { try moveToTrash(confirmedNote) }
         do { try moveToTrash(ref.folder.url) }
         catch { throw SessionTrashError.recordingNotMoved(noteMoved: confirmedNote != nil, reason: error.localizedDescription) }
@@ -819,26 +858,66 @@ public actor SessionStore {
         return FolderNamer.name(company: event.title, startedAt: event.start, timeZone: zone, taken: [])
     }
 
-    private func writeNewNote(_ data: Data, base: String, to destination: URL) throws -> URL {
+    /// Publishes the note, and the canvas when there is one, under the first name free for both, never replacing another
+    /// writer's file. The canvas is taken first: the note that embeds it is rendered for the name it got.
+    private func writeNewNote(base: String, to destination: URL, canvas: Data?,
+                              render: (String?) -> Data) throws -> (note: URL, data: Data, canvas: URL?) {
         let temporary = destination.appendingPathComponent(".kikimimi-\(UUID().uuidString).tmp")
-        defer { try? FileManager.default.removeItem(at: temporary) }
-        try atomicWrite(data, temporary)
+        let canvasTemporary = destination.appendingPathComponent(".kikimimi-\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: temporary); try? FileManager.default.removeItem(at: canvasTemporary) }
 
         var number = 1
         while true {
             try Task.checkCancellation()
             let name = number == 1 ? base : "\(base)-\(number)"
-            let note = destination.appendingPathComponent(name + ".md")
-            // Publish the complete file without replacing another writer's note.
-            if renamex_np(temporary.path, note.path, UInt32(RENAME_EXCL)) == 0 { return note }
-            let code = errno
-            guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
             number += 1
+            var claimed: URL?
+            if let canvas {
+                let url = destination.appendingPathComponent(IssueCanvas.fileName(forNoteStem: name))
+                try atomicWrite(canvas, canvasTemporary)
+                guard try publish(canvasTemporary, at: url) else { continue }
+                claimed = url
+            }
+            let data = render(claimed?.lastPathComponent)
+            try atomicWrite(data, temporary)
+            let note = destination.appendingPathComponent(name + ".md")
+            if try publish(temporary, at: note) { return (note, data, claimed) }
+            if let claimed { try? FileManager.default.removeItem(at: claimed) }
         }
+    }
+
+    /// Renames the complete file into place without replacing what is there. false when the name is taken.
+    private func publish(_ temporary: URL, at url: URL) throws -> Bool {
+        if renamex_np(temporary.path, url.path, UInt32(RENAME_EXCL)) == 0 { return true }
+        let code = errno
+        guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        return false
+    }
+
+    private static func canvas(besideNote note: URL) -> URL {
+        note.deletingLastPathComponent().appendingPathComponent(IssueCanvas.fileName(forNoteStem: note.deletingPathExtension().lastPathComponent))
+    }
+
+    /// The file is still the bytes the last export wrote there.
+    private static func isUnchanged(_ url: URL, as exported: SessionExport.ExportedCanvas?) -> Bool {
+        guard let exported, URL(fileURLWithPath: exported.path).standardizedFileURL == url.standardizedFileURL,
+              let bytes = try? Data(contentsOf: url) else { return false }
+        return Data(SHA256.hash(data: bytes)) == exported.contentHash
     }
 
     public func exportedNote(of ref: SessionRef) throws -> URL? {
         exportedNote(of: ref, meta: try meta(of: ref))
+    }
+
+    /// The canvas the last export wrote beside `exportedNote(of:)`, while a file is there, edited or not, as for the note.
+    public func exportedCanvas(of ref: SessionRef) throws -> URL? {
+        let meta = try meta(of: ref)
+        guard let note = exportedNote(of: ref, meta: meta), let path = meta.export?.canvas?.path else { return nil }
+        let canvas = Self.canvas(besideNote: note)
+        guard URL(fileURLWithPath: path).standardizedFileURL == canvas.standardizedFileURL,
+              let values = try? canvas.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
+        return canvas
     }
 
     private func exportedNote(of ref: SessionRef, meta: SessionMeta) -> URL? {

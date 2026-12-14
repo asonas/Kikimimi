@@ -43,7 +43,15 @@ public struct SessionExport: Sendable, Equatable, Codable {
     /// Absent for exports from versions that didn't record the file's contents.
     var contentHash: Data?
     var inputDates: [String: Double]?
+    /// The issue map written beside the note. nil when the export had none, and for exports from versions without maps.
+    public var canvas: ExportedCanvas?
     public init(path: String, at: Date) { self.path = path; self.at = at }
+
+    public struct ExportedCanvas: Sendable, Equatable, Codable {
+        public let path: String
+        /// What was written, so a canvas edited in Obsidian since is never replaced, as with the note.
+        let contentHash: Data
+    }
 
     static func dates(in folder: SessionFolder) -> [String: Double] {
         var dates: [String: Double] = [:]
