@@ -57,6 +57,17 @@ private func segments(version: Int = 1) -> SegmentsFile {
                  tracks: .init(remote: .transcribed), segments: [])
 }
 
+@Test func retryNotePreservesTheOriginalAndDoesNotDuplicateACompletedWrite() async throws {
+    let root = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = store(root), (ref, lease) = try await create(store)
+    defer { lease.release() }
+    let memo = SessionNote(kind: .memo("確認する"), at: start, clock: { 10 })
+    try await store.retryNote(ref, memo)
+    try await store.retryNote(ref, memo)
+    #expect(try await store.notes(of: ref) == [memo])
+}
+
 @Test func sessionStoreExportMergesReferencesAndKeepsFirstURLTime() async throws {
     let root = try temporaryRoot(), destination = try temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
@@ -96,6 +107,49 @@ private func segments(version: Int = 1) -> SegmentsFile {
     #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path).count == 1)
     #expect(try Data(contentsOf: ref.folder.segments) == originalSegments)
     #expect(try Data(contentsOf: ref.folder.transcript) == originalTranscript)
+}
+
+@Test func exportPreservesExternalChangesAndCopiesWithoutTouchingTheOriginal() async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let store = store(root)
+    let ref = try await transcribedSession(store)
+    let first = try await store.exportNote(ref, to: destination)
+    let original = URL(fileURLWithPath: first.path)
+    let edited = try Data(contentsOf: original) + Data("利用者の追記".utf8)
+    try edited.write(to: original)
+    await #expect(throws: SessionExportError.noteChanged(path: first.path)) {
+        try await store.exportNote(ref, to: destination)
+    }
+    #expect(try await store.meta(of: ref).export == first)
+    let copy = try await store.exportNote(ref, to: destination, asCopy: true)
+    #expect(copy.path != first.path)
+    #expect(try await store.exportNote(ref, to: destination).path == copy.path)
+    #expect(try Data(contentsOf: original) == edited)
+}
+
+@Test(arguments: [false, true]) func clearingExportedChatRequiresAnotherExport(legacy: Bool) async throws {
+    let root = try temporaryRoot(), destination = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: destination) }
+    let store = store(root)
+    let ref = try await transcribedSession(store)
+    try await store.appendExchange(ref, .init(id: UUID(), askedAt: start, answeredAt: start,
+                                              question: "質問文", pages: [], answer: "回答文", model: "test"))
+    let first = try await store.exportNote(ref, to: destination)
+    #expect(!first.isOutdated(in: ref.folder))
+    if legacy { try await store.update(ref) { $0.export = SessionExport(path: first.path, at: first.at) } }
+    try await store.clearChat(ref)
+    let current = try #require(try await store.meta(of: ref).export)
+    #expect(current.isOutdated(in: ref.folder))
+    #expect(try String(contentsOfFile: first.path, encoding: .utf8).contains("回答文"))
+    if legacy {
+        await #expect(throws: SessionExportError.noteChanged(path: first.path)) {
+            try await store.exportNote(ref, to: destination)
+        }
+    }
+    let next = try await store.exportNote(ref, to: destination, asCopy: legacy)
+    #expect(!next.isOutdated(in: ref.folder))
+    #expect(try !String(contentsOfFile: next.path, encoding: .utf8).contains("回答文"))
 }
 
 @Test func sessionStoreNumbersSeparateRecordingsForOneCalendarEvent() async throws {

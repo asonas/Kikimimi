@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // MARK: - Folder naming (pure)
@@ -257,6 +258,12 @@ public actor SessionStore {
 
     public func appendNote(_ ref: SessionRef, _ note: SessionNote) throws {
         try appendLine(JSONEncoder().encode(note), to: ref.folder.notes)
+    }
+
+    /// A write can fail during synchronization even after the complete line reached the file.
+    public func retryNote(_ ref: SessionRef, _ note: SessionNote) throws {
+        guard try !notes(of: ref).contains(where: { $0.id == note.id }) else { return }
+        try appendNote(ref, note)
     }
 
     /// Written while the capture lease is held, like `appendNote`. One object per line: `LiveLine`'s keys plus
@@ -588,8 +595,13 @@ public actor SessionStore {
 
     /// Removes the whole chat. Succeeds when there is none.
     public func clearChat(_ ref: SessionRef) throws {
-        _ = try writableMeta(ref)
+        var meta = try writableMeta(ref)
         guard FileManager.default.fileExists(atPath: ref.folder.chat.path) else { return }
+        // Older exports have no input snapshot. Remember the chat before removing it.
+        if meta.export != nil, meta.export?.inputDates == nil {
+            meta.export?.inputDates = SessionExport.dates(in: ref.folder)
+            try writeMeta(meta, to: ref.folder)
+        }
         try FileManager.default.removeItem(at: ref.folder.chat)
     }
 
@@ -719,7 +731,7 @@ public actor SessionStore {
     }
 
     @discardableResult
-    public func exportNote(_ ref: SessionRef, to destination: URL) throws -> SessionExport {
+    public func exportNote(_ ref: SessionRef, to destination: URL, asCopy: Bool = false) throws -> SessionExport {
         var meta = try writableMeta(ref)
         guard let segments = try segments(of: ref) else { throw CocoaError(.fileNoSuchFile) }
         var directory: ObjCBool = false
@@ -742,14 +754,20 @@ public actor SessionStore {
         try Task.checkCancellation()
         let base = noteBaseName(for: ref, meta: meta)
         let note: URL
-        if let previous = exportedNote(of: ref, meta: meta),
+        if !asCopy, let previous = exportedNote(of: ref, meta: meta),
            previous.deletingLastPathComponent().standardizedFileURL.path == destination.standardizedFileURL.path {
+            guard let hash = meta.export?.contentHash,
+                  let bytes = try? Data(contentsOf: previous), Data(SHA256.hash(data: bytes)) == hash else {
+                throw SessionExportError.noteChanged(path: previous.path)
+            }
             try atomicWrite(data, previous)
             note = previous
         } else {
-            note = try writeNewNote(data, for: ref, base: base, to: destination)
+            note = try writeNewNote(data, base: base, to: destination)
         }
-        let exported = SessionExport(path: note.path, at: date)
+        var exported = SessionExport(path: note.path, at: date)
+        exported.contentHash = Data(SHA256.hash(data: data))
+        exported.inputDates = SessionExport.dates(in: ref.folder)
         meta.export = exported
         do { try writeMeta(meta, to: ref.folder) }
         catch { throw SessionExportError.metadataFailed(path: exported.path) }
@@ -801,7 +819,7 @@ public actor SessionStore {
         return FolderNamer.name(company: event.title, startedAt: event.start, timeZone: zone, taken: [])
     }
 
-    private func writeNewNote(_ data: Data, for ref: SessionRef, base: String, to destination: URL) throws -> URL {
+    private func writeNewNote(_ data: Data, base: String, to destination: URL) throws -> URL {
         let temporary = destination.appendingPathComponent(".kikimimi-\(UUID().uuidString).tmp")
         defer { try? FileManager.default.removeItem(at: temporary) }
         try atomicWrite(data, temporary)
@@ -815,10 +833,6 @@ public actor SessionStore {
             if renamex_np(temporary.path, note.path, UInt32(RENAME_EXCL)) == 0 { return note }
             let code = errno
             guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
-            if belongsToSession(note, id: ref.id) {
-                try atomicWrite(data, note)
-                return note
-            }
             number += 1
         }
     }

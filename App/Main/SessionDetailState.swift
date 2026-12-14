@@ -109,11 +109,6 @@ final class SessionDetailState {
             let behind = (try? await store.vocabularyIsBehind(ref, current: rules)) ?? false
             if !Task.isCancelled { vocabularyBehind = behind; vocabularyChecked = check }
         }
-        if let exported = meta?.export {
-            let dates = ref.folder.exportInputs.compactMap {
-                try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
-            }
-            exportOutdated = SessionExportFreshness.isOutdated(exportedAt: exported.at, modifiedAt: dates)
-        } else { exportOutdated = false }
+        exportOutdated = meta?.export?.isOutdated(in: ref.folder) ?? false
     }
 }

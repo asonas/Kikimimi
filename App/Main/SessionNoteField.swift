@@ -5,49 +5,87 @@ import SwiftUI
 @MainActor @Observable
 final class SessionNotes {
     private(set) var entries: [SessionRef: [SessionNote]] = [:]
-    private(set) var failures: Set<SessionRef> = []
+    var drafts: [SessionRef: String] = [:]
+    private(set) var unsaved: [SessionRef: [SessionNote]] = [:]
+    private(set) var writing: Set<UUID> = []
+    private(set) var readFailures: Set<SessionRef> = []
 
     func load(_ ref: SessionRef, store: SessionStore) async {
         do {
             let saved = try await store.notes(of: ref)
+            readFailures.remove(ref)
             let ids = Set(saved.map(\.id))
             entries[ref] = saved + (entries[ref] ?? []).filter { !ids.contains($0.id) }
         } catch {
-            if !Task.isCancelled { failures.insert(ref) }
+            if !Task.isCancelled { readFailures.insert(ref) }
         }
     }
 
     func append(_ note: SessionNote, to ref: SessionRef, store: SessionStore) async {
+        guard writing.insert(note.id).inserted else { return }
+        defer { writing.remove(note.id) }
+        let retry = unsaved[ref]?.contains { $0.id == note.id } == true
         do {
-            try await store.appendNote(ref, note)
+            if retry { try await store.retryNote(ref, note) }
+            else { try await store.appendNote(ref, note) }
             if !(entries[ref] ?? []).contains(where: { $0.id == note.id }) {
                 entries[ref, default: []].append(note)
             }
-            failures.remove(ref)
-        } catch { failures.insert(ref) }
+            unsaved[ref]?.removeAll { $0.id == note.id }
+            if retry, readFailures.contains(ref) { await load(ref, store: store) }
+        } catch {
+            if !retry { unsaved[ref, default: []].append(note) }
+        }
     }
 }
 
 struct SessionNoteField: View {
     let env: AppEnvironment
     let ref: SessionRef
-    @State private var text = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("URLかメモを入力してReturn", text: $text)
+            let notes = env.sessionNotes
+            TextField("URLかメモを入力してReturn", text: Binding(get: { notes.drafts[ref] ?? "" }, set: { notes.drafts[ref] = $0 }))
                 .kikimimiField()
                 .onSubmit {
-                    guard let kind = SessionNote.classify(text) else { return }
+                    guard let kind = SessionNote.classify(notes.drafts[ref] ?? "") else { return }
                     let note = SessionNote(kind: kind)
-                    text = ""
+                    notes.drafts[ref] = nil
                     Task { await env.sessionNotes.append(note, to: ref, store: env.store) }
                 }
-            if env.sessionNotes.failures.contains(ref) {
-                Text("メモを保存できませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+            UnsavedNotes(env: env, ref: ref)
+            if notes.readFailures.contains(ref), notes.unsaved[ref]?.first == nil {
+                Text("保存したメモを読み込めませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
             }
         }
         .task(id: ref) { await env.sessionNotes.load(ref, store: env.store) }
+    }
+}
+
+struct UnsavedNotes: View {
+    let env: AppEnvironment
+    let ref: SessionRef
+
+    var body: some View {
+        if let pending = env.sessionNotes.unsaved[ref], let note = pending.first {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("未保存のメモ \(pending.count)件。終了すると失われます。")
+                        .foregroundStyle(KikimimiColor.warning)
+                    Group {
+                        switch note.kind {
+                        case .url(let url): Text(url.absoluteString)
+                        case .memo(let text): Text(text)
+                        }
+                    }.lineLimit(2).textSelection(.enabled)
+                }.kikimimiText(.small)
+                Spacer(minLength: 0)
+                Button("再保存") {
+                    Task { await env.sessionNotes.append(note, to: ref, store: env.store) }
+                }.buttonStyle(KikimimiButtonStyle.secondary).disabled(env.sessionNotes.writing.contains(note.id))
+            }
+        }
     }
 }
 
