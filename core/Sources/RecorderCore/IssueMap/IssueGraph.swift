@@ -81,8 +81,9 @@ public struct IssueGraph: Sendable, Equatable {
         public let to: NodeID
     }
 
-    /// Limits against a runaway reply: a meeting's map that passes them is still readable on one canvas.
-    static let maxNodes = 200, maxEdges = 400, maxText = 300, maxField = 60
+    /// How long one card's text may be. There is no limit on how many nodes or edges a map has: a cap on items makes a
+    /// long meeting's map stop growing, as the 15 items of the live summary did.
+    static let maxText = 300, maxField = 60
 
     /// Node-level problems reject the whole graph: a map with a missing or doubled node would show the wrong meeting.
     /// An edge that joins unknown nodes, itself, or kinds its relation does not join is dropped instead, and so is a
@@ -91,7 +92,6 @@ public struct IssueGraph: Sendable, Equatable {
         let wire: Wire
         do { wire = try JSONDecoder().decode(Wire.self, from: data) } catch { throw IssueGraphError.malformed }
         guard !wire.nodes.isEmpty else { throw IssueGraphError.empty }
-        guard wire.nodes.count <= maxNodes, wire.edges.count <= maxEdges else { throw IssueGraphError.tooLarge }
 
         var kinds: [String: Kind] = [:]
         for node in wire.nodes {
@@ -173,7 +173,6 @@ public struct IssueGraph: Sendable, Equatable {
 public enum IssueGraphError: Error, Sendable, Equatable {
     case malformed
     case empty
-    case tooLarge
     case invalidID(String)
     case duplicateID(String)
     case unknownKind(String)

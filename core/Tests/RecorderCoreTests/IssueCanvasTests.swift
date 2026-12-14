@@ -106,6 +106,39 @@ private func fixtureCanvas() throws -> CanvasFile { try canvas(IssueCanvas.rende
     #expect(reason.fromSide == nil && reason.toSide == nil)
 }
 
+/// A long meeting: twelve topics, each with what was said, two questions, a decision, work, and links across topics.
+/// The map has no item limit, so every one of them must get its own place.
+@Test func aLongMeetingStillGivesEveryItemItsOwnPlaceInsideItsBlock() throws {
+    var nodes: [String] = [], edges: [String] = []
+    for t in 1...12 {
+        nodes.append(#"{"id":"t\#(t)","kind":"topic","text":"話題\#(t)"}"#)
+        for p in 1...3 {
+            nodes.append(#"{"id":"p\#(t)_\#(p)","kind":"point","topic":"t\#(t)","speaker":"相手","text":"\#(String(repeating: "発言の要点", count: p * 4))"}"#)
+            edges.append(#"{"from":"p\#(t)_\#(p)","rel":"関連","to":"q\#(t)_1"}"#)
+        }
+        for q in 1...2 { nodes.append(#"{"id":"q\#(t)_\#(q)","kind":"open","topic":"t\#(t)","text":"問い\#(t)の\#(q)"}"#) }
+        nodes.append(#"{"id":"d\#(t)","kind":"decision","topic":"t\#(t)","text":"決定\#(t)"}"#)
+        nodes.append(#"{"id":"a\#(t)","kind":"action","topic":"t\#(t)","who":"戸田","text":"作業\#(t)"}"#)
+        edges += [#"{"from":"q\#(t)_1","rel":"決着","to":"d\#(t)"}"#, #"{"from":"d\#(t)","rel":"次の作業","to":"a\#(t)"}"#]
+        if t > 1 { edges.append(#"{"from":"d\#(t - 1)","rel":"きっかけ","to":"q\#(t)_2"}"#) }
+    }
+    let parsed = try IssueGraph.parse(Data(#"{"nodes":[\#(nodes.joined(separator: ","))],"edges":[\#(edges.joined(separator: ","))]}"#.utf8))
+    #expect(parsed.nodes.count == 96)
+    let file = try canvas(IssueCanvas.render(parsed))
+    #expect(file.cards.count == 84)
+    #expect(file.groups.count == 12)
+    #expect(file.edges.count == parsed.edges.count)
+    for (index, card) in file.cards.enumerated() {
+        for other in file.cards[(index + 1)...] { #expect(!card.overlaps(other), "\(card.id) overlaps \(other.id)") }
+        // node-p3_2, node-q3_1, node-d3 and node-a3 all belong to topic t3
+        let topic = card.id.dropFirst("node-".count + 1).prefix { $0.isNumber }
+        #expect(file["topic-t\(topic)"].contains(card), "\(card.id) outside its block")
+    }
+    for (index, group) in file.groups.enumerated() {
+        for other in file.groups[(index + 1)...] { #expect(!group.overlaps(other), "\(group.id) overlaps \(other.id)") }
+    }
+}
+
 @Test func theSameGraphGivesTheSameBytes() throws {
     let parsed = try IssueGraph.parse(issueGraphFixture())
     let first = IssueCanvas.render(parsed)

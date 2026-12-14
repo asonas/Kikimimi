@@ -45,10 +45,18 @@ private let action = #"{"id":"a1","kind":"action","topic":"t1","who":"佐倉","d
     (graph([#"{"id":"t1","kind":"topic","text":" \n "}"#]), .invalidText("t1")),
     (graph([topic, #"{"id":"q1","kind":"open","text":"topic が無い"}"#]), .invalidTopic("q1")),
     (graph([topic, open, #"{"id":"p1","kind":"point","topic":"q1","text":"論点を話題にしている"}"#]), .invalidTopic("p1")),
-    (graph([topic] + (1...200).map { #"{"id":"p\#($0)","kind":"point","topic":"t1","text":"x"}"# }), .tooLarge),
 ])
 func aGraphWithABrokenNodeIsRejectedWhole(data: Data, error: IssueGraphError) {
     #expect(throws: error) { try IssueGraph.parse(data) }
+}
+
+/// No item limit: a cap would make a long meeting's map stop growing.
+@Test func aGraphHasNoLimitOnHowManyItemsItHolds() throws {
+    let points = (1...600).map { #"{"id":"p\#($0)","kind":"point","topic":"t1","text":"発言\#($0)"}"# }
+    let edges = (2...600).map { #"{"from":"p\#($0 - 1)","rel":"関連","to":"p\#($0)"}"# }
+    let parsed = try IssueGraph.parse(graph([topic] + points, edges))
+    #expect(parsed.nodes.count == 601)
+    #expect(parsed.edges.count == 599)
 }
 
 @Test func anEdgeTheLayoutCannotTrustIsDroppedAndTheRestKept() throws {
