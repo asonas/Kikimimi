@@ -44,6 +44,8 @@ public struct Settings: Sendable, Equatable, Codable {
     /// After a new recording is transcribed, summarize it and export the note. Turning it on is the consent to send.
     public var autoSummarizeAndExport = false
     public var fetchReferenceURLs = true
+    /// How the pages are read while `fetchReferenceURLs` is on. One choice for the summary and the chat.
+    public var referenceReader = ReferenceReader.direct
     public var liveSummary = false
     public var liveSummaryJudge = LiveSummaryJudge.jev
     /// Send the earlier summary of the same calendar event, as reference material, with both summaries (ADR-0015).
@@ -52,6 +54,7 @@ public struct Settings: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
+        case referenceReader
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -87,6 +90,7 @@ public struct Settings: Sendable, Equatable, Codable {
         liveSummary = try c.decodeIfPresent(Bool.self, forKey: .liveSummary) ?? false
         liveSummaryJudge = try c.decodeIfPresent(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
         includeEarlierSummary = try c.decodeIfPresent(Bool.self, forKey: .includeEarlierSummary) ?? false
+        referenceReader = (try? c.decodeIfPresent(ReferenceReader.self, forKey: .referenceReader)) ?? .direct
     }
 }
 
