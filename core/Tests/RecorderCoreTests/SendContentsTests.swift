@@ -79,3 +79,24 @@ func withFetchingOffNoReaderSendsAnything(_ purpose: SendPurpose, _ reader: Refe
     #expect(SendContents.readerNote(purpose, off) == nil)
     #expect(SendContents.phrase(purpose, off) == SendContents.phrase(purpose, settings(fetchesPages: false)))
 }
+
+// Agreeing to the chat during a recording sends the recording to Anthropic, so the note no longer says it does not
+@Test(arguments: [SendPurpose.summary, .chat])
+func onceTheLiveChatIsAgreedToClaudeCodeNoLongerKeepsTheRecordingToItself(_ purpose: SendPurpose) throws {
+    var agreed = settings(reader: .claudeCode(.haiku))
+    agreed.liveChatConsent = true
+    let note = try #require(SendContents.readerNote(purpose, agreed))
+    #expect(note.hasSuffix("録音中のチャットでは、録音の内容も送ります。"))
+    #expect(!note.contains("録音の内容は送りません"))
+}
+
+@Test func theLiveChatNamesEverythingEachInputSends() {
+    #expect(SendContents.liveChatPhrase(settings(reader: .direct))
+        == "ここまでの文字起こし、ここまでの要点、収録中のメモとURL、チャットの入力と回答、入力に貼ったURLのページの本文")
+    #expect(SendContents.liveChatPhrase(settings(reader: .claudeCode(.sonnet)))
+        == "ここまでの文字起こし、ここまでの要点、収録中のメモとURL、チャットの入力と回答、入力に貼ったURLのページの要約")
+    for reader in ReferenceReader.choices {
+        #expect(SendContents.liveChatPhrase(settings(reader: reader, fetchesPages: false))
+            == "ここまでの文字起こし、ここまでの要点、収録中のメモとURL、チャットの入力と回答")
+    }
+}

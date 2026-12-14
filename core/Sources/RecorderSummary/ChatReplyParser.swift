@@ -6,26 +6,17 @@ import RecorderCore
 enum ChatReplyParser {
     static let heading = "## 用語集への追加候補"
     static let maxProposals = 5
+    private static let hidden = HiddenSection(heading: heading)
 
-    /// For display while streaming: the text before the first heading line. An unfinished last line that could still
-    /// become the heading is held back too, so the section never shows, not even for a moment.
-    /// Trailing newlines wait for the text after them, so what shows is always the start of the final answer.
-    static func visible(streaming text: String) -> String {
-        var lines = text.components(separatedBy: "\n")
-        if let index = lines.firstIndex(where: isHeading) {
-            lines.removeSubrange(index...)
-        } else if let last = lines.last, couldBecomeHeading(last) {
-            lines.removeLast()
-        }
-        return withoutTrailingNewlines(lines.joined(separator: "\n"))
-    }
+    /// For display while streaming. See `HiddenSection.visible(streaming:)`.
+    static func visible(streaming text: String) -> String { hidden.visible(streaming: text) }
 
     /// At completion. The last heading line starts the section, unless another Markdown heading follows it: then the
     /// model was writing something else and the whole text is the answer. Lines of the section that do not follow the
     /// grammar or break a limit are dropped, and so is everything else in it.
     static func split(_ text: String) -> (answer: String, proposals: [VocabularyProposal]) {
         let lines = text.components(separatedBy: "\n")
-        guard let index = lines.lastIndex(where: isHeading) else { return (text, []) }
+        guard let index = lines.lastIndex(where: hidden.isHeading) else { return (text, []) }
         let section = lines[(index + 1)...]
         guard !section.contains(where: isAnyHeading) else { return (text, []) }
         var proposals: [VocabularyProposal] = []
@@ -37,7 +28,7 @@ enum ChatReplyParser {
             }
             proposals.append(proposal)
         }
-        return (withoutTrailingNewlines(lines[..<index].joined(separator: "\n")), proposals)
+        return (HiddenSection.withoutTrailingNewlines(lines[..<index].joined(separator: "\n")), proposals)
     }
 
     /// `- 「ききみみ」「キキミミ」→「Kikimimi」：製品名`, or `- 「WhisperKit」：ライブラリ名` for a term with nothing misheard.
@@ -61,22 +52,9 @@ enum ChatReplyParser {
                                   note: note.map(trimmed).flatMap { $0.isEmpty ? nil : $0 })
     }
 
-    private static func isHeading(_ line: String) -> Bool { line.trimmingCharacters(in: .whitespacesAndNewlines) == heading }
-
-    private static func couldBecomeHeading(_ line: String) -> Bool {
-        let start = line.drop(while: \.isWhitespace)
-        return !start.isEmpty && heading.hasPrefix(start)
-    }
-
     private static func isAnyHeading(_ line: String) -> Bool {
         line.drop(while: \.isWhitespace).prefixMatch(of: #/#{1,6}(?:[ \t]|$)/#) != nil
     }
 
     private static func trimmed(_ text: Substring) -> String { text.trimmingCharacters(in: .whitespaces) }
-
-    private static func withoutTrailingNewlines(_ text: String) -> String {
-        var text = text
-        while text.last?.isNewline == true { text.removeLast() }
-        return text
-    }
 }

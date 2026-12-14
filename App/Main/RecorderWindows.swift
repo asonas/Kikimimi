@@ -36,6 +36,18 @@ final class RecorderWindows {
         closeMiniWindow()
         AppDelegate.showMainWindow?()
     }
+    var miniWidth: CGFloat? { mini?.frame.width }
+    /// Widens the recording window for the chat column, or narrows it back, keeping its left edge where it is and the
+    /// window on its screen. A width, not a change: SwiftUI may already have grown the window to its new minimum.
+    func resizeMini(toWidth width: CGFloat) {
+        guard let mini, mini.frame.width != width else { return }
+        var frame = mini.frame
+        frame.size.width = width
+        if let visible = mini.screen?.visibleFrame, frame.maxX > visible.maxX {
+            frame.origin.x = max(visible.minX, visible.maxX - frame.width)
+        }
+        mini.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
     func recordingEnded() {
         guard !AppDelegate.isHeadless, miniRequested || mini?.isVisible == true || mini?.isMiniaturized == true else { return }
         expand()

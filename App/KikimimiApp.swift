@@ -174,7 +174,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let environment = Self.environment else { return .terminateNow }
-        environment.termination.request(stop: { await environment.recorder.stopForQuit() }, reply: {
+        environment.termination.request(stop: {
+            await environment.recorder.stopForQuit()
+            // An input still being answered becomes a memo, and Claude Code ends with the app
+            await environment.liveChat.end()
+        }, reply: {
             // The Claude Code that reads a page is a program of its own: it would run on after the app has gone
             environment.cancelSending()
             sender.reply(toApplicationShouldTerminate: true)
