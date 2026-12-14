@@ -1,0 +1,35 @@
+{
+  "nodes": [
+    {"id": "t1", "kind": "topic", "text": "リリース日"},
+    {"id": "p1", "kind": "point", "topic": "t1", "speaker": "相手", "text": "当初は 2/10 予定。同期機能の遅れで厳しい"},
+    {"id": "q1", "kind": "open", "topic": "t1", "text": "2/10 に間に合うか"},
+    {"id": "t2", "kind": "topic", "text": "同期機能の遅れ"},
+    {"id": "p2", "kind": "point", "topic": "t2", "speaker": "相手", "text": "競合解決のテストが半分しか終わっていない"},
+    {"id": "p3", "kind": "point", "topic": "t2", "speaker": "自分", "text": "オフライン編集の競合はβで様子を見る案"},
+    {"id": "q2", "kind": "open", "topic": "t2", "text": "競合解決を v2 に入れるか、v2.1 に回すか"},
+    {"id": "t3", "kind": "topic", "text": "βテスト"},
+    {"id": "p4", "kind": "point", "topic": "t3", "speaker": "相手", "text": "社内β 20 名は集まった。外部βは未定"},
+    {"id": "d1", "kind": "decision", "topic": "t2", "text": "競合解決は v2.1 に回す。v2 では最後の保存を優先"},
+    {"id": "d2", "kind": "decision", "topic": "t1", "text": "リリースは 2/17 に1週間延期"},
+    {"id": "d3", "kind": "decision", "topic": "t3", "text": "社内βは来週の月曜から始める"},
+    {"id": "t4", "kind": "topic", "text": "告知"},
+    {"id": "p5", "kind": "point", "topic": "t4", "speaker": "自分", "text": "延期をブログで先に出すか、リリース時にまとめるか"},
+    {"id": "q3", "kind": "open", "topic": "t4", "text": "延期を事前に告知するか"},
+    {"id": "a1", "kind": "action", "topic": "t3", "who": "戸田", "due": "2/3", "text": "外部βの募集文を用意"},
+    {"id": "a2", "kind": "action", "topic": "t2", "who": "佐倉", "due": "2/5", "text": "v2.1 の競合解決の見積もり"},
+    {"id": "a3", "kind": "action", "topic": "t4", "who": "自分", "text": "告知方針を決めて共有"}
+  ],
+  "edges": [
+    {"from": "p1", "rel": "関連", "to": "q1"},
+    {"from": "q1", "rel": "決着", "to": "d2"},
+    {"from": "p2", "rel": "原因", "to": "q1"},
+    {"from": "p2", "rel": "理由", "to": "q2"},
+    {"from": "p3", "rel": "関連", "to": "q2"},
+    {"from": "q2", "rel": "決着", "to": "d1"},
+    {"from": "d1", "rel": "理由", "to": "d2"},
+    {"from": "d2", "rel": "きっかけ", "to": "q3"},
+    {"from": "d1", "rel": "次の作業", "to": "a2"},
+    {"from": "p5", "rel": "関連", "to": "q3"},
+    {"from": "q3", "rel": "次の作業", "to": "a3"}
+  ]
+}
