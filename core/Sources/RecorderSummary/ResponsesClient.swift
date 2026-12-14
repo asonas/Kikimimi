@@ -1,4 +1,5 @@
 import Foundation
+import RecorderCore
 
 public protocol BearerTokenSource: Sendable {
     func bearerToken() async throws -> String
@@ -170,6 +171,27 @@ public struct ResponsesClient: Sendable {
 
     public func summarize(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> String {
         try await summarize(transcript: input.userContent, model: model, tokenSource: tokenSource, instructions: input.instructions)
+    }
+
+    /// The issue map of the same input the summary reads: the same message, other instructions, the same five keys.
+    public func issueMap(input: SummaryInput, model: String, tokenSource: any BearerTokenSource) async throws -> IssueGraph {
+        let text = try await respond(instructions: input.issueMapInstructions, input: [.user(input.userContent)], model: model,
+                                     tokenSource: tokenSource, onText: { _ in })
+        return try IssueMapReply.graph(from: text)
+    }
+
+    /// Asks for the summary and its issue map side by side, so the map adds no wait of its own. The summary goes to
+    /// `save` as soon as it is complete, and a failed map never fails it: the map's outcome is the result. When the
+    /// summary fails, so does the whole call, and the map is cancelled.
+    public func summarizeWithIssueMap(input: SummaryInput, model: String, tokenSource: any BearerTokenSource,
+                                      save: @Sendable (String) async throws -> Void) async throws -> Result<IssueGraph, any Error> {
+        async let issueMap = Self.outcome { try await self.issueMap(input: input, model: model, tokenSource: tokenSource) }
+        try await save(summarize(input: input, model: model, tokenSource: tokenSource))
+        return await issueMap
+    }
+
+    private static func outcome<Value: Sendable>(_ body: @Sendable () async throws -> Value) async -> Result<Value, any Error> {
+        do { return .success(try await body()) } catch { return .failure(error) }
     }
 }
 

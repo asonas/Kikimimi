@@ -58,8 +58,13 @@ public struct SummaryInput: Sendable {
 
     /// A line is added only when there is a block for it to talk about, so a request without relevant terms or an
     /// earlier summary is byte-identical to one made before they existed.
-    public var instructions: String {
-        var lines = [SummaryPrompt.instructions]
+    public var instructions: String { instructions(leading: SummaryPrompt.instructions) }
+
+    /// The issue map reads the same blocks, so it gets the same lines about them.
+    var issueMapInstructions: String { instructions(leading: IssueMapPrompt.instructions) }
+
+    private func instructions(leading: String) -> String {
+        var lines = [leading]
         if !vocabulary.isEmpty { lines.append(SummaryPrompt.vocabularyLine) }
         if earlier != nil { lines.append(PromptText.previousMeetingLine) }
         return lines.joined(separator: "\n")
