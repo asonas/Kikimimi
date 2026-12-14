@@ -13,11 +13,20 @@ enum LiveSummaryDisplay: String, CaseIterable {
 struct LiveSummaryContent: View {
     let graph: IssueGraph
     @Binding var display: LiveSummaryDisplay
+    let openLarge: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            KikimimiSegmentedChoice(options: LiveSummaryDisplay.allCases.map { ($0, $0.label) }, selection: $display,
-                                    label: "要点の表示", compact: true)
+            HStack(spacing: 8) {
+                KikimimiSegmentedChoice(options: LiveSummaryDisplay.allCases.map { ($0, $0.label) }, selection: $display,
+                                        label: "要点の表示", compact: true)
+                Spacer(minLength: 0)
+                Button(action: openLarge) {
+                    Image(systemName: "arrow.up.forward.square").frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("論点マップを大きく開く").accessibilityLabel("論点マップを大きく開く")
+            }
             switch display {
             case .outline:
                 IssueOutlineList(outline: IssueOutline(graph))
@@ -77,6 +86,35 @@ struct LiveSummaryFailure: View {
     var body: some View {
         Text("その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）")
             .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+    }
+}
+
+/// The content of the window 「大きく開く」 opens: the map alone, with the card's status and failure line. Takes plain
+/// values for the same reason `LiveSummaryContent` does.
+struct LiveIssueMapPanel: View {
+    let graph: IssueGraph?
+    let state: LiveSummaryState
+    let updatedAt: Date?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("論点マップ").kikimimiText(.heading).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                LiveSummaryStatus(state: state, updatedAt: updatedAt)
+            }
+            if case .failed(let reason) = state { LiveSummaryFailure(reason: reason) }
+            if let graph {
+                IssueMapView(graph: graph).framed()
+            } else if case .failed = state {
+                Spacer(minLength: 0)
+            } else {
+                Text("発言がたまると、ここに論点マップを作ります").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(16)
     }
 }
 

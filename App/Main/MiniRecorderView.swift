@@ -141,6 +141,7 @@ private struct LiveSummaryCard: View {
     let summary: LiveSummary
     @Binding var open: Bool
     @AppStorage("liveSummary.view") private var display = LiveSummaryDisplay.outline
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -158,7 +159,7 @@ private struct LiveSummaryCard: View {
             if open {
                 if let earlier = summary.earlier { EarlierMeetingNote(meeting: earlier) }
                 if let graph = summary.graph {
-                    LiveSummaryContent(graph: graph, display: $display)
+                    LiveSummaryContent(graph: graph, display: $display) { openWindow(id: "live-issue-map") }
                         .frame(maxHeight: .infinity)
                 } else if case .failed = summary.state {
                     EmptyView()

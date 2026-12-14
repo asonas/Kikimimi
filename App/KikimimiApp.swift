@@ -36,6 +36,10 @@ struct KikimimiApp: App {
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 420, height: 680)
             .windowResizability(.contentMinSize)
+        Window("論点マップ", id: "live-issue-map") { LiveIssueMapWindow(env: env) }
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 968, height: 700)
+            .windowResizability(.contentMinSize)
     }
 }
 
