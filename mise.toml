@@ -46,6 +46,11 @@ description = "Draw the in-app 論点マップ to PNGs (light and dark; the mini
 usage = 'arg "[output]" help="Directory for the PNGs" default="build/issue-map"'
 run = './scripts/render-issue-map.sh "$usage_output"'
 
+[tasks."render-live-chat"]
+description = "Draw the live-chat column to PNGs (light and dark; each state, and the widened window beside a stand-in for the recording column) without building the app"
+usage = 'arg "[output]" help="Directory for the PNGs" default="build/live-chat"'
+run = './scripts/render-live-chat.sh "$usage_output"'
+
 [tasks.build]
 description = "Build the Debug app with an Apple Development signature and print its designated requirement"
 depends = ["generate"]
