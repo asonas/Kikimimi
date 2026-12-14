@@ -184,7 +184,8 @@ struct MiniRecorderView: View {
         chatOpen = open
     }
 
-    /// What was typed goes with the input that is shown, unless that one already holds something.
+    /// What was typed goes with the input that is shown. Into the chat only when it is empty; back to the memo field
+    /// after what it holds, since the memo field may be showing in the main window meanwhile.
     private func carryDraft(of ref: SessionRef, toChat: Bool) {
         let notes = env.sessionNotes, chat = env.liveChat
         if toChat {
@@ -192,8 +193,8 @@ struct MiniRecorderView: View {
             chat.draft = text
             notes.drafts[ref] = nil
         } else {
-            guard chat.ref == ref, !chat.draft.isEmpty, (notes.drafts[ref] ?? "").isEmpty else { return }
-            notes.drafts[ref] = chat.draft
+            guard chat.ref == ref, !chat.draft.isEmpty else { return }
+            notes.drafts[ref] = SessionNotes.joined(notes.drafts[ref], chat.draft)
             chat.draft = ""
         }
     }

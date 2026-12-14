@@ -255,7 +255,7 @@ struct SummaryPane: View {
                     .labelsHidden().toggleStyle(.switch)
             }
             SettingsDivider()
-            SettingsRow("Claude Codeのモデル", description: "録音ごとに、最初の入力でClaude Codeを起動した時のモデルで、録音の終わりまで答えます。Haiku、Sonnet、Opusの順に、答えは確かになり、遅く、費用は増えます。") {
+            SettingsRow("Claude Codeのモデル", description: "Claude Codeは、起動した時のモデルで答え続けます。録音中に変えたモデルは、次に起動した時から使います。Haiku、Sonnet、Opusの順に、答えは確かになり、遅く、費用は増えます。") {
                 Picker("Claude Codeのモデル", selection: Binding(
                     get: { env.settings.settings.liveChatModel }, set: { env.settings.settings.liveChatModel = $0 })) {
                     ForEach(ClaudeCodeModel.allCases, id: \.self) { Text(Self.name(of: $0)).tag($0) }

@@ -61,11 +61,10 @@ private struct CurrentPageReader: ReferenceReading {
     }
 
     /// The recording is stopping. What was typed in the chat and not sent waits in the memo field's draft, as a memo
-    /// typed there would, before the chat forgets the recording.
+    /// typed there would, before the chat forgets the recording; after anything the memo field already held.
     func recordingStopping() {
-        guard let env = environment, let ref = env.liveChat.ref, !env.liveChat.draft.isEmpty,
-              (env.sessionNotes.drafts[ref] ?? "").isEmpty else { return }
-        env.sessionNotes.drafts[ref] = env.liveChat.draft
+        guard let env = environment, let ref = env.liveChat.ref, !env.liveChat.draft.isEmpty else { return }
+        env.sessionNotes.drafts[ref] = SessionNotes.joined(env.sessionNotes.drafts[ref], env.liveChat.draft)
         env.liveChat.draft = ""
     }
 

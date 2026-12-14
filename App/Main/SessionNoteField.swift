@@ -10,6 +10,12 @@ final class SessionNotes {
     private(set) var writing: Set<UUID> = []
     private(set) var readFailures: Set<SessionRef> = []
 
+    /// One draft after another, as the single-line memo field shows them.
+    static func joined(_ first: String?, _ second: String) -> String {
+        guard let first, !first.isEmpty else { return second }
+        return first + " " + second
+    }
+
     func load(_ ref: SessionRef, store: SessionStore) async {
         do {
             let saved = try await store.notes(of: ref)
