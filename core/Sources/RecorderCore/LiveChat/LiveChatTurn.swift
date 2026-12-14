@@ -10,9 +10,12 @@ public struct LiveChatInput: Sendable, Equatable, Codable, Identifiable {
     /// timeline where the input was typed, not where the reply finished.
     public let hostSeconds: Double
 
+    /// `at` is cut to whole seconds, which is all the file keeps, so an input equals itself read back. Its place on the
+    /// timeline comes from `hostSeconds`.
     public init(id: UUID = UUID(), text: String, at: Date = Date(),
                 clock: () -> Double = { Double(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1e9 }) {
-        self.id = id; self.text = text; self.at = at; self.hostSeconds = clock()
+        self.id = id; self.text = text; self.at = Date(timeIntervalSince1970: at.timeIntervalSince1970.rounded(.down))
+        self.hostSeconds = clock()
     }
 
     /// A note of `kind` that carries this input's time, so it sits on the timeline where the input was typed.
@@ -243,9 +246,12 @@ public struct LiveChatExchange: Sendable, Equatable, Codable, Identifiable {
     public let keptInput: Bool
     public let model: String?
 
+    /// The dates are cut to whole seconds, as `ChatExchange`'s are.
     public init(id: UUID, input: String, askedAt: Date, answeredAt: Date, answer: String, basis: Double?, pages: [ChatPage],
                 keptInput: Bool, model: String?) {
-        self.id = id; self.input = input; self.askedAt = askedAt; self.answeredAt = answeredAt; self.answer = answer
-        self.basis = basis; self.pages = pages; self.keptInput = keptInput; self.model = model
+        self.id = id; self.input = input
+        self.askedAt = Date(timeIntervalSince1970: askedAt.timeIntervalSince1970.rounded(.down))
+        self.answeredAt = Date(timeIntervalSince1970: answeredAt.timeIntervalSince1970.rounded(.down))
+        self.answer = answer; self.basis = basis; self.pages = pages; self.keptInput = keptInput; self.model = model
     }
 }

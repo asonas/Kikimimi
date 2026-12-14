@@ -593,6 +593,22 @@ public actor SessionStore {
         try appendLine(encoder.encode(exchange), to: ref.folder.chat)
     }
 
+    /// Written while the capture lease is held, like `appendNote`: the chat beside a recording runs while it records.
+    public func appendLiveChat(_ ref: SessionRef, _ record: LiveChatRecord) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try appendLine(encoder.encode(record), to: ref.folder.liveChat)
+    }
+
+    /// A line that does not decode is skipped, as in chat.jsonl.
+    public func liveChat(of ref: SessionRef) throws -> [LiveChatRecord] {
+        guard FileManager.default.fileExists(atPath: ref.folder.liveChat.path) else { return [] }
+        let reader = decoder()
+        return try Data(contentsOf: ref.folder.liveChat).split(separator: 10).compactMap {
+            try? reader.decode(LiveChatRecord.self, from: Data($0))
+        }
+    }
+
     /// Removes the whole chat. Succeeds when there is none.
     public func clearChat(_ ref: SessionRef) throws {
         var meta = try writableMeta(ref)

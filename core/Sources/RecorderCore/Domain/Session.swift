@@ -73,6 +73,9 @@ public struct SessionFolder: Sendable, Hashable {
     public var liveSummary: URL { url.appendingPathComponent("live-summary.md") }
     /// The chat about this recording, one completed question and answer per line. Appended only by `SessionStore`.
     public var chat: URL { url.appendingPathComponent("chat.jsonl") }
+    /// The chat beside the recording while it records. Appended only by `SessionStore`: an input when it is sent, and
+    /// the exchange when its reply is complete.
+    public var liveChat: URL { url.appendingPathComponent("live-chat.jsonl") }
     /// This recording's copy of the vocabulary's replacement rules (ADR-0011): read with segments.json, so a change to the
     /// global vocabulary never changes how a recording reads until the copy is replaced.
     public var replacements: URL { url.appendingPathComponent("replacements.json") }
