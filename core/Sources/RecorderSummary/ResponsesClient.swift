@@ -180,7 +180,7 @@ public struct ResponsesClient: Sendable {
         return try IssueMapReply.graph(from: text)
     }
 
-    /// Asks for the summary and its issue map side by side, so the map adds no wait of its own. The summary goes to
+    /// Asks for the summary and its issue map side by side: the call takes as long as the slower one. The summary goes to
     /// `save` as soon as it is complete, and a failed map never fails it: the map's outcome is the result. When the
     /// summary fails, so does the whole call, and the map is cancelled.
     public func summarizeWithIssueMap(input: SummaryInput, model: String, tokenSource: any BearerTokenSource,
