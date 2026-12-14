@@ -80,12 +80,22 @@ struct LiveSummaryStatus: View {
     }
 }
 
-struct LiveSummaryFailure: View {
-    let reason: String
+/// Why the live summary is not updating, under the card and the map window. Nothing while it runs.
+struct LiveSummaryNotice: View {
+    let state: LiveSummaryState
+
+    static func text(_ state: LiveSummaryState) -> String? {
+        switch state {
+        case .interrupted(let reason): "その場の要約を一時停止しています。つながると自動で再開します。録音と文字起こしは続いています。（\(reason)）"
+        case .failed(let reason): "その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）"
+        case .off, .waiting, .updating: nil
+        }
+    }
 
     var body: some View {
-        Text("その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）")
-            .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+        if let text = Self.text(state) {
+            Text(text).kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+        }
     }
 }
 
@@ -103,7 +113,7 @@ struct LiveIssueMapPanel: View {
                 Spacer(minLength: 0)
                 LiveSummaryStatus(state: state, updatedAt: updatedAt)
             }
-            if case .failed(let reason) = state { LiveSummaryFailure(reason: reason) }
+            LiveSummaryNotice(state: state)
             if let graph {
                 IssueMapView(graph: graph).framed()
             } else if case .failed = state {

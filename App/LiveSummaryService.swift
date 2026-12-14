@@ -20,6 +20,7 @@ struct LiveSummaryService: LiveSummarizer {
         }
         catch JevError.rateLimited { throw LiveSummaryError.rateLimited }
         catch DecisionsError.rateLimited { throw LiveSummaryError.rateLimited }
+        catch { throw Self.unreachable(error) ?? error }
     }
 
     func update(previous: IssueGraph?, newLines: String, earlier: EarlierSummary?) async throws -> IssueGraph {
@@ -27,6 +28,23 @@ struct LiveSummaryService: LiveSummarizer {
             return try await ResponsesClient().updateIssueMap(
                 previous: previous, newLines: newLines, earlier: earlier, model: model, tokenSource: summarySource)
         } catch SummaryError.rateLimited { throw LiveSummaryError.rateLimited }
+        catch { throw Self.unreachable(error) ?? error }
+    }
+
+    /// Errors that go away by themselves once the connection or the service is back, as the retried
+    /// `LiveSummaryError.unreachable`; nil for the rest (a bad key, a refused request), which end the live summary.
+    static func unreachable(_ error: any Error) -> LiveSummaryError? {
+        let retried: Bool
+        switch error {
+        case let error as URLError:
+            retried = [.notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
+                       .dnsLookupFailed, .internationalRoamingOff, .dataNotAllowed, .secureConnectionFailed].contains(error.code)
+        case SummaryError.http(let status, _), JevError.http(let status, _), DecisionsError.http(let status, _):
+            retried = status >= 500
+        case SummaryError.incompleteStream: retried = true
+        default: retried = false
+        }
+        return retried ? .unreachable(error.localizedDescription) : nil
     }
 }
 

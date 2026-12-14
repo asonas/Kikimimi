@@ -43,16 +43,21 @@ private actor FakeSummarizer: LiveSummarizer {
     var holds = false
 
     func answer(_ values: [Double]) { changes = values }
+    var checkFailure: (any Error)?
+
     func fail(_ error: any Error) { failure = error }
     func failNext(_ errors: [any Error]) { failuresToCome = errors }
     func failNextJudgment(_ errors: [any Error]) { judgeFailuresToCome = errors }
     func reply(_ graphs: [IssueGraph]) { replies = graphs }
+    func failChecks(_ error: any Error) { checkFailure = error }
+    func recover() { failure = nil; checkFailure = nil }
     func hold() { holds = true }
     func release() { holds = false; held?.resume(); held = nil }
 
     func changed(previous: String, newLines: String) async throws -> Double {
         asked.append((previous, newLines))
         if !judgeFailuresToCome.isEmpty { throw judgeFailuresToCome.removeFirst() }
+        if let checkFailure { throw checkFailure }
         return changes.isEmpty ? 0 : changes.removeFirst()
     }
     func update(previous: IssueGraph?, newLines: String, earlier: EarlierSummary?) async throws -> IssueGraph {
@@ -438,4 +443,52 @@ private let weeklyStart = Date(timeIntervalSince1970: 1_794_234_600)
     var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Settings())) as! [String: Any]
     json.removeValue(forKey: "includeEarlierSummary")
     #expect(try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json)).includeEarlierSummary == false)
+}
+
+// Going offline mid-recording must not end the summary: it resumes, and the notice goes away, once a call gets through.
+@Test @MainActor func anUnreachableServiceIsRetriedUntilItAnswers() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.fail(LiveSummaryError.unreachable("オフライン"))
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { await fake.written.count >= 2 }
+    #expect(summary.state == .interrupted("オフライン"))
+    await fake.recover()
+    await waitUntil { summary.graph != nil }
+    #expect(summary.state == .waiting)
+    #expect(await fake.written.last?.newLines.contains("] 相手: a") == true)
+    summary.end()
+}
+
+// A check that gets through clears the notice, even when it decides not to update.
+@Test @MainActor func aCheckThatGetsThroughClearsTheInterruption() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    await fake.failChecks(LiveSummaryError.unreachable("オフライン"))
+    lines.add("d")
+    await waitUntil { summary.state == .interrupted("オフライン") }
+    await fake.recover()
+    await waitUntil { summary.state == .waiting }
+    #expect(await fake.written.count == 1)
+    summary.end()
+}
+
+// Being offline is not one of the failures in a row that stop the summary: the one retry is still there afterwards.
+@Test @MainActor func anInterruptionDoesNotUseUpTheRetry() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.failNext([LiveSummaryError.unreachable("オフライン"), IssueGraphError.malformed])
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    #expect(await fake.written.count == 3)
+    #expect(summary.state == .waiting)
+    summary.end()
 }

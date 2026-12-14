@@ -161,12 +161,10 @@ private struct LiveSummaryCard: View {
                 if let graph = summary.graph {
                     LiveSummaryContent(graph: graph, display: $display) { openWindow(id: "live-issue-map") }
                         .frame(maxHeight: .infinity)
-                } else if case .failed = summary.state {
-                    EmptyView()
-                } else {
+                } else if LiveSummaryNotice.text(summary.state) == nil {
                     Text("発言がたまると、ここに要点をまとめます").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
-                if case .failed(let reason) = summary.state { LiveSummaryFailure(reason: reason) }
+                LiveSummaryNotice(state: summary.state)
             }
         }
         .padding(12)
