@@ -100,7 +100,7 @@ struct MiniRecorderView: View {
         max(0, height - min(height * 0.4, transcriptCap))
     }
     private var summaryShowsPoints: Bool {
-        env.liveSummary.state != .off && summaryOpen && env.liveSummary.markdown != nil
+        env.liveSummary.state != .off && summaryOpen && env.liveSummary.outline != nil
     }
     private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
 }
@@ -156,7 +156,7 @@ private struct LiveSummaryCard: View {
             .accessibilityLabel(open ? "ここまでの要点を閉じる" : "ここまでの要点を開く")
             if open {
                 if let earlier = summary.earlier { EarlierMeetingNote(meeting: earlier) }
-                if let markdown = summary.markdown {
+                if let markdown = summary.outline?.markdown {
                     ScrollView { points(markdown).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                         .frame(maxHeight: .infinity)
                 } else if case .failed = summary.state {

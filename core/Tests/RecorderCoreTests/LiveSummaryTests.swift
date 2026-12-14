@@ -2,30 +2,62 @@ import Foundation
 import Testing
 @testable import RecorderCore
 
+/// The map after `n` updates: the topic, and one more question for each update. A summarizer that reads like the real
+/// one: what it returns is `previous` with something added, through `parse(_:extending:)`.
+private func grown(_ previous: IssueGraph?, update n: Int) throws -> IssueGraph {
+    let topic = previous == nil ? #"{"id":"t1","kind":"topic","text":"リリース日"},"# : ""
+    return try IssueGraph.parse(Data(#"{"nodes":[\#(topic){"id":"q\#(n)","kind":"open","topic":"t1","text":"問い\#(n)"}]}"#.utf8),
+                                extending: previous)
+}
+
+/// A map whose outline is about `characters` long: one topic and decisions of 100 characters each.
+private func graph(outlineOf characters: Int) throws -> IssueGraph {
+    let decisions = (0..<max(0, (characters - 120) / 103)).map {
+        #"{"id":"d\#($0)","kind":"decision","topic":"t1","text":"\#(String(repeating: "決", count: 100))"}"#
+    }
+    return try IssueGraph.parse(Data(#"{"nodes":[{"id":"t1","kind":"topic","text":"リリース日"}\#(decisions.map { "," + $0 }.joined())]}"#.utf8))
+}
+
+enum LiveSummaryFailure: CaseIterable, Sendable {
+    case rateLimited, unreadable
+    var error: any Error {
+        switch self {
+        case .rateLimited: LiveSummaryError.rateLimited
+        case .unreadable: IssueGraphError.malformed
+        }
+    }
+}
+
 private actor FakeSummarizer: LiveSummarizer {
     var changes: [Double] = []
-    var asked: [String] = []
-    var written: [(previous: String?, newLines: String)] = []
+    var asked: [(previous: String, newLines: String)] = []
+    var written: [(previous: IssueGraph?, newLines: String)] = []
     var earlierSent: [EarlierMeeting?] = []
     var failure: (any Error)?
+    /// Thrown by the next calls, one each, before `failure` and the replies apply.
+    var failuresToCome: [any Error] = []
+    var replies: [IssueGraph] = []
     var held: CheckedContinuation<Void, Never>?
     var holds = false
 
     func answer(_ values: [Double]) { changes = values }
     func fail(_ error: any Error) { failure = error }
+    func failNext(_ errors: [any Error]) { failuresToCome = errors }
+    func reply(_ graphs: [IssueGraph]) { replies = graphs }
     func hold() { holds = true }
     func release() { holds = false; held?.resume(); held = nil }
 
     func changed(previous: String, newLines: String) async throws -> Double {
-        asked.append(newLines)
+        asked.append((previous, newLines))
         return changes.isEmpty ? 0 : changes.removeFirst()
     }
-    func summarize(previous: String?, newLines: String, earlier: EarlierSummary?) async throws -> String {
+    func update(previous: IssueGraph?, newLines: String, earlier: EarlierSummary?) async throws -> IssueGraph {
         written.append((previous, newLines))
         earlierSent.append(earlier?.meeting)
         if holds { await withCheckedContinuation { held = $0 } }
+        if !failuresToCome.isEmpty { throw failuresToCome.removeFirst() }
         if let failure { throw failure }
-        return "## 話題\n- 要点\(written.count)"
+        return try replies.isEmpty ? grown(previous, update: written.count) : replies.removeFirst()
     }
 }
 
@@ -68,10 +100,23 @@ private actor FakeSummarizer: LiveSummarizer {
     try await Task.sleep(for: .milliseconds(80))
     #expect(await fake.written.isEmpty)
     lines.add("三つ目")
-    await waitUntil { summary.markdown != nil }
+    await waitUntil { summary.graph != nil }
     #expect(await fake.asked.isEmpty)
     #expect(await fake.written.first?.previous == nil)
-    #expect(try String(contentsOf: ref.folder.liveSummary, encoding: .utf8) == summary.markdown)
+    #expect(summary.outline?.sections.map(\.items) == [["リリース日"], [], ["問い1"], []])
+    #expect(try String(contentsOf: ref.folder.liveSummary, encoding: .utf8) == summary.outline?.markdown)
+    summary.end()
+}
+
+// ADR-0017: issue-map.json is the map of summary.md, so the live map never goes there.
+@Test @MainActor func theLiveMapIsNotWrittenWhereTheMapOfTheSummaryIs() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    #expect(!FileManager.default.fileExists(atPath: ref.folder.issueMap.path))
     summary.end()
 }
 
@@ -82,8 +127,8 @@ private actor FakeSummarizer: LiveSummarizer {
     let fake = FakeSummarizer(), lines = Lines()
     let summary = started(fake, lines, store, ref)
     for text in ["a", "b", "c"] { lines.add(text) }
-    await waitUntil { summary.markdown != nil }
-    let first = summary.markdown
+    await waitUntil { summary.graph != nil }
+    let first = try #require(summary.graph)
     await fake.answer([0.3, 0.9])
     lines.add("相づち")
     await waitUntil { await fake.asked.count == 1 }
@@ -91,22 +136,72 @@ private actor FakeSummarizer: LiveSummarizer {
     lines.add("決定")
     await waitUntil { await fake.written.count == 2 }
     let second = try #require(await fake.written.last)
+    // The summarizer is given the map so far, and the judge its outline
     #expect(second.previous == first)
+    #expect(await fake.asked.map(\.previous) == [IssueOutline(first).markdown, IssueOutline(first).markdown])
     #expect(second.newLines.contains("相づち") && second.newLines.contains("決定"))
     #expect(!second.newLines.contains("] 相手: a"))
     summary.end()
 }
 
-@Test @MainActor func tooMuchCarriedOverIsSummarizedWithoutTheCheck() async throws {
+@Test @MainActor func theMapOnlyGrowsAndEachUpdateIsWhatTheNextOneStartsFrom() async throws {
     let (store, ref, lease, root) = try await summarySession()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }
     let fake = FakeSummarizer(), lines = Lines()
     let summary = started(fake, lines, store, ref)
     for text in ["a", "b", "c"] { lines.add(text) }
-    await waitUntil { summary.markdown != nil }
+    await waitUntil { summary.graph != nil }
+    let first = try #require(summary.graph)
+    await fake.answer([0.9])
+    lines.add("d")
+    await waitUntil { summary.outline?.sections[2].items.count == 2 }
+    let second = try #require(summary.graph)
+    #expect(Array(second.nodes.prefix(first.nodes.count)) == first.nodes)
+    #expect(try String(contentsOf: ref.folder.liveSummary, encoding: .utf8) == IssueOutline(second).markdown)
+    summary.end()
+}
+
+@Test @MainActor func tooMuchCarriedOverIsUpdatedWithoutTheCheck() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
     lines.add(String(repeating: "長", count: LiveSummary.carryLimit))
     await waitUntil { await fake.written.count == 2 }
     #expect(await fake.asked.isEmpty)
+    summary.end()
+}
+
+// The judge gets the outline with the carried lines, and the outline has no cap, so the lines carried before the
+// judge is skipped shrink as the outline grows: the judge's request stays near the size it had with a short outline.
+@Test(arguments: [
+    (100, 7_000, true),
+    (6_000, 3_500, false),
+    (6_000, 2_500, true),
+    (9_500, 2_500, false),
+    (9_500, 1_500, true),
+])
+@MainActor func aLongOutlineLeavesLessRoomForCarriedLinesBeforeTheCheckIsSkipped(outline: Int, carried: Int, judged: Bool) async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let first = try graph(outlineOf: outline)
+    #expect(abs(IssueOutline(first).markdown.count - outline) < 150)
+    await fake.reply([first])
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    lines.add(String(repeating: "長", count: carried))
+    if judged {
+        await waitUntil { await fake.asked.count == 1 }
+        #expect(await fake.asked.first?.previous == IssueOutline(first).markdown)
+        #expect(await fake.written.count == 1)
+    } else {
+        await waitUntil { await fake.written.count == 2 }
+        #expect(await fake.asked.isEmpty)
+    }
     summary.end()
 }
 
@@ -122,7 +217,8 @@ private actor FakeSummarizer: LiveSummarizer {
     summary.end()
     await fake.release()
     await summary.settle()
-    #expect(summary.markdown == nil)
+    #expect(summary.graph == nil)
+    #expect(summary.outline == nil)
     #expect(summary.state == .off)
     #expect(!FileManager.default.fileExists(atPath: ref.folder.liveSummary.path))
 }
@@ -155,6 +251,69 @@ private actor FakeSummarizer: LiveSummarizer {
     lines.add("d")
     try await Task.sleep(for: .milliseconds(80))
     #expect(await fake.written.count == 1)
+    summary.end()
+}
+
+// A reply the map cannot read is retried like a rate limit: the same lines at the next check, with no new judgment.
+@Test(arguments: LiveSummaryFailure.allCases)
+@MainActor func aReplyThatFailsOnceIsOfferedAgainWithoutAskingTheJudgeAgain(failure: LiveSummaryFailure) async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    await fake.answer([0.9])
+    await fake.failNext([failure.error])
+    lines.add("決定")
+    await waitUntil { summary.outline?.sections[2].items.count == 2 }
+    let attempts = await fake.written
+    #expect(attempts.count == 3)
+    #expect(attempts[1].newLines == attempts[2].newLines)
+    #expect(attempts[1].previous == attempts[2].previous)
+    #expect(await fake.asked.count == 1)
+    #expect(summary.state == .waiting)
+    summary.end()
+}
+
+@Test @MainActor func theFirstMapIsRetriedOnceToo() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.failNext([IssueGraphError.malformed])
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    #expect(await fake.written.count == 2)
+    #expect(await fake.asked.isEmpty)
+    summary.end()
+}
+
+@Test(arguments: LiveSummaryFailure.allCases)
+@MainActor func aSecondFailureInARowStopsTheSummary(failure: LiveSummaryFailure) async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.failNext([failure.error, failure.error])
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { if case .failed = summary.state { true } else { false } }
+    lines.add("d")
+    try await Task.sleep(for: .milliseconds(80))
+    #expect(await fake.written.count == 2)
+    #expect(summary.graph == nil)
+    summary.end()
+}
+
+@Test @MainActor func anUnreadableReplyStopsTheSummaryWithAReasonThePanelCanShow() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.fail(IssueGraphError.changedKind("q1"))
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { if case .failed = summary.state { true } else { false } }
+    #expect(summary.state == .failed("論点マップの返事を読み取れませんでした"))
     summary.end()
 }
 
@@ -224,7 +383,7 @@ private let weeklyStart = Date(timeIntervalSince1970: 1_794_234_600)
     let fake = FakeSummarizer(), lines = Lines()
     let summary = started(fake, lines, store, ref)
     for text in ["a", "b", "c"] { lines.add(text) }
-    await waitUntil { summary.markdown != nil }
+    await waitUntil { summary.graph != nil }
     #expect(await fake.earlierSent == [nil])
     #expect(summary.earlier == nil)
     summary.end()
