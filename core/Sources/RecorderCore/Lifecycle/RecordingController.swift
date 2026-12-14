@@ -103,6 +103,27 @@ public final class RecordingController {
             return hooks
         }
 
+        /// Opens `chat` for the recording once it records, and ends it once stopping was asked for, so the inputs still
+        /// open are kept as notes and nothing more is sent. `snapshot` gives, for a recording, what each message reads of
+        /// it.
+        @MainActor public func chattingLive(
+            with chat: LiveChat,
+            snapshot: @escaping @MainActor (RecordingPhase.Recording) -> (@MainActor () async -> LiveChatSnapshot)
+        ) -> Self {
+            var hooks = self
+            let changed = phaseChanged
+            hooks.phaseChanged = { phase in
+                changed(phase)
+                switch phase {
+                // Sent again on every change of a track's health; `begin` does nothing for the recording it has
+                case .recording(let recording): chat.begin(recording.ref, snapshot: snapshot(recording))
+                case .stopping: Task { await chat.end() }
+                case .idle, .preparing: break
+                }
+            }
+            return hooks
+        }
+
         @MainActor public static func transcribing(with service: TranscriptionService) -> Self {
             var hooks = Self()
             hooks.phaseChanged = { service.setRecordingActive($0.isCapturing) }

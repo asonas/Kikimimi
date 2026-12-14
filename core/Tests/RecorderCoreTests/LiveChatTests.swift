@@ -496,3 +496,25 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(idle.turns.isEmpty)
     #expect(idle.draft == "録音していない")
 }
+
+@Test @MainActor func theRecordingHooksBeginTheChatOnceAndEndItWhenStopping() async throws {
+    let rig = try await Rig(); defer { rig.cleanUp() }
+    await rig.chat.end()
+    var seenByEarlierHook: [SessionRef?] = []
+    var hooks = RecordingController.Hooks()
+    hooks.phaseChanged = { _ in seenByEarlierHook.append(rig.chat.ref) }
+    hooks = hooks.chattingLive(with: rig.chat) { recording in { LiveChatSnapshot(startedAt: recording.startedAt) } }
+
+    let recording = RecordingPhase.Recording(ref: rig.ref, startedAt: sentAt, health: .init(both: .waitingForAudio))
+    hooks.phaseChanged(.recording(recording))
+    #expect(rig.chat.ref == rig.ref)
+    rig.send("最初の入力")
+    // A track's health changing sends the phase again
+    hooks.phaseChanged(.recording(.init(ref: rig.ref, startedAt: sentAt, health: .init(both: .live))))
+    #expect(rig.chat.turns.count == 1)
+
+    hooks.phaseChanged(.stopping(.init(ref: rig.ref, reason: .user)))
+    await waitUntil { rig.chat.ref == nil }
+    #expect(rig.notes.memos == ["最初の入力"])
+    #expect(seenByEarlierHook == [nil, rig.ref, rig.ref])
+}
