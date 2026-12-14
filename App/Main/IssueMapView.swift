@@ -12,6 +12,7 @@ struct IssueMapView: View {
     let graph: IssueGraph
     @State private var zoom: IssueMapZoom
     @State private var pinch: CGFloat = 1
+    @State private var layouts = LayoutCache()
 
     private static let margin: CGFloat = 8
     private static let zoomRange: ClosedRange<CGFloat> = 0.3...2
@@ -25,7 +26,7 @@ struct IssueMapView: View {
     }
 
     var body: some View {
-        let layout = IssueCanvas.layout(graph, metrics: .app)
+        let layout = layouts.layout(for: graph)
         GeometryReader { geometry in
             let fit = min(Self.clamp((geometry.size.width - 2 * Self.margin) / IssueMapContent.width(of: layout)), Self.fitCap)
             let base = zoom.factor ?? fit
@@ -34,7 +35,7 @@ struct IssueMapView: View {
                     Text("まだ論点がありません").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         .padding(Self.margin)
                 } else {
-                    IssueMapContent(layout: layout, scale: Self.clamp(base * pinch)).padding(Self.margin)
+                    IssueMapScaled(layout: layout, scale: Self.clamp(base * pinch)).padding(Self.margin)
                 }
             }
             .gesture(
@@ -75,6 +76,20 @@ struct IssueMapView: View {
     private static func clamp(_ scale: CGFloat) -> CGFloat {
         scale.isFinite ? min(max(scale, zoomRange.lowerBound), zoomRange.upperBound) : 1
     }
+
+    /// The layout of the last graph asked for. Scrolling and pinching write state, so `body` runs for every frame of
+    /// them, far more often than the graph changes. A class, so the cache survives the view being made again.
+    private final class LayoutCache {
+        private var graph: IssueGraph?
+        private var made: IssueCanvas.Layout?
+
+        func layout(for graph: IssueGraph) -> IssueCanvas.Layout {
+            if let made, self.graph == graph { return made }
+            let fresh = IssueCanvas.layout(graph, metrics: .app)
+            (self.graph, made) = (graph, fresh)
+            return fresh
+        }
+    }
 }
 
 private extension IssueMapZoom {
@@ -83,12 +98,28 @@ private extension IssueMapZoom {
     }
 }
 
-/// The map as shapes and text only, so `ImageRenderer` can draw it. Takes its place in the layout's own units and
-/// scales them by `scale`, so a scroll view around it scrolls over the scaled size.
-struct IssueMapContent: View {
+/// The map at a scale, in a frame of the scaled size, so a scroll view around it scrolls over that size. The scale
+/// is applied here, outside `IssueMapContent`, so a pinch changes a transform and not what the content draws.
+struct IssueMapScaled: View {
     let layout: IssueCanvas.Layout
-    var scale: CGFloat = 1
+    let scale: CGFloat
+
+    var body: some View {
+        IssueMapContent(layout: layout).equatable()
+            .scaleEffect(scale, anchor: .topLeading)
+            .frame(width: IssueMapContent.width(of: layout) * scale, height: IssueMapContent.height(of: layout) * scale,
+                   alignment: .topLeading)
+    }
+}
+
+/// The map as shapes and text only, so `ImageRenderer` can draw it, in the layout's own units. Its only input is the
+/// layout, so SwiftUI skips it for as long as the layout is the same: building the routes and the label stacking is
+/// the costly part of a frame.
+struct IssueMapContent: View, Equatable {
+    let layout: IssueCanvas.Layout
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.layout == b.layout }
 
     private static let metrics = IssueCanvas.Metrics.app
 
@@ -135,8 +166,6 @@ struct IssueMapContent: View {
         }
         .frame(width: width, height: height, alignment: .topLeading)
         .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: layout)
-        .scaleEffect(scale, anchor: .topLeading)
-        .frame(width: width * scale, height: height * scale, alignment: .topLeading)
     }
 }
 

@@ -50,7 +50,7 @@ let margin: CGFloat = 8
     let contentHeight = IssueMapContent.height(of: layout) * scale + 2 * margin
     let newest = CGFloat(layout.blocks.last { $0.topic != nil }?.frame.y ?? 0) * scale
     let scrolled = atNewestTopic ? min(newest, max(0, contentHeight - viewport.height)) : 0
-    return IssueMapContent(layout: layout, scale: scale)
+    return IssueMapScaled(layout: layout, scale: scale)
         .padding(margin)
         .frame(width: viewport.width, height: contentHeight, alignment: .topLeading)
         .offset(y: -scrolled)
@@ -132,7 +132,7 @@ struct Growing: View {
     @State private var grown = false
 
     var body: some View {
-        IssueMapContent(layout: IssueCanvas.layout(grown ? to : from, metrics: .app), scale: 0.5).padding(margin)
+        IssueMapScaled(layout: IssueCanvas.layout(grown ? to : from, metrics: .app), scale: 0.5).padding(margin)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(KikimimiColor.paper)
             .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { grown = true } }
