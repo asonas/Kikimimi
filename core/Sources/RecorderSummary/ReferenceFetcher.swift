@@ -20,7 +20,24 @@ public struct ReferenceHTTPResponse: Sendable {
     }
 }
 
-public struct ReferenceFetcher: Sendable {
+/// What reads the pages behind URLs for a summary or a chat: a plain GET, or Claude Code. Which one is a setting, so
+/// both callers ask this and neither names a reader.
+public protocol ReferenceReading: Sendable {
+    /// One page for each distinct URL, in order of first appearance, at most `ReferenceURLs.limit`. A page that cannot be
+    /// read comes back with its URL only. Only cancellation throws.
+    func fetch(_ urls: [URL]) async throws -> [ReferencePage]
+}
+
+public enum ReferenceURLs {
+    public static let limit = 10
+
+    public static func distinct(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return Array(urls.filter { seen.insert($0.absoluteString).inserted }.prefix(limit))
+    }
+}
+
+public struct ReferenceFetcher: ReferenceReading {
     private let transport: @Sendable (URLRequest) async throws -> ReferenceHTTPResponse
     public init(transport: @escaping @Sendable (URLRequest) async throws -> ReferenceHTTPResponse) { self.transport = transport }
     public init() {
@@ -54,12 +71,10 @@ public struct ReferenceFetcher: Sendable {
     }
 
     public func fetch(_ urls: [URL]) async throws -> [ReferencePage] {
-        var seen = Set<String>()
         var pages: [ReferencePage] = []
-        for url in urls where seen.insert(url.absoluteString).inserted {
+        for url in ReferenceURLs.distinct(urls) {
             try Task.checkCancellation()
             pages.append(try await fetch(url))
-            if pages.count == 10 { break }
         }
         return pages
     }

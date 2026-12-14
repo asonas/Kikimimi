@@ -1,4 +1,5 @@
 import RecorderCore
+import RecorderSummary
 import SwiftUI
 
 struct SummaryPane: View {
@@ -6,6 +7,8 @@ struct SummaryPane: View {
     @AppStorage("settings.selectedPane") private var selectedPane = SettingsPane.recording.rawValue
     @State private var key = ""
     @State private var jevKey = ""
+    /// Where `claude` is, looked for when the pane opens and when asked: an app has no shell to search a PATH with.
+    @State private var claudeCode = ClaudeCodeLocator.find()
     private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
     private var chatContents: String { SendContents.phrase(.chat, env.settings.settings) }
     /// The line under the settings names the main things a summary sends; the earlier summary is another recording's.
@@ -46,14 +49,16 @@ struct SummaryPane: View {
                     "収録中に入力したURLのページを、要約の直前に取得します。",
                     "チャットでは、質問に貼ったURLのページを、質問を送る前に取得します。",
                     "ログインが必要なページは取得できません。",
+                    "「ページの読み方」でClaude Codeを選ぶと、claudeコマンドをヘッドレスで動かして読みます。使える道具はWebFetchだけで、利用者の設定やCLAUDE.mdは読み込ませません。",
                 ])
             }) {
-                SettingsRow("URLの内容を取得する", description: "要約では入力したURL、チャットでは質問に貼ったURLのページも、本文を送ります。") {
+                SettingsRow("URLの内容を取得する", description: "要約では入力したURL、チャットでは質問に貼ったURLのページも、内容を送ります。") {
                     Toggle("URLの内容を取得する", isOn: Binding(
                         get: { env.settings.settings.fetchReferenceURLs },
                         set: { env.settings.settings.fetchReferenceURLs = $0 }))
                         .labelsHidden().toggleStyle(.switch)
                 }
+                if env.settings.settings.fetchReferenceURLs { referenceReaderRows }
             }
             Text(env.settings.settings.autoSummarizeAndExport
                  ? "文字起こしが終わると、\(summaryHeadline)をOpenAIへ送ります。"
@@ -64,8 +69,62 @@ struct SummaryPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
                 .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
         }
-        .task { env.summaryCredentials.refresh(); env.jevCredentials.refresh(); await env.chatGPT.refresh() }
+        .task {
+            claudeCode = ClaudeCodeLocator.find()
+            env.summaryCredentials.refresh(); env.jevCredentials.refresh(); await env.chatGPT.refresh()
+        }
         .onDisappear { key = ""; jevKey = "" }
+    }
+
+    private var referenceReaderRows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsDivider()
+            SettingsRow("ページの読み方", description: referenceReaderDescription) {
+                Picker("ページの読み方", selection: Binding(
+                    get: { env.settings.settings.referenceReader }, set: { env.settings.settings.referenceReader = $0 })) {
+                    ForEach(ReferenceReader.choices, id: \.self) { reader in
+                        Text(Self.name(of: reader)).tag(reader).disabled(reader.claudeCodeModel != nil && claudeCode == nil)
+                    }
+                }
+                .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
+            }
+            if let status = claudeCodeStatus {
+                HStack(spacing: 12) {
+                    Text(status.text).kikimimiText(.small)
+                        .foregroundStyle(status.problem ? KikimimiColor.danger : KikimimiColor.secondary)
+                        .textSelection(.enabled)
+                    Button("もう一度探す") { claudeCode = ClaudeCodeLocator.find() }.buttonStyle(KikimimiButtonStyle.text).fixedSize()
+                }
+                .padding(.horizontal, 16).padding(.bottom, 16)
+            }
+        }
+    }
+
+    private static func name(of reader: ReferenceReader) -> String {
+        switch reader {
+        case .direct: "そのまま取得"
+        case .claudeCode(.haiku): "Claude Code（Haiku）"
+        case .claudeCode(.sonnet): "Claude Code（Sonnet）"
+        case .claudeCode(.opus): "Claude Code（Opus）"
+        }
+    }
+
+    private var referenceReaderDescription: String {
+        switch env.settings.settings.referenceReader {
+        case .direct: "このMacからURLへ直接アクセスし、ページの文字の先頭約6,000字を使います。"
+        case .claudeCode:
+            "Claude Codeがページを読み、日本語の要約を作ります。URLとページの内容はAnthropicへ送られ、録音の内容は送られません。"
+                + "ページの内容やモデルによって、1ページに数十秒かかることがあります。Haiku、Sonnet、Opusの順に、費用が増えます。"
+        }
+    }
+
+    /// What to say about `claude` while it matters: when it is chosen, or when there is none to choose. Nil otherwise.
+    private var claudeCodeStatus: (text: String, problem: Bool)? {
+        let chosen = env.settings.settings.referenceReader.claudeCodeModel != nil
+        if let claudeCode { return chosen ? ("claudeコマンド: \(claudeCode.path)", false) : nil }
+        let searched = "~/.local/bin、miseのインストール先、Homebrewを探しました。"
+        return chosen ? ("claudeコマンドが見つからないため、URLのページは読めません。「そのまま取得」に戻すか、Claude Codeをインストールしてください。\(searched)", true)
+                      : ("Claude Codeを選ぶには、claudeコマンドが必要です。\(searched)", false)
     }
 
     private var consentSection: some View {
@@ -112,8 +171,11 @@ struct SummaryPane: View {
     private var costNote: String {
         let settings = env.settings.settings
         let base = usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。"
-        let note = base + "\n要約は、論点マップのために同じ内容をもう一度送るため、使う量が増えます。"
+        var note = base + "\n要約は、論点マップのために同じ内容をもう一度送るため、使う量が増えます。"
             + "\nチャットは、質問のたびに録音の内容を送るため、使う量が増えます。"
+        if settings.fetchReferenceURLs, settings.referenceReader != .direct {
+            note += "\nURLをClaude Codeで読むと、Claude Codeの利用上限も使います。"
+        }
         guard settings.liveSummary else { return note }
         return note + "\n" + (settings.liveSummaryJudge == .jev ? "録音中の要約には、Jevの利用料金もかかります。" : "録音中の要約には、Decisions APIの利用料金もかかります。")
     }
@@ -121,6 +183,7 @@ struct SummaryPane: View {
     private var sendingLines: [String] {
         let settings = env.settings.settings
         return ["送るのは\(sendContents)です。", "チャットでは、質問のたびに\(chatContents)を送ります。"]
+            + [SendContents.readerNote(.summary, settings), SendContents.readerNote(.chat, settings)].compactMap { $0 }
             + (settings.liveSummary ? ["録音中は「その場で要約する」で、操作なしで送ります。"] : [])
             + (settings.fetchReferenceURLs
                ? ["入力したURLのページは、要約の直前に取得します。", "質問に貼ったURLのページは、質問を送る前に取得します。"] : [])

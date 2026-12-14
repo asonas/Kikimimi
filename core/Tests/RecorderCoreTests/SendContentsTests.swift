@@ -39,3 +39,43 @@ func aChatDoesNotSendTheEarlierSummaryWhateverTheSetting(on: Bool) {
     value.includeEarlierSummary = on
     #expect(SendContents.phrase(.chat, value) == SendContents.phrase(.chat, settings(fetchesPages: true)))
 }
+
+private func settings(reader: ReferenceReader, fetchesPages: Bool = true) -> Settings {
+    var value = settings(fetchesPages: fetchesPages)
+    value.referenceReader = reader
+    return value
+}
+
+@Test func readingDirectlyChangesNothingInWhatIsSent() {
+    for purpose in [SendPurpose.summary, .chat] {
+        #expect(SendContents.phrase(purpose, settings(reader: .direct)) == SendContents.phrase(purpose, settings(fetchesPages: true)))
+        #expect(SendContents.readerNote(purpose, settings(reader: .direct)) == nil)
+    }
+}
+
+@Test func aSummaryReadByClaudeCodeSendsADigestInsteadOfTheBody() {
+    let phrase = SendContents.phrase(.summary, settings(reader: .claudeCode(.haiku)))
+    #expect(phrase == "文字起こし、収録中のメモ、入力したURLとClaude Codeで読んだページの要約、用語集のうちこの録音に出てくる語とそのメモ")
+    #expect(!phrase.contains("本文"))
+}
+
+@Test func aChatReadByClaudeCodeSendsADigestInsteadOfTheBody() {
+    let phrase = SendContents.phrase(.chat, settings(reader: .claudeCode(.sonnet)))
+    #expect(phrase.hasSuffix("質問に貼ったURLのページの要約"))
+    #expect(!phrase.contains("本文"))
+}
+
+@Test(arguments: [SendPurpose.summary, .chat], ReferenceReader.choices.dropFirst())
+func claudeCodeNamesAnthropicAsASecondDestinationAndKeepsTheRecordingToItself(_ purpose: SendPurpose, _ reader: ReferenceReader) throws {
+    let note = try #require(SendContents.readerNote(purpose, settings(reader: reader)))
+    #expect(note.contains("Anthropic"))
+    #expect(note.contains("URL"))
+    #expect(note.contains("録音の内容は送りません"))
+}
+
+@Test(arguments: [SendPurpose.summary, .chat], ReferenceReader.choices)
+func withFetchingOffNoReaderSendsAnything(_ purpose: SendPurpose, _ reader: ReferenceReader) {
+    let off = settings(reader: reader, fetchesPages: false)
+    #expect(SendContents.readerNote(purpose, off) == nil)
+    #expect(SendContents.phrase(purpose, off) == SendContents.phrase(purpose, settings(fetchesPages: false)))
+}

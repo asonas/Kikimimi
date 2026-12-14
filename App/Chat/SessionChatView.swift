@@ -165,8 +165,11 @@ struct SessionChatView: View {
             }
             HStack(spacing: 12) {
                 // Under the field at all times, so that whoever agreed under older wording still sees what a question sends
-                Text("質問のたびに、\(SendContents.phrase(.chat, env.settings.settings))をOpenAIへ送信します。")
-                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("質問のたびに、\(SendContents.phrase(.chat, env.settings.settings))をOpenAIへ送信します。")
+                    if let note = SendContents.readerNote(.chat, env.settings.settings) { Text(note) }
+                }
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 Spacer()
                 if !chat.exchanges.isEmpty || chat.pending != nil {
                     Button("チャットを消す") { confirmingClear = true }.buttonStyle(KikimimiButtonStyle.dangerText)
