@@ -245,7 +245,7 @@ private func steps(_ turn: LiveChatTurn) -> [AgentToolCall] {
 
     rig.chat.stop()
     #expect(rig.turn(0).phase == .finished)
-    let disconnecting = Task { await rig.chat.disconnect() }
+    let disconnecting = rig.chat.disconnect()
     rig.notes.gate.open()
     await disconnecting.value
     await rig.chat.settle()
@@ -438,11 +438,13 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     await waitUntil { rig.agents.made.first?.messages.count == 1 }
     rig.send("二つ目")
 
-    await rig.chat.disconnect()
-    await rig.chat.disconnect()
-
+    let first = rig.chat.disconnect()
     let reason = "Claude Codeとのチャットを終えました"
+    // Cut before it returns: nothing in between can ask the agent again
     #expect(rig.chat.turns.map(\.phase) == [.failed(reason), .failed(reason)])
+    await first.value
+    await rig.chat.disconnect().value
+
     #expect(rig.notes.memos == ["一つ目", "二つ目"])
     #expect(rig.agent.shutdownCount == 1)
     #expect(rig.agent.messages.count == 1)
@@ -494,6 +496,25 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(try await rig.records() == records)
     #expect(rig.notes.memos == ["終わる前の質問"])
     #expect(rig.chat.turns.isEmpty)
+}
+
+@Test @MainActor func endingWaitsForAnAgentADisconnectIsStillShuttingDown() async throws {
+    let rig = try await Rig(); defer { rig.cleanUp() }
+    rig.agents.shutdownGate = Gate()
+    rig.send("同意を取り消す前の質問")
+    await waitUntil { rig.agents.made.first?.messages.count == 1 }
+    rig.chat.disconnect()
+    await waitUntil { rig.agent.shutdownCount == 1 }
+
+    var ended = false
+    let ending = Task { await rig.chat.end(); ended = true }
+    try await Task.sleep(for: .milliseconds(50))
+    // The app would quit here with Claude Code still running
+    #expect(!ended)
+    rig.agents.shutdownGate.open()
+    await ending.value
+    #expect(ended)
+    #expect(rig.chat.ref == nil)
 }
 
 @Test @MainActor func anInputThatCannotBeWrittenIsKeptAsAMemoWhateverTheAgentSays() async throws {

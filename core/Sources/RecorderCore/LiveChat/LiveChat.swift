@@ -35,6 +35,8 @@ public final class LiveChat {
     /// so waiting for it is waiting for every write.
     @ObservationIgnored private var writes: Task<Void, Never>?
     @ObservationIgnored private var ending: Task<Void, Never>?
+    /// Agents a `disconnect` let go that may still be shutting down, so quitting does not leave one running.
+    @ObservationIgnored private var leaving: [Task<Void, Never>] = []
 
     /// `agent` makes the agent when the first input needs one, and again after `disconnect`; nil when the chat may not
     /// send (no consent, no `claude`). `keep` adds a note to the recording and says whether it was saved.
@@ -83,23 +85,37 @@ public final class LiveChat {
         advance()
     }
 
-    /// Consent withdrawn or the agent's settings changed: stops every open input, keeps each as a note, ends the agent.
-    /// The turns stay on screen; the next input makes a new agent, which is given the recording from the start.
-    public func disconnect() async {
-        let (agent, written) = cut()
-        await written?.value
-        await agent?.shutdown()
-    }
-
-    /// The recording is stopping or the app is quitting: as `disconnect`, then forgets the recording. Returns once the
-    /// notes are written and the agent has gone. Safe to call more than once and from more than one caller.
-    public func end() async {
-        if let ending { return await ending.value }
-        guard let ref else { return }
+    /// Consent withdrawn or the chat switched off: stops every open input, keeps each as a note, ends the agent. The cut
+    /// is made before this returns, so nothing more is asked of that agent, whatever was already on its way. The task
+    /// finishes once the notes are written and the agent has gone; `end` waits for it too. The turns stay on screen;
+    /// the next input makes a new agent, which is given the recording from the start.
+    @discardableResult
+    public func disconnect() -> Task<Void, Never> {
         let (agent, written) = cut()
         let task = Task {
             await written?.value
             await agent?.shutdown()
+        }
+        leaving.append(task)
+        return task
+    }
+
+    /// The recording is stopping or the app is quitting: as `disconnect`, then forgets the recording. Returns once the
+    /// notes are written and every agent this chat let go has gone. Safe to call more than once and from more than one
+    /// caller.
+    public func end() async {
+        if let ending { return await ending.value }
+        let leaving = self.leaving
+        guard let ref else {
+            for task in leaving { await task.value }
+            return
+        }
+        let (agent, written) = cut()
+        let task = Task {
+            await written?.value
+            await agent?.shutdown()
+            for task in leaving { await task.value }
+            self.leaving.removeFirst(min(leaving.count, self.leaving.count))
             // A later recording may have begun meanwhile
             guard self.ref == ref else { return }
             self.ref = nil; snapshot = nil; turns = []; draft = ""; pages = [:]; exchanges = []; ending = nil
