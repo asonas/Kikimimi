@@ -88,8 +88,8 @@ struct KikimimiSegmentedChoice<Value: Hashable>: View {
 
     private var choice: some View {
         HStack(spacing: compact ? 2 : 4) {
-            ForEach(options, id: \.0) { value, label in
-                Button(label) { selection = value }
+            ForEach(options, id: \.0) { value, title in
+                Button(title) { selection = value }
                     .buttonStyle(SegmentStyle(selected: selection == value, compact: compact))
                     .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
