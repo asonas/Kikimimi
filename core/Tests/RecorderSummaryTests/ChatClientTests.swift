@@ -46,7 +46,7 @@ private let unusedFetcher = ReferenceFetcher { _ in
 }
 
 private func client(_ sent: Sent, status: Int = 200, body: Data = sse(["回答"]), fetchesPages: Bool = true,
-                    fetcher: ReferenceFetcher = unusedFetcher) -> ChatClient {
+                    fetcher: any ReferenceReading = unusedFetcher) -> ChatClient {
     ChatClient(model: "gpt-test", tokenSource: Token(), fetchesPages: fetchesPages, responses: ResponsesClient { request in
         sent.append(request)
         return SummaryHTTPResponse(status: status, body: AsyncThrowingStream { continuation in
@@ -410,6 +410,31 @@ private func pageFetcher(_ requested: Requested, pages: [String: (status: Int, h
 
     #expect(pages == [ChatPage(url: spec, title: "仕様", text: "本文"), ChatPage(url: gone)])
     #expect(requested.all == [spec, gone])
+}
+
+private final class ReadURLs: ReferenceReading, @unchecked Sendable {
+    private let lock = NSLock()
+    private var read: [URL] = []
+    var urls: [URL] { lock.withLock { read } }
+    func fetch(_ urls: [URL]) async throws -> [ReferencePage] {
+        lock.withLock { read += urls }
+        return urls.map { ReferencePage(url: $0, title: "要約", text: "digest of \($0.lastPathComponent)") }
+    }
+}
+
+@Test func theChatReadsPagesWithWhicheverReaderItWasGiven() async throws {
+    let reader = ReadURLs()
+    let urls = [URL(string: "https://example.com/spec")!, URL(string: "https://example.com/b")!]
+    let pages = try await client(Sent(), fetcher: reader).fetch(urls)
+    #expect(pages == urls.map { ChatPage(url: $0, title: "要約", text: "digest of \($0.lastPathComponent)") })
+    #expect(reader.urls == urls)
+}
+
+@Test func withFetchingOffTheReaderIsNeverAsked() async throws {
+    let reader = ReadURLs()
+    let urls = [URL(string: "https://example.com/spec")!]
+    #expect(try await client(Sent(), fetchesPages: false, fetcher: reader).fetch(urls) == urls.map { ChatPage(url: $0) })
+    #expect(reader.urls.isEmpty)
 }
 
 @Test func withFetchingOffNothingIsRequestedAndThePagesComeBackWithTheirURLOnly() async throws {

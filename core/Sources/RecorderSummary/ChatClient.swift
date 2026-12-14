@@ -8,11 +8,11 @@ public struct ChatClient: ChatResponder {
     private let tokenSource: any BearerTokenSource
     private let fetchesPages: Bool
     private let responses: ResponsesClient
-    private let fetcher: ReferenceFetcher
+    private let fetcher: any ReferenceReading
 
     /// `fetchesPages` has no default: forgetting it would read pages the user switched off.
     public init(model: String, tokenSource: any BearerTokenSource, fetchesPages: Bool,
-                responses: ResponsesClient = ResponsesClient(), fetcher: ReferenceFetcher = ReferenceFetcher()) {
+                responses: ResponsesClient = ResponsesClient(), fetcher: any ReferenceReading = ReferenceFetcher()) {
         self.model = model; self.tokenSource = tokenSource; self.fetchesPages = fetchesPages
         self.responses = responses; self.fetcher = fetcher
     }
