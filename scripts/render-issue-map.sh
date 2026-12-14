@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Renders the in-app 論点マップ (App/Main/IssueMapView.swift) to PNGs so it can be looked at without building the app:
 # whole maps of the 18-node and the ~60-node fixture, and the viewports a user sees first (the mini window's summary card,
-# a larger window), in light and dark, at a few zoom levels. Exits 1 if a card's text is taller than the card.
+# a larger window), in light and dark, at a few zoom levels, and the card's content and the larger window's content as
+# the app draws them. Exits 1 if a card's text is taller than the card, or if the map does not scroll to the newest card
+# as it should: on opening, as it grows, until the user scrolls, and on 新しい論点へ.
 #
 #   scripts/render-issue-map.sh <output-dir>
 #
@@ -44,7 +46,8 @@ xcrun actool App/Assets.xcassets \
 
 swiftc -swift-version 6 -target arm64-apple-macos15.0 -I "$bin" -I "$bin/Modules" \
   -o "$app/Contents/MacOS/render-issue-map" \
-  scripts/render-issue-map/main.swift App/Main/IssueMapView.swift App/Design/KikimimiTheme.swift "${objects[@]}"
+  scripts/render-issue-map/main.swift App/Main/IssueMapView.swift App/Main/LiveSummaryContent.swift \
+  App/Design/KikimimiButtons.swift App/Design/KikimimiTheme.swift "${objects[@]}"
 
 "$app/Contents/MacOS/render-issue-map" core/Tests/RecorderCoreTests/Fixtures "$out"
 echo "PNGs: $out"

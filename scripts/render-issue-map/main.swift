@@ -1,4 +1,5 @@
 import AppKit
+import Observation
 import RecorderCore
 import SwiftUI
 
@@ -149,6 +150,231 @@ if let large = fixtures.last {
     withExtendedLifetime(window) {}
 }
 
+// MARK: - The recording window's card and the larger window
+
+/// The scroll view SwiftUI draws a ScrollView with, to read where it is scrolled to.
+@MainActor func scrollView(in view: NSView) -> NSScrollView? {
+    if let scroll = view as? NSScrollView { return scroll }
+    for child in view.subviews { if let found = scrollView(in: child) { return found } }
+    return nil
+}
+
+var failures = 0
+func near(_ a: CGPoint, _ b: CGPoint) -> Bool { abs(a.x - b.x) < 2 && abs(a.y - b.y) < 2 }
+@MainActor func check(_ ok: Bool, _ what: String) {
+    print((ok ? "ok   " : "FAIL ") + what)
+    if !ok { failures += 1 }
+}
+
+/// What the card holds below its header, at the size the mini window gives it, drawn the way the card draws it: on
+/// `paper`, in a rounded card, on the window's `surface`.
+struct CardHarness: View {
+    let graph: IssueGraph
+    let display: LiveSummaryDisplay
+    let size: CGSize
+
+    var body: some View {
+        LiveSummaryContent(graph: graph, display: .constant(display), openLarge: {})
+            .frame(width: size.width, height: size.height)
+            .padding(12)
+            .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+            .padding(8)
+            .foregroundStyle(KikimimiColor.ink)
+            .background(KikimimiColor.surface)
+    }
+}
+
+let shownAt = Date(timeIntervalSince1970: 1_800_000_000)
+for fixture in fixtures {
+    for (schemeName, scheme) in schemes {
+        for (modeName, display) in [("outline", LiveSummaryDisplay.outline), ("map", .map)] {
+            // 300 is the card with room to spare; 190 is what the default window leaves the points of the card
+            for height: CGFloat in [300, 190] {
+                let size = CGSize(width: 364, height: height)
+                let (hosting, window) = hosted(CardHarness(graph: fixture.graph, display: display, size: size),
+                                               size: CGSize(width: size.width + 40, height: size.height + 40), scheme: scheme)
+                try snapshot(hosting, after: 0.3, to: "card-\(modeName)-\(fixture.name)-h\(Int(height))-\(schemeName)")
+                if display == .map, let scroll = scrollView(in: hosting) {
+                    // The card draws the map at 0.8 and opens at its newest card
+                    let layout = IssueCanvas.layout(fixture.graph, metrics: .app)
+                    let content = CGSize(width: IssueMapContent.width(of: layout) * 0.8 + 2 * IssueMapView.margin,
+                                         height: IssueMapContent.height(of: layout) * 0.8 + 2 * IssueMapView.margin + IssueMapView.controlsClearance)
+                    if let newest = IssueMapFollow.newestCard(of: fixture.graph, in: layout) {
+                        let want = IssueMapFollow.offset(centering: newest.frame, scale: 0.8, margin: IssueMapView.margin,
+                                                         content: content, viewport: scroll.contentView.bounds.size)
+                        check(near(scroll.contentView.bounds.origin, want),
+                              "card opens at the newest card (\(newest.id.rawValue)) of \(fixture.name) at \(Int(height)): want \(want), got \(scroll.contentView.bounds.origin)")
+                    }
+                }
+                withExtendedLifetime(window) {}
+            }
+        }
+    }
+}
+// A summary that has a map without a node: both modes say so
+for (modeName, display) in [("outline", LiveSummaryDisplay.outline), ("map", .map)] {
+    let size = CGSize(width: 364, height: 190)
+    let (hosting, window) = hosted(CardHarness(graph: .blank, display: display, size: size),
+                                   size: CGSize(width: size.width + 40, height: size.height + 40), scheme: .light)
+    try snapshot(hosting, after: 0.3, to: "card-\(modeName)-blank-light")
+    withExtendedLifetime(window) {}
+}
+
+struct WindowHarness: View {
+    let graph: IssueGraph?
+    var state: LiveSummaryState = .waiting
+    var body: some View {
+        LiveIssueMapPanel(graph: graph, state: state, updatedAt: shownAt)
+            .frame(width: 968, height: 700)
+            .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
+    }
+}
+
+for fixture in fixtures {
+    for (schemeName, scheme) in schemes {
+        let (hosting, window) = hosted(WindowHarness(graph: fixture.graph), size: CGSize(width: 968, height: 700), scheme: scheme)
+        try snapshot(hosting, after: 0.4, to: "livewindow-\(fixture.name)-\(schemeName)")
+        // The window opens at the newest card: the map starts scrolled to it
+        if fixture.name == "large", let scroll = scrollView(in: hosting) {
+            let layout = IssueCanvas.layout(fixture.graph, metrics: .app)
+            let scale = min((968 - 32 - 2 * IssueMapView.margin) / IssueMapContent.width(of: layout), 1.5)
+            let content = CGSize(width: IssueMapContent.width(of: layout) * scale + 2 * IssueMapView.margin,
+                                 height: IssueMapContent.height(of: layout) * scale + 2 * IssueMapView.margin + IssueMapView.controlsClearance)
+            // The panel's header and failure line sit above the map, so the map's own viewport is shorter than the window
+            let viewport = scroll.contentView.bounds.size
+            if let newest = IssueMapFollow.newestCard(of: fixture.graph, in: layout) {
+                let want = IssueMapFollow.offset(centering: newest.frame, scale: scale, margin: IssueMapView.margin,
+                                                 content: content, viewport: viewport)
+                let got = scroll.contentView.bounds.origin
+                check(near(got, want),
+                      "window opens at the newest card (\(newest.id.rawValue)): want \(want), got \(got)")
+            }
+        }
+        withExtendedLifetime(window) {}
+    }
+}
+do {
+    let large = fixtures[1].graph
+    let states: [(String, IssueGraph?, LiveSummaryState)] = [
+        ("empty", nil, .waiting), ("blank", .blank, .waiting),
+        ("updating", large, .updating), ("failed", large, .failed("通信できませんでした")), ("failed-empty", nil, .failed("通信できませんでした")),
+    ]
+    for (name, graph, state) in states {
+        let (hosting, window) = hosted(WindowHarness(graph: graph, state: state), size: CGSize(width: 968, height: 700), scheme: .light)
+        try snapshot(hosting, after: 0.3, to: "livewindow-\(name)-light")
+        withExtendedLifetime(window) {}
+    }
+}
+
+// MARK: - Following the newest card
+
+/// The reply a live summary's model gives when `topics` are new to the map: their nodes, in the fixture's order, and the
+/// edges that reach them. `IssueGraph.parse(_:extending:)` appends these at the end of the map it is given.
+func reply(adding topics: Set<String>, from data: Data) throws -> Data {
+    let object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let nodes = (object["nodes"] as! [[String: Any]]).filter {
+        topics.contains($0["id"] as! String) || topics.contains($0["topic"] as? String ?? "")
+    }
+    let ids = Set(nodes.map { $0["id"] as! String })
+    let edges = (object["edges"] as! [[String: Any]]).filter { ids.contains($0["from"] as! String) || ids.contains($0["to"] as! String) }
+    return try JSONSerialization.data(withJSONObject: ["nodes": nodes, "edges": edges])
+}
+
+/// The graph a live summary holds, which the harness swaps for a longer one while the map is on screen.
+@MainActor @Observable final class Stage {
+    var graph: IssueGraph
+    init(_ graph: IssueGraph) { self.graph = graph }
+}
+
+struct StagedMap: View {
+    let stage: Stage
+    var body: some View {
+        IssueMapView(graph: stage.graph, initialZoom: .scale(0.8)).background(KikimimiColor.paper)
+    }
+}
+
+/// A scroll by the trackpad, from began to ended, handed to the scroll view as AppKit would hand it.
+@MainActor func userScroll(_ scroll: NSScrollView, dy: Int32) {
+    for phase in [1, 2, 2, 4] as [Int64] {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: phase == 4 ? 0 : dy, wheel2: 0, wheel3: 0) else { continue }
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+        if let ns = NSEvent(cgEvent: event) { scroll.scrollWheel(with: ns) }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+    }
+}
+
+if fixtures.count > 1 {
+    let data = try Data(contentsOf: fixturesDirectory.appendingPathComponent("issue-graph-large.json"))
+    // The map without two topics, then the map the live merge makes of it: the two topics' nodes come last, so the newest
+    // card is in a topic's block, in the middle of the map, and not in the group of what no question reaches at its foot.
+    let earlier = try earlierGraph(of: data, without: ["t6", "t7"])
+    let grown = try IssueGraph.parse(reply(adding: ["t6", "t7"], from: data), extending: earlier)
+    let size = CGSize(width: 364, height: 190)
+    func expected(_ graph: IssueGraph, viewport: CGSize) -> (id: String, point: CGPoint)? {
+        let layout = IssueCanvas.layout(graph, metrics: .app)
+        guard let card = IssueMapFollow.newestCard(of: graph, in: layout) else { return nil }
+        let content = CGSize(width: IssueMapContent.width(of: layout) * 0.8 + 2 * IssueMapView.margin,
+                             height: IssueMapContent.height(of: layout) * 0.8 + 2 * IssueMapView.margin + IssueMapView.controlsClearance)
+        return (card.id.rawValue, IssueMapFollow.offset(centering: card.frame, scale: 0.8, margin: IssueMapView.margin,
+                                                         content: content, viewport: viewport))
+    }
+    for (schemeName, scheme) in schemes {
+        let stage = Stage(earlier)
+        let (hosting, window) = hosted(StagedMap(stage: stage), size: size, scheme: scheme)
+        try snapshot(hosting, after: 0.5, to: "follow-1-first-\(schemeName)")
+        guard let scroll = scrollView(in: hosting) else { check(false, "found the map's scroll view"); continue }
+        let viewport = scroll.contentView.bounds.size
+        func at(_ graph: IssueGraph, _ what: String) {
+            guard let want = expected(graph, viewport: viewport) else { return check(false, "\(what): the graph has a card") }
+            let got = scroll.contentView.bounds.origin
+            check(near(got, want.point), "\(what) (\(want.id)): want \(want.point), got \(got)")
+        }
+        at(earlier, "first appearance is at the newest card")
+
+        stage.graph = grown
+        try snapshot(hosting, after: 1.2, to: "follow-2-grown-\(schemeName)")
+        at(grown, "a new card is followed")
+        let layout = IssueCanvas.layout(grown, metrics: .app)
+        if let newest = IssueMapFollow.newestCard(of: grown, in: layout), let unlinked = layout.blocks.last(where: { $0.topic == nil }) {
+            check(newest.frame.y < unlinked.frame.y, "the newest card (\(newest.id.rawValue)) is in a topic's block, above the group of what no question reaches")
+        }
+
+        // The user takes over: scrolls up, and the map stays where they put it when it grows again (the map as it was,
+        // then the map as it is: a shrink is not followed either way, so the grow is what shows)
+        userScroll(scroll, dy: 120)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        let moved = scroll.contentView.bounds.origin
+        check(!near(moved, expected(grown, viewport: viewport)?.point ?? .zero), "a scroll by the user moved the map: \(moved)")
+        stage.graph = earlier
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        let shorter = scroll.contentView.bounds.origin
+        stage.graph = grown
+        try snapshot(hosting, after: 1.2, to: "follow-3-scrolled-away-\(schemeName)")
+        let after = scroll.contentView.bounds.origin
+        check(near(after, shorter), "a map the user scrolled is not followed: stayed at \(shorter), now \(after)")
+
+        // 新しい論点へ is the left end of the control bar, which sits in the bottom right corner: click a little left of
+        // the three zoom buttons (22 wide, 2 apart) and the bar's padding
+        let click = CGPoint(x: size.width - 6 - 2 - 3 * 22 - 3 * 2 - 20, y: size.height - 6 - 2 - 10)
+        // A click reaches a SwiftUI button only in a window that is key: put it far off the screens first
+        window.setFrameOrigin(CGPoint(x: -30000, y: -30000))
+        window.makeKeyAndOrderFront(nil)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            if let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: click.x, y: size.height - click.y), modifierFlags: [],
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                window.sendEvent(event)
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        try snapshot(hosting, after: 1.2, to: "follow-4-jumped-\(schemeName)")
+        at(grown, "新しい論点へ jumps to the newest card")
+        withExtendedLifetime(window) {}
+    }
+}
+
 // The card's own text, at the width the card gives it, against the height the layout estimated. A card whose text is
 // taller than its frame clips it; one much shorter wastes a viewport's few lines.
 var overflowing = 0
@@ -170,4 +396,4 @@ for fixture in fixtures {
     }
 }
 print("cards: \(slack.count), overflowing: \(overflowing), spare height min \(slack.min() ?? 0) max \(slack.max() ?? 0) pt")
-exit(overflowing == 0 ? 0 : 1)
+exit(overflowing == 0 && failures == 0 ? 0 : 1)
