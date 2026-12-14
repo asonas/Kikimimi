@@ -74,7 +74,7 @@ struct MainWindowView: View {
             Group {
                 if navigation.section == .settings {
                     SettingsPaneDetail(env: env, pane: SettingsPane(rawValue: selectedPane) ?? .recording)
-                        .modifier(SettingsRefresh(env: env, refreshesCalendar: false))
+                        .modifier(SettingsRefresh(env: env))
                 } else {
                     switch navigation.detail {
                     case .event(let event):
@@ -119,10 +119,6 @@ struct MainWindowView: View {
         }
         .toolbarBackground(KikimimiColor.paper, for: .windowToolbar)
         .toolbarBackground(.visible, for: .windowToolbar)
-        .task { refreshCalendar() }
-        .onChange(of: env.settings.settings.calendarIDs) { _, _ in refreshCalendar() }
-        .onReceive(NotificationCenter.default.publisher(for: LiveCalendar.changedNotification).receive(on: RunLoop.main)) { _ in refreshCalendar() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshCalendar() }
         .task {
             await env.launched.value
             while !Task.isCancelled {
@@ -328,7 +324,6 @@ struct MainWindowView: View {
     private func job(for session: SessionListing) -> TranscriptionJobState? {
         env.transcription.jobs.first { $0.id == session.id }?.state
     }
-    private func refreshCalendar() { env.calendar.refresh(calendars: env.settings.settings.calendarIDs) }
     private func refresh() async {
         do {
             let value = try await env.store.list()

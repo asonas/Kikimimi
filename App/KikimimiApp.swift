@@ -45,38 +45,65 @@ private struct LaunchIcon: View {
     @Environment(\.dismissWindow) private var dismissWindow
     private var status: AppStatus { env.status }
     var body: some View {
-        Image(systemName: symbol)
-            .renderingMode(.original)
-            .foregroundStyle(iconColor)
-            .overlay(alignment: .topTrailing) {
-                if case .recording(_, trackProblem: true) = status {
-                    Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -2)
-                }
+        Group {
+            if !env.recordingPrompts.isEmpty {
+                Text("録音しますか？")
+                    .accessibilityLabel("Kikimimi、予定が始まりました。録音しますか？")
+                    .help("予定と録音する音声を確認")
+            } else {
+                Image(systemName: symbol)
+                    .renderingMode(.original)
+                    .foregroundStyle(iconColor)
+                    .overlay(alignment: .topTrailing) {
+                        if case .recording(_, trackProblem: true) = status {
+                            Circle().fill(.orange).frame(width: 6, height: 6).offset(x: 3, y: -2)
+                        }
+                    }
+                    .accessibilityLabel("Kikimimi: \(status.description)")
+                    .help(status.description)
             }
-            .accessibilityLabel("Kikimimi: \(status.description)")
-            .help(status.description)
-            .onChange(of: env.recorder.phase) { old, new in
-                guard !AppDelegate.isHeadless, case .recording(let recording) = old else { return }
-                if case .recording = new { return }
-                env.navigation.showSession(recording.ref)
-                env.recorderWindows.recordingEnded()
+        }
+        .onChange(of: env.settings.settings.calendarIDs, initial: true) { _, _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: LiveCalendar.changedNotification)
+            .receive(on: RunLoop.main)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in refreshCalendar() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in refreshCalendar() }
+        .onChange(of: env.calendar.prompts.events, initial: true) { _, events in
+            if case .recording = env.recorder.phase {
+                for event in events { env.calendar.dismissPrompt(event) }
             }
-            .task {
-                guard !AppDelegate.isHeadless else { return }
-                AppDelegate.showMainWindow = {
-                    openWindow(id: "main")
-                    env.recorderWindows.frontMain()
-                    NSApp.activate(ignoringOtherApps: true)
-                }
-                env.recorderWindows.openMini = { openWindow(id: "mini-recorder") }
-                env.recorderWindows.closeMini = { dismissWindow(id: "mini-recorder") }
-                AppDelegate.showMainWindow?()
-                await env.launched.value
-                if !env.readiness.readiness.canRecord { env.navigation.showSetup() }
-                #if DEBUG
-                if ProcessInfo.processInfo.environment["IR_SHOW_SETUP"] == "1" { env.navigation.showSetup() }
-                #endif
+        }
+        .onChange(of: env.recorder.phase) { old, new in
+            if case .recording = new {
+                for event in env.calendar.prompts.events { env.calendar.dismissPrompt(event) }
             }
+            guard !AppDelegate.isHeadless, case .recording(let recording) = old else { return }
+            if case .recording = new { return }
+            env.navigation.showSession(recording.ref)
+            env.recorderWindows.recordingEnded()
+        }
+        .task {
+            guard !AppDelegate.isHeadless, AppDelegate.showMainWindow == nil else { return }
+            AppDelegate.showMainWindow = {
+                openWindow(id: "main")
+                env.recorderWindows.frontMain()
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            env.recorderWindows.openMini = { openWindow(id: "mini-recorder") }
+            env.recorderWindows.closeMini = { dismissWindow(id: "mini-recorder") }
+            AppDelegate.showMainWindow?()
+            await env.launched.value
+            if !env.readiness.readiness.canRecord { env.navigation.showSetup() }
+            #if DEBUG
+            if ProcessInfo.processInfo.environment["IR_SHOW_SETUP"] == "1" { env.navigation.showSetup() }
+            #endif
+        }
+    }
+
+    private func refreshCalendar() {
+        guard !AppDelegate.isHeadless else { return }
+        env.calendar.refresh(calendars: env.settings.settings.calendarIDs)
     }
 
     private var symbol: String {
