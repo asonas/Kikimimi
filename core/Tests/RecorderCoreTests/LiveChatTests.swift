@@ -517,6 +517,19 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(rig.chat.ref == nil)
 }
 
+@Test @MainActor func everyLinkInALongInputIsKeptThoughOnlyTheFirstTenAreRead() async throws {
+    let rig = try await Rig(); defer { rig.cleanUp() }
+    let links = (1...12).map { URL(string: "https://example.com/page\($0)")! }
+    rig.send(links.map(\.absoluteString).joined(separator: " ") + " を比べて")
+    await waitUntil { rig.agents.made.first?.messages.count == 1 }
+
+    #expect(rig.agent.reads.first == Array(links.prefix(ChatURLs.limit)))
+    await waitUntil { rig.notes.urls.count == 12 }
+    #expect(rig.notes.urls == links)
+    rig.agent.answer("比べました", call: 0, keeping: false)
+    await rig.chat.settle()
+}
+
 @Test @MainActor func anInputThatCannotBeWrittenIsKeptAsAMemoWhateverTheAgentSays() async throws {
     let rig = try await Rig(); defer { rig.cleanUp() }
     try FileManager.default.removeItem(at: rig.ref.folder.url)

@@ -62,7 +62,8 @@ public final class LiveChat {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let ref, ending == nil, !text.isEmpty else { return }
         let input = LiveChatInput(text: text, at: now())
-        let links = ChatURLs.extract(text)
+        // Every link is kept; only the first `ChatURLs.limit` are read
+        let links = ChatURLs.extract(text, limit: .max)
         var turn = LiveChatTurn(input: input)
         for url in links {
             turn.reply.apply(.toolStarted(AgentToolCall(id: Self.keepStep(url), kind: .keepURL, target: url.absoluteString)),
