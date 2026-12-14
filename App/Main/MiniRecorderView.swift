@@ -1,47 +1,37 @@
 import AppKit
 import SwiftUI
 import RecorderCore
+import RecorderSummary
 
 /// A small window to keep beside the call: whether each side is heard, what is being said, and a place to write notes.
+/// The chat opens as a column on its right and widens the window by its width.
 struct MiniRecorderView: View {
     let env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
     @State private var meta: SessionMeta?
     @State private var summaryOpen = true
+    /// Kept between recordings, like the window's size.
+    @AppStorage("miniRecorder.chatOpen") private var chatOpen = false
+    /// Where `claude` is. Looked up when the window opens and when the app comes to the front, so one installed during a
+    /// call is found without searching the disk each time the meters redraw the window.
+    @State private var claude: URL?
+    /// The window's width once the chat button's change is laid out.
+    @State private var chatWidthTarget: CGFloat?
+
+    static let chatWidth: CGFloat = 420
+    private static let minimumWidth: CGFloat = 360
 
     var body: some View {
         Group {
             if case .recording(let recording) = env.recorder.phase {
-                VStack(alignment: .leading, spacing: 12) {
-                    header(recording)
-                    HStack(spacing: 8) {
-                        ForEach([Track.remote, .me], id: \.self) { track in
-                            InputGlow(track: track, sample: env.recorder.meterLevels?[track],
-                                      health: recording.health[track])
-                        }
+                HStack(spacing: 0) {
+                    recordingColumn(recording)
+                        .padding(16)
+                        .frame(minWidth: Self.minimumWidth, idealWidth: 420, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    if chatShown {
+                        MiniChat(env: env, recording: recording, meta: meta, state: columnState) { setChat(open: false) }
+                            .frame(width: Self.chatWidth)
                     }
-                    ForEach([Track.remote, .me], id: \.self) { track in
-                        let health = recording.health[track]
-                        if health.isProblem {
-                            Text("\(track == .me ? "自分" : "相手")の音声　\(health.label)")
-                                .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
-                        }
-                    }
-                    // The points are what is read back during the call, so they take the larger share as the window grows
-                    GeometryReader { geometry in
-                        VStack(alignment: .leading, spacing: 12) {
-                            if env.liveSummary.state != .off {
-                                LiveSummaryCard(summary: env.liveSummary, open: $summaryOpen)
-                                    .frame(height: summaryShowsPoints ? Self.pointsHeight(sharing: geometry.size.height - 12) : nil)
-                            } else {
-                                LiveSummaryOff(env: env)
-                            }
-                            MiniTimeline(env: env, ref: recording.ref, startedAt: recording.startedAt, meta: meta)
-                                .frame(maxHeight: .infinity)
-                        }
-                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
-                    }
-                    SessionNoteField(env: env, ref: recording.ref)
                 }
                 .task(id: recording.ref) {
                     meta = nil
@@ -52,21 +42,75 @@ struct MiniRecorderView: View {
                         do { try await Task.sleep(for: .seconds(1)) } catch { return }
                     }
                 }
+                // The chat keeps notes too, and the memo field that loads them may be hidden
+                .task(id: recording.ref) { await env.sessionNotes.load(recording.ref, store: env.store) }
+                .onChange(of: chatTakesInput, initial: true) { _, takes in carryDraft(of: recording.ref, toChat: takes) }
+                // The recording is stopping: what was typed in the chat waits in the memo field's draft, as it would
+                .onDisappear { carryDraft(of: recording.ref, toChat: false) }
             } else {
                 Text("録音を保存しています").kikimimiText(.label)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: Self.minimumWidth, idealWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(16)
             }
         }
-        .padding(16)
-        .frame(minWidth: 360, idealWidth: 420, maxWidth: .infinity, minHeight: 480, idealHeight: 680, maxHeight: .infinity)
+        .frame(minHeight: 480, idealHeight: 680, maxHeight: .infinity)
         .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
         .background(RecorderWindowCapture { env.recorderWindows.captureMini($0) }.frame(width: 0, height: 0))
         .task(id: isIdle) {
             // A window restored at launch has no recording to show.
             if isIdle { dismiss() }
         }
+        .task(id: chatShown) {
+            // After the column is laid out, so SwiftUI's minimum width already allows the new width
+            if let target = chatWidthTarget {
+                chatWidthTarget = nil
+                env.recorderWindows.resizeMini(toWidth: target)
+            } else if chatShown, let width = env.recorderWindows.miniWidth, width < 420 + Self.chatWidth {
+                // A window that opens with the chat, or a chat turned on in the settings, leaves the recording its width
+                env.recorderWindows.resizeMini(toWidth: 420 + Self.chatWidth)
+            }
+        }
+        .onAppear { claude = ClaudeCodeLocator.find() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            claude = ClaudeCodeLocator.find()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
             if let window = notification.object as? NSWindow { env.recorderWindows.miniClosed(window) }
+        }
+    }
+
+    private func recordingColumn(_ recording: RecordingPhase.Recording) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header(recording)
+            HStack(spacing: 8) {
+                ForEach([Track.remote, .me], id: \.self) { track in
+                    InputGlow(track: track, sample: env.recorder.meterLevels?[track],
+                              health: recording.health[track])
+                }
+            }
+            ForEach([Track.remote, .me], id: \.self) { track in
+                let health = recording.health[track]
+                if health.isProblem {
+                    Text("\(track == .me ? "自分" : "相手")の音声　\(health.label)")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+                }
+            }
+            // The points are what is read back during the call, so they take the larger share as the window grows
+            GeometryReader { geometry in
+                VStack(alignment: .leading, spacing: 12) {
+                    if env.liveSummary.state != .off {
+                        LiveSummaryCard(summary: env.liveSummary, open: $summaryOpen)
+                            .frame(height: summaryShowsPoints ? Self.pointsHeight(sharing: geometry.size.height - 12) : nil)
+                    } else {
+                        LiveSummaryOff(env: env)
+                    }
+                    MiniTimeline(env: env, ref: recording.ref, startedAt: recording.startedAt, meta: meta)
+                        .frame(maxHeight: .infinity)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
+            }
+            // One input at a time: while the chat takes memos and URLs, this field steps aside
+            if !chatTakesInput { SessionNoteField(env: env, ref: recording.ref) }
         }
     }
 
@@ -84,6 +128,17 @@ struct MiniRecorderView: View {
             } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
             .buttonStyle(KikimimiButtonStyle.text)
             .help("録音画面を開く").accessibilityLabel("録音画面を開く")
+            if availability != .off {
+                Button { setChat(open: !chatOpen) } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Text("チャット").fixedSize()
+                        Image(systemName: "bubble.left.and.text.bubble.right")
+                    }
+                }
+                .buttonStyle(KikimimiButtonStyle.text)
+                .help(chatOpen ? "チャットを閉じる" : "チャットを開く")
+                .accessibilityLabel("チャット").accessibilityValue(chatOpen ? "開いています" : "閉じています")
+            }
             Button { Task { await env.recorder.stop() } } label: {
                 ViewThatFits(in: .horizontal) {
                     Text("録音を停止").fixedSize()
@@ -103,6 +158,71 @@ struct MiniRecorderView: View {
         env.liveSummary.state != .off && summaryOpen && env.liveSummary.graph != nil
     }
     private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
+
+    private var availability: LiveChatAvailability { env.liveChatAvailability(claude: claude) }
+    private var chatShown: Bool { chatOpen && availability != .off }
+    /// The chat answers, so the one input is the chat's. Before consent, or without `claude`, the memo field stays.
+    private var chatTakesInput: Bool { if chatShown, case .ready = availability { true } else { false } }
+    private var columnState: LiveChatColumnState {
+        switch availability {
+        case .off, .ready: .ready
+        case .needsConsent: .needsConsent(sends: SendContents.liveChatPhrase(env.settings.settings))
+        case .missingClaude: .unavailable(reason: "claudeコマンドが見つかりません", action: "設定を開く")
+        }
+    }
+
+    /// Widths, not changes: opening adds the column to the window as it is, closing takes it away again.
+    private func setChat(open: Bool) {
+        guard open != chatOpen else { return }
+        chatWidthTarget = env.recorderWindows.miniWidth.map { width in
+            open ? max(width, 420) + Self.chatWidth : max(Self.minimumWidth, width - Self.chatWidth)
+        }
+        chatOpen = open
+    }
+
+    /// What was typed goes with the input that is shown, unless that one already holds something.
+    private func carryDraft(of ref: SessionRef, toChat: Bool) {
+        let notes = env.sessionNotes, chat = env.liveChat
+        if toChat {
+            guard chat.ref == ref, chat.draft.isEmpty, let text = notes.drafts[ref], !text.isEmpty else { return }
+            chat.draft = text
+            notes.drafts[ref] = nil
+        } else {
+            guard chat.ref == ref, !chat.draft.isEmpty, (notes.drafts[ref] ?? "").isEmpty else { return }
+            notes.drafts[ref] = chat.draft
+            chat.draft = ""
+        }
+    }
+}
+
+/// The chat column for this recording, drawn by `LiveChatColumn` from the app's `LiveChat`.
+private struct MiniChat: View {
+    let env: AppEnvironment
+    let recording: RecordingPhase.Recording
+    let meta: SessionMeta?
+    let state: LiveChatColumnState
+    let close: () -> Void
+
+    var body: some View {
+        let chat = env.liveChat, ref = recording.ref, startedAt = recording.startedAt, meta = meta
+        let settings = env.settings.settings
+        LiveChatColumn(
+            state: state, subtitle: "Claude Code（\(SummaryPane.name(of: settings.liveChatModel))）",
+            turns: chat.ref == ref ? chat.turns : [],
+            seconds: { LiveChatSnapshot(startedAt: startedAt, meta: meta).seconds(of: $0) },
+            draft: Binding(get: { chat.draft }, set: { chat.draft = $0 }),
+            sends: SendContents.liveChatPhrase(settings),
+            send: { chat.send() }, stop: { chat.stop() }, close: close,
+            consent: { env.settings.settings.liveChatConsent = true },
+            openSettings: {
+                // Keeps this window open beside the call
+                env.navigation.showSettings(.summary)
+                AppDelegate.showMainWindow?()
+            }
+        ) {
+            NoteProblems(env: env, ref: ref)
+        }
+    }
 }
 
 /// In place of the summary while it is not running, so it is clear why there is none and where to set it.
