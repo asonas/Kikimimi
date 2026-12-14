@@ -53,6 +53,8 @@ public final class LiveChat {
         guard ref != self.ref else { return }
         assert(self.ref == nil || ending != nil, "end() the previous recording first")
         self.ref = ref; self.snapshot = snapshot
+        // The previous recording may still be shutting its agent down; quitting during this one waits for it too
+        if let ending { leaving.append(ending) }
         turns = []; pages = [:]; exchanges = []; ending = nil
     }
 

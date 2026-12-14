@@ -517,6 +517,29 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(rig.chat.ref == nil)
 }
 
+@Test @MainActor func quittingDuringTheNextRecordingWaitsForTheLastRecordingsAgent() async throws {
+    let rig = try await Rig(); defer { rig.cleanUp() }
+    rig.agents.shutdownGate = Gate()
+    rig.send("前の録音の質問")
+    await waitUntil { rig.agents.made.first?.messages.count == 1 }
+    let stopping = Task { await rig.chat.end() }
+    await waitUntil { rig.agent.shutdownCount == 1 }
+    let (next, lease) = try await rig.store.create(SessionDraft(title: "次の定例", remote: .allSystemAudio),
+        mic: .mic(deviceUID: "mic", deviceName: "Mic", channel: nil, deviceChannels: 1), remote: .allSystemAudio,
+        app: .init(version: "1", build: "1", os: "test"))
+    defer { lease.release() }
+    rig.chat.begin(next) { LiveChatSnapshot(startedAt: sentAt) }
+
+    var ended = false
+    let quitting = Task { await rig.chat.end(); ended = true }
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(!ended)
+    rig.agents.shutdownGate.open()
+    await quitting.value
+    await stopping.value
+    #expect(ended)
+}
+
 @Test @MainActor func everyLinkInALongInputIsKeptThoughOnlyTheFirstTenAreRead() async throws {
     let rig = try await Rig(); defer { rig.cleanUp() }
     let links = (1...12).map { URL(string: "https://example.com/page\($0)")! }
