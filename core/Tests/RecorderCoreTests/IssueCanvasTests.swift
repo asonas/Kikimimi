@@ -198,11 +198,17 @@ private extension IssueCanvas.Layout {
     func card(_ id: String) -> IssueCanvas.Card { cards.first { $0.id.rawValue == id }! }
 }
 
-/// The graphs every layout rule is checked on: the small fixture and the 96-node meeting.
-private let mapGraphNames = ["18 nodes", "96 nodes"]
+private func largeFixture() throws -> Data {
+    let url = try #require(Bundle.module.url(forResource: "issue-graph-large", withExtension: "json", subdirectory: "Fixtures"))
+    return try Data(contentsOf: url)
+}
+
+/// The graphs every layout rule is checked on: the small fixture, the 96-node meeting and the 62-node fixture.
+private let mapGraphNames = ["18 nodes", "96 nodes", "62 nodes"]
 private func mapGraph(_ name: String) throws -> IssueGraph {
     switch name {
     case "96 nodes": try longMeetingGraph()
+    case "62 nodes": try IssueGraph.parse(largeFixture())
     default: try IssueGraph.parse(issueGraphFixture())
     }
 }
@@ -384,4 +390,53 @@ func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(
             }
         }
     }
+}
+
+/// The fixture the app's map is looked at with: a fictional meeting long enough that the map has to scroll.
+@Test func theLargeFixtureIsAMeetingThatUsesEveryKindOfNodeAndLink() throws {
+    let data = try largeFixture()
+    let parsed = try IssueGraph.parse(data)
+    #expect(parsed.nodes.count == 62)
+    #expect(parsed.edges.count == 46)
+    // parse drops an edge it cannot place without a word, so compare with what the file says
+    let written = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(parsed.edges.count == (written["edges"] as? [Any])?.count)
+    #expect(Dictionary(grouping: parsed.nodes, by: \.item.kind).mapValues(\.count)
+            == [.topic: 8, .point: 17, .open: 14, .decision: 10, .action: 13])
+    #expect(Set(parsed.edges.map(\.relation)) == Set(IssueGraph.Relation.allCases))
+    #expect(parsed.nodes.map(\.text.count).max()! >= 55)
+
+    let layout = IssueCanvas.layout(parsed, metrics: .app)
+    let questions = layout.cards.filter { $0.kind == .open }
+    #expect(questions.filter { $0.tint == .none }.count == 8)
+    #expect(questions.filter { $0.tint == .red }.count == 6)
+    let work = layout.cards.filter { $0.kind == .action }.compactMap(\.badge)
+    #expect(work.contains("作業") && work.contains("作業 戸田") && work.contains("作業 佐倉（4/15まで）"))
+    #expect(Set(parsed.nodes.compactMap { node -> String? in
+        if case .action(_, let owner, _) = node.item { owner } else { nil }
+    }) == ["佐倉", "戸田", "宮下", "自分"])
+
+    // Seven topics with a question, and one with none whose items reach no question
+    #expect(layout.blocks.count == 8)
+    let unlinked = try #require(layout.blocks.last)
+    #expect(unlinked.topic == nil)
+    #expect(layout.cards.filter { unlinked.frame.contains($0.frame) }.map(\.id.rawValue) == ["p16", "p17", "d10", "a13"])
+
+    func block(of id: String) -> String { layout.blocks.first { $0.frame.contains(layout.card(id).frame) }!.id }
+    let across = layout.links.filter { block(of: $0.from.rawValue) != block(of: $0.to.rawValue) }
+    #expect(across.count >= 4)
+    let inside = layout.links.filter { layout.card($0.from.rawValue).column == layout.card($0.to.rawValue).column }
+    #expect(inside.count >= 5)
+    #expect(inside.contains { block(of: $0.from.rawValue) != block(of: $0.to.rawValue) } && inside.contains { $0.label == nil })
+}
+
+/// A link inside one column that spans blocks still leaves and enters on the right, over no card.
+@Test func aLinkInsideOneColumnAcrossBlocksStaysBesideTheColumn() throws {
+    let layout = IssueCanvas.layout(try IssueGraph.parse(largeFixture()), metrics: .app)
+    let link = try #require(layout.links.first { $0.id == "edge-d4-reason-d1" })
+    let (from, to) = (layout.card("d4"), layout.card("d1"))
+    #expect(from.column == .decision && to.column == .decision && from.frame.y > to.frame.y)
+    #expect(link.fromSide == .right && link.toSide == .right)
+    // Between the two ends sit more cards of the same column: the line passes them on the right, not over them
+    #expect(layout.cards.contains { $0.column == .decision && $0.frame.y > to.frame.y && $0.frame.y < from.frame.y })
 }
