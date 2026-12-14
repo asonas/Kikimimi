@@ -21,6 +21,15 @@ struct CalendarPane: View {
                 }
             }
             if env.calendar.access == .authorized {
+                SettingsSection("予定の開始時") {
+                    SettingsRow("メニューバーで録音するか確認する",
+                                description: "表示するカレンダーの予定が始まると、最長5分間「録音しますか？」と表示します。終日の予定は除きます。録音は開始ボタンを押したときだけ始まります。") {
+                        Toggle("メニューバーで録音するか確認する", isOn: Binding(
+                            get: { env.settings.settings.promptToRecordEvents },
+                            set: { env.settings.settings.promptToRecordEvents = $0 }))
+                            .labelsHidden().toggleStyle(.switch).tint(KikimimiColor.ink)
+                    }
+                }
                 SettingsSection("表示するカレンダー") {
                     if env.calendar.calendars.isEmpty {
                         SettingsRow("カレンダーがありません", description: "カレンダーアプリのアカウント設定を確認してください") { EmptyView() }

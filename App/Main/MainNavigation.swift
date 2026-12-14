@@ -56,6 +56,14 @@ final class MainNavigation {
     }
     func returnFromSettings() { section = detail?.section ?? returnSection }
     func showChat(_ ref: SessionRef) { section = .chats; detail = .conversation(ref) }
+    func isPreparing(_ event: CalendarEvent) -> Bool {
+        guard case .prepare(let current?) = detail else { return false }
+        return current.id == event.id
+    }
+    func recordingTitle(for event: CalendarEvent) -> String {
+        guard isPreparing(event), let preparationTitle else { return event.title }
+        return preparationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     func prepare(event: CalendarEvent? = nil) {
         section = event == nil ? .recordings : .upcoming
         detail = .prepare(event)

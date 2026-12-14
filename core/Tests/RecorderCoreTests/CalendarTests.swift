@@ -56,9 +56,10 @@ import Testing
 }
 
 private func calendarEvent(_ id: String, title: String = "面接", start: Double = 100, end: Double = 200,
-                           calendar: String = "work", allDay: Bool = false) -> CalendarEvent {
+                           calendar: String = "work", allDay: Bool = false, allowsRecordingPrompt: Bool = true) -> CalendarEvent {
     CalendarEvent(id: id, title: title, start: Date(timeIntervalSince1970: start), end: Date(timeIntervalSince1970: end),
-                  calendarID: calendar, calendarTitle: calendar, meetingURL: nil, isAllDay: allDay)
+                  calendarID: calendar, calendarTitle: calendar, meetingURL: nil, isAllDay: allDay,
+                  allowsRecordingPrompt: allowsRecordingPrompt)
 }
 
 @Test func upcomingEventsDropAllDayAndExpiredButKeepOngoingAndEndBoundary() {
@@ -78,10 +79,67 @@ private func calendarEvent(_ id: String, title: String = "面接", start: Double
     #expect(UpcomingEvents.select(rows, now: now, calendars: []).isEmpty)
 }
 
+@Test func recordingPromptsWakeAtStartAndExpireAfterFiveMinutesOrAtTheEnd() {
+    let long = calendarEvent("long", end: 2000)
+    let short = calendarEvent("short", start: 150, end: 175)
+    let rows = [long, short, calendarEvent("all-day", allDay: true), calendarEvent("empty", end: 100)]
+    var prompts = RecordingPrompts()
+    func at(_ t: Double) -> Date { Date(timeIntervalSince1970: t) }
+    prompts.update(upcoming: rows, now: at(99))
+    #expect(prompts.events.isEmpty)
+    #expect(prompts.nextChange == at(100))
+    prompts.update(upcoming: rows, now: at(100))
+    #expect(prompts.events == [long])
+    #expect(prompts.nextChange == at(150))
+    prompts.update(upcoming: rows, now: at(164))
+    #expect(prompts.events == [long, short])
+    #expect(prompts.nextChange == at(175))
+    prompts.update(upcoming: rows, now: at(175))
+    #expect(prompts.events == [long])
+    #expect(prompts.nextChange == at(400))
+    prompts.update(upcoming: rows, now: at(400))
+    #expect(prompts.events.isEmpty)
+    #expect(prompts.nextChange == nil)
+}
+
+@Test func declinedOrCanceledMeetingsDoNotSchedulePromptsOrChangeTheUpcomingList() {
+    let now = Date(timeIntervalSince1970: 100)
+    let rows = [calendarEvent("declined", allowsRecordingPrompt: false),
+                calendarEvent("canceled", start: 160, allowsRecordingPrompt: false)]
+    let upcoming = UpcomingEvents.select(rows, now: now, calendars: nil)
+    #expect(upcoming == rows)
+    var prompts = RecordingPrompts()
+    prompts.update(upcoming: upcoming, now: now)
+    #expect(prompts.events.isEmpty)
+    #expect(prompts.nextChange == nil)
+}
+
+@Test func dismissingOneMeetingSurvivesRefreshAndKeepsOtherOccurrences() {
+    let first = calendarEvent("series/100")
+    let next = calendarEvent("series/300", start: 300, end: 400)
+    let other = calendarEvent("overlap", calendar: "other")
+    var prompts = RecordingPrompts()
+    let now = Date(timeIntervalSince1970: 104)
+    let rows = [first, other, next]
+    prompts.update(upcoming: rows, now: now)
+    prompts.dismiss(first)
+    #expect(prompts.events == [other])
+    prompts.update(upcoming: UpcomingEvents.select(rows, now: now, calendars: ["work"]), now: now)
+    #expect(prompts.events.isEmpty)
+    #expect(prompts.nextChange == next.start)
+    prompts.update(upcoming: rows, now: next.start)
+    #expect(prompts.events == [next])
+    prompts.update(upcoming: [], now: next.start)
+    #expect(prompts.events.isEmpty)
+    #expect(prompts.nextChange == nil)
+}
+
 @Test func oldSettingsDecodeWithCalendarAndSummaryDefaultsAndRoundTrip() throws {
     let old = Data(#"{"language":"en","modelVariant":"test-model","screenCaptureRequested":true,"mic":{"deviceUID":"mic","deviceName":"Microphone","channel":1}}"#.utf8)
     var settings = try JSONDecoder().decode(Settings.self, from: old)
     #expect(settings.calendarIDs == nil)
+    #expect(settings.promptToRecordEvents)
+    settings.promptToRecordEvents = false
     #expect(settings.summaryModel == "gpt-6.1-sol")
     #expect(!settings.summaryConsent)
     #expect(settings.summaryProvider == .apiKey)

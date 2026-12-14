@@ -103,6 +103,30 @@ final class AppEnvironment {
     /// Launch recovery plus the first readiness refresh. The UI does not wait for it; the headless runner does.
     let launched: Task<Void, Never>
 
+    var recordingPrompts: [CalendarEvent] {
+        guard settings.settings.promptToRecordEvents, !termination.requested, recorder.phase == .idle else { return [] }
+        return calendar.prompts.events
+    }
+
+    /// The menu and the preparation window use the same event snapshot, recording hooks and mini window.
+    func startRecording(title: String, source: RemoteSource, event: CalendarEvent?, fromPrompt: Bool = false) async throws {
+        if settings.settings.liveSummary, settings.settings.summaryProvider == .chatGPT { await chatGPT.refresh() }
+        if fromPrompt {
+            // Opening the menu can race an edit in Calendar or a wake from sleep.
+            await readiness.refresh()
+            calendar.refresh(calendars: settings.settings.calendarIDs)
+            guard let event, recordingPrompts.contains(event) else { throw CancellationError() }
+        }
+        guard !termination.requested else { throw CancellationError() }
+        try await recorder.start(.init(title: title, remote: source, event: event.map(SessionEvent.init)))
+        settings.settings.remote = source
+        if let event { calendar.dismissPrompt(event) }
+        if !AppDelegate.isHeadless, case .recording(let recording) = recorder.phase {
+            navigation.showSession(recording.ref)
+            recorderWindows.showMini()
+        }
+    }
+
     /// Derived, never stored.
     var status: AppStatus { AppStatus.derive(phase: recorder.phase, jobs: transcription.jobs, readiness: readiness.readiness) }
 

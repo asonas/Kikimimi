@@ -34,6 +34,7 @@ public struct Settings: Sendable, Equatable, Codable {
     public var recordingsRoot: URL?
     /// nil selects every calendar, including calendars added later.
     public var calendarIDs: Set<String>?
+    public var promptToRecordEvents = true
     public var summaryModel = "gpt-6.1-sol"
     /// The model of the chat. Its own setting: a summary and a conversation about it can want different models.
     public var chatModel = "gpt-6.1-sol"
@@ -50,7 +51,7 @@ public struct Settings: Sendable, Equatable, Codable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
+        case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -66,6 +67,7 @@ public struct Settings: Sendable, Equatable, Codable {
         screenCaptureRequested = try c.decode(Bool.self, forKey: .screenCaptureRequested)
         recordingsRoot = try c.decodeIfPresent(URL.self, forKey: .recordingsRoot)
         calendarIDs = try c.decodeIfPresent(Set<String>.self, forKey: .calendarIDs)
+        promptToRecordEvents = try c.decodeIfPresent(Bool.self, forKey: .promptToRecordEvents) ?? true
         summaryModel = try c.decodeIfPresent(String.self, forKey: .summaryModel) ?? "gpt-6.1-sol"
         // A blob saved before the chat existed starts it on the model the user already chose for summaries.
         chatModel = try c.decodeIfPresent(String.self, forKey: .chatModel) ?? summaryModel

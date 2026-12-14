@@ -8,7 +8,6 @@ struct PrepareRecordingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var title: String
     @State private var candidates: [RemoteSource] = []
-    @State private var manualID: String?
     @State private var candidatesError: String?
     @State private var devices: [InputDeviceInfo] = []
     @State private var level: MeterSample?
@@ -23,7 +22,6 @@ struct PrepareRecordingView: View {
     init(env: AppEnvironment, event: CalendarEvent?) {
         self.env = env; self.event = event
         _title = State(initialValue: env.navigation.preparationTitle ?? event?.title ?? "")
-        _manualID = State(initialValue: env.navigation.preparationSource)
     }
 
     var body: some View {
@@ -87,7 +85,6 @@ struct PrepareRecordingView: View {
         }
         .onAppear { visible = true }
         .onChange(of: title) { _, value in env.navigation.preparationTitle = value }
-        .onChange(of: manualID) { _, value in env.navigation.preparationSource = value }
         .onDisappear { visible = false; previewTask?.cancel() }
         .task(id: scenePhase) {
             await env.launched.value
@@ -146,7 +143,7 @@ struct PrepareRecordingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("音声を録音するアプリ").kikimimiText(.label)
                 Picker("音声を録音するアプリ", selection: Binding(
-                    get: { selectedSource?.selectionID ?? "" }, set: { manualID = $0; error = nil })) {
+                    get: { selectedSource?.selectionID ?? "" }, set: { env.navigation.preparationSource = $0; error = nil })) {
                     Text("選択してください").tag("").disabled(true)
                     ForEach(candidates, id: \.selectionID) { source in Text(source.label).tag(source.selectionID) }
                 }
@@ -155,7 +152,7 @@ struct PrepareRecordingView: View {
             if let candidatesError {
                 Text(candidatesError).kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
             } else if selectedSource == nil {
-                if let manualID, !manualID.isEmpty {
+                if let manualID = env.navigation.preparationSource, !manualID.isEmpty {
                     Text("選んだアプリが終了しました。起動し直すか、別のアプリを選んでください。")
                         .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                 } else if let expected = EventRemoteApp.expected(for: event?.meetingURL) {
@@ -176,9 +173,8 @@ struct PrepareRecordingView: View {
         devices.first { $0.uid == env.settings.settings.mic?.deviceUID }
     }
     private var selectedSource: RemoteSource? {
-        let id = EventRemoteApp.select(meetingURL: event?.meetingURL, candidateBundleIDs: candidates.map(\.selectionID),
-                                       savedID: env.settings.settings.remote?.selectionID, manualID: manualID)
-        return candidates.first { $0.selectionID == id }
+        RemoteSource.selected(for: event, from: candidates, saved: env.settings.settings.remote,
+                              manualID: env.navigation.preparationSource)
     }
     private var startDisabled: Bool {
         starting || selectedSource == nil ||
@@ -222,22 +218,20 @@ struct PrepareRecordingView: View {
             await task?.value
             defer { starting = false }
             let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if env.settings.settings.liveSummary, env.settings.settings.summaryProvider == .chatGPT { await env.chatGPT.refresh() }
-            do {
-                try await env.recorder.start(.init(title: label,
-                                                   remote: source, event: event.map(SessionEvent.init)))
-                env.settings.settings.remote = source
-                if !AppDelegate.isHeadless, case .recording(let recording) = env.recorder.phase {
-                    env.navigation.showSession(recording.ref)
-                    env.recorderWindows.showMini()
-                }
-                // MainWindowView observes the new ref and replaces the prepare route after listing refresh.
-            } catch { self.error = "録音を開始できませんでした: \(error)" }
+            do { try await env.startRecording(title: label, source: source, event: event) }
+            catch { self.error = "録音を開始できませんでした: \(error)" }
         }
     }
 }
 
-private extension RemoteSource {
+extension RemoteSource {
+    static func selected(for event: CalendarEvent?, from candidates: [RemoteSource], saved: RemoteSource?,
+                         manualID: String?) -> RemoteSource? {
+        let id = EventRemoteApp.select(meetingURL: event?.meetingURL, candidateBundleIDs: candidates.map(\.selectionID),
+                                       savedID: saved?.selectionID, manualID: manualID)
+        return candidates.first { $0.selectionID == id }
+    }
+
     var selectionID: String {
         switch self { case .app(let id, _): id; case .allSystemAudio: "all-system-audio" }
     }

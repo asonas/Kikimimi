@@ -9,6 +9,7 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public let calendarTitle: String
     public let meetingURL: URL?
     public let isAllDay: Bool
+    public let allowsRecordingPrompt: Bool
     public let eventIdentifier: String?
     public let externalIdentifier: String?
     public let location: String?
@@ -19,10 +20,12 @@ public struct CalendarEvent: Sendable, Hashable, Identifiable {
     public init(id: String, title: String, start: Date, end: Date, calendarID: String,
                 calendarTitle: String, meetingURL: URL?, isAllDay: Bool = false,
                 eventIdentifier: String? = nil, externalIdentifier: String? = nil,
-                location: String? = nil, notes: String? = nil, attendees: [String] = [], links: [URL] = []) {
+                location: String? = nil, notes: String? = nil, attendees: [String] = [], links: [URL] = [],
+                allowsRecordingPrompt: Bool = true) {
         self.id = id; self.title = title; self.start = start; self.end = end
         self.calendarID = calendarID; self.calendarTitle = calendarTitle
         self.meetingURL = meetingURL; self.isAllDay = isAllDay
+        self.allowsRecordingPrompt = allowsRecordingPrompt
         self.eventIdentifier = eventIdentifier; self.externalIdentifier = externalIdentifier
         self.location = location; self.notes = notes; self.attendees = attendees; self.links = links
     }
@@ -79,6 +82,38 @@ public enum EventLinks {
         return candidates.filter {
             guard let scheme = $0.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
             return seen.insert($0.absoluteString).inserted
+        }
+    }
+}
+
+/// A short invitation for each timed occurrence, using the same calendar selection as the upcoming list.
+public struct RecordingPrompts: Sendable {
+    public private(set) var events: [CalendarEvent] = []
+    public private(set) var nextChange: Date?
+    private var dismissedUntil: [String: Date] = [:]
+
+    public init() {}
+
+    private func deadline(_ event: CalendarEvent) -> Date {
+        min(event.end, event.start.addingTimeInterval(5 * 60))
+    }
+
+    /// LiveCalendar includes the start date in the ID so the next recurrence can prompt again.
+    public mutating func dismiss(_ event: CalendarEvent) {
+        dismissedUntil[event.id] = deadline(event)
+        events.removeAll { $0.id == event.id }
+    }
+
+    public mutating func update(upcoming: [CalendarEvent], now: Date) {
+        dismissedUntil = dismissedUntil.filter { $0.value > now }
+        events = []
+        nextChange = nil
+        for event in upcoming where event.allowsRecordingPrompt && !event.isAllDay && event.start < event.end {
+            let end = deadline(event)
+            guard now < end, dismissedUntil[event.id] == nil else { continue }
+            if event.start <= now { events.append(event) }
+            let boundary = event.start > now ? event.start : end
+            nextChange = min(nextChange ?? boundary, boundary)
         }
     }
 }

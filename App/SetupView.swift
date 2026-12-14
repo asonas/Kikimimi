@@ -20,7 +20,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .recording: "マイクと音声の許可"
         case .transcription: "このMacで処理"
         case .vocabulary: "名前や用語の正しい表記"
-        case .calendar: "予定を表示"
+        case .calendar: "予定の表示と録音の確認"
         case .summary: "ChatGPT・APIキー"
         case .export: "ノートの保存先"
         }
@@ -108,23 +108,13 @@ struct SettingsPaneDetail: View {
 
 struct SettingsRefresh: ViewModifier {
     let env: AppEnvironment
-    var refreshesCalendar: Bool = true
     @State private var lastLoggedRows: String?
     func body(content: Content) -> some View {
         content
         .task {
-            refreshCalendar()
             env.summaryCredentials.refresh()
             await env.chatGPT.refresh()
         }
-        .onChange(of: env.settings.settings.calendarIDs) { _, _ in refreshCalendar() }
-        .onReceive(
-            NotificationCenter.default.publisher(for: LiveCalendar.changedNotification).receive(
-                on: RunLoop.main)
-        ) { _ in refreshCalendar() }
-        .onReceive(
-            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-        ) { _ in refreshCalendar() }
         .task {
             await env.launched.value
             while !Task.isCancelled {
@@ -133,10 +123,6 @@ struct SettingsRefresh: ViewModifier {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
-    }
-    private func refreshCalendar() {
-        guard refreshesCalendar else { return }
-        env.calendar.refresh(calendars: env.settings.settings.calendarIDs)
     }
     private func logRows() {
         #if DEBUG

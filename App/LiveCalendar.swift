@@ -40,6 +40,7 @@ final class LiveCalendar: CalendarSource {
         guard access() == .authorized, from < to else { return [] }
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
         return store.events(matching: predicate).map { event in
+            let declined = event.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } == true
             let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines)
             let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             let meetingURL = MeetingLink.find(url: event.url, location: event.location, notes: event.notes)
@@ -60,7 +61,8 @@ final class LiveCalendar: CalendarSource {
                           location: location.flatMap { $0.isEmpty ? nil : $0 },
                           notes: notes.flatMap { $0.isEmpty ? nil : $0 }, attendees: attendees,
                           links: EventLinks.collect(meetingURL: meetingURL, url: event.url,
-                                                    location: event.location, notes: event.notes))
+                                                    location: event.location, notes: event.notes),
+                          allowsRecordingPrompt: event.status != .canceled && !declined)
         }
     }
 }
@@ -72,18 +74,37 @@ final class CalendarModel {
     private(set) var calendars: [CalendarInfo] = []
     private(set) var events: [CalendarEvent] = []
     private(set) var requesting = false
+    private(set) var prompts = RecordingPrompts()
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+
+    func dismissPrompt(_ event: CalendarEvent) { prompts.dismiss(event) }
 
     init(source: any CalendarSource) { self.source = source }
 
     func refresh(calendars selected: Set<String>?, now: Date = Date()) {
+        refreshTask?.cancel()
         access = source.access()
-        guard access == .authorized else { calendars = []; events = []; return }
+        guard access == .authorized else {
+            calendars = []; events = []
+            prompts.update(upcoming: [], now: now)
+            return
+        }
         calendars = source.calendars()
         let calendar = Calendar.current
-        guard let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) else {
-            events = []; return
+        let today = calendar.startOfDay(for: now)
+        guard let midnight = calendar.date(byAdding: .day, value: 1, to: today),
+              let end = calendar.date(byAdding: .day, value: 2, to: today) else {
+            events = []; prompts.update(upcoming: [], now: now); return
         }
         events = UpcomingEvents.select(source.events(from: now, to: end), now: now, calendars: selected)
+        prompts.update(upcoming: events, now: now)
+        // Re-query at the next boundary, even with every window closed. Roll the two-day horizon forward too.
+        let next = min(prompts.nextChange ?? midnight, midnight)
+        refreshTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow))) } catch { return }
+            guard !Task.isCancelled else { return }
+            self?.refresh(calendars: selected)
+        }
     }
 
     func requestAccess(calendars selected: Set<String>?) async {
