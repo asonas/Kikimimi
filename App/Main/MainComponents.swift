@@ -7,7 +7,7 @@ struct MainPage<Content: View>: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) { content }
                 .frame(maxWidth: 992, alignment: .leading)
-                .padding(.horizontal, 64).padding(.vertical, 32)
+                .padding(.horizontal, 28).padding(.vertical, 24)
                 .frame(maxWidth: .infinity, alignment: .top)
         }
         .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
@@ -32,17 +32,26 @@ struct RecordingListRow: View {
     let job: TranscriptionJobState?
     let localCapture: LocalCapture
     var selected: Bool = false
+    var forChat = false
     let open: () -> Void
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(session.displayName).kikimimiText(.heading).lineLimit(2)
                 HStack {
-                    Text(SessionDate.day(session.startedAt))
+                    Text(SessionDate.formatted(session.startedAt, "M月d日 HH:mm"))
                     Text(session.durationSeconds.map(SessionDate.duration) ?? "—")
                 }
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                if page != .document { status }
+                if forChat {
+                    Label(session.hasChat ? "履歴あり" : "質問を始める", systemImage: "bubble.left")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                } else if page == .document {
+                    HStack(spacing: 10) {
+                        Text(session.hasSummary ? "要約あり" : "文字起こし済み")
+                        if session.hasChat { Label("履歴あり", systemImage: "bubble.left") }
+                    }.kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                } else { status }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
@@ -105,6 +114,6 @@ extension AppEnvironment {
         if transcription.jobs.contains(where: { $0.id == ref.id && !$0.state.isBusy }) { transcription.cancel(ref) }
         autoFollowUp.clear(ref)
         recoveredSessions.removeAll { $0 == ref }
-        if navigation.detail == .session(ref) { navigation.showList() }
+        if navigation.detail == .session(ref) || navigation.detail == .conversation(ref) { navigation.showList() }
     }
 }

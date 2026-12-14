@@ -11,7 +11,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .transcription: "文字起こし"
         case .vocabulary: "用語集"
         case .calendar: "カレンダー"
-        case .summary: "要約"
+        case .summary: "要約とチャット"
         case .export: "書き出し"
         }
     }

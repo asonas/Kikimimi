@@ -68,15 +68,24 @@ struct TranscriptionPane: View {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 12) {
                     Picker(label, selection: selection) {
-                        ForEach(options, id: \.self) { Text(pickerTitle($0)).tag($0) }
+                        ForEach(options, id: \.self) { choice in
+                            switch choice {
+                            case .off: Text("使わない").tag(choice)
+                            case .model(let model): Text(model.title).tag(choice)
+                            }
+                        }
                     }
                     .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
                     .disabled(lockedReason != nil)
                     switch selection.wrappedValue {
-                    case .off: StatusIndicator(text: "使わない", tone: .idle, subject: label)
+                    case .off: EmptyView()
                     case .model(let model):
-                        ModelStatusView(model: model, status: env.transcription.status(of: model), needed: true,
-                                        removing: removing(model), showsBar: false)
+                        let status = env.transcription.status(of: model)
+                        switch status {
+                        case .notInstalled, .failed: EmptyView()
+                        default:
+                            ModelStatusView(model: model, status: status, needed: true, removing: removing(model), showsBar: false)
+                        }
                     }
                 }
                 // Under the row, so the bar does not take the menu's width.
@@ -85,20 +94,6 @@ struct TranscriptionPane: View {
                     DownloadBar(fraction: fraction)
                 }
                 if let lockedReason { Text(lockedReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
-            }
-        }
-    }
-
-    /// The menu shows only text, so a model that is not ready says so in its name, also while it is the closed menu's value.
-    private func pickerTitle(_ choice: LiveModelChoice) -> String {
-        switch choice {
-        case .off: "使わない"
-        case .model(let model) where removing(model): "\(model.title)（削除中）"
-        case .model(let model):
-            switch env.transcription.status(of: model) {
-            case .ready: model.title
-            case .notInstalled, .failed: "\(model.title)（未導入）"
-            case .downloading, .optimizing: "\(model.title)（準備中）"
             }
         }
     }

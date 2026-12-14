@@ -9,6 +9,7 @@ enum AutoFollowUpState: Equatable {
     /// The summary failed, so nothing was exported. Carries why, as `SummaryJob.failed` worded it.
     case summaryFailed(String?)
     case exportFailed
+    case noteChanged
     /// The switch was on, but a setting had been undone by the time the transcript was ready.
     case skipped([AutoFollowUpRequirement])
 }
@@ -59,6 +60,7 @@ final class AutoFollowUp {
     private func run(_ ref: SessionRef, needsSwitch: Bool) {
         // Headless runs are scripted checks; they must never send anything to the provider.
         guard !AppDelegate.isHeadless, let env = environment, states[ref] != .running else { return }
+        guard env.settings.settings.summaryConsent else { states[ref] = nil; return }
         if needsSwitch, !env.settings.settings.autoSummarizeAndExport { return }
         states[ref] = .running
         if needsSwitch { startedBySwitch.insert(ref) }
@@ -71,7 +73,7 @@ final class AutoFollowUp {
             // Synchronous, and after the await, so a switch to the API key during it is still checked.
             if env.settings.settings.summaryProvider == .apiKey { env.summaryCredentials.refresh() }
             // From here to `start` nothing awaits, so the settings checked are the settings the summary uses.
-            if (needsSwitch && !env.settings.settings.autoSummarizeAndExport) || env.termination.requested {
+            if !env.settings.settings.summaryConsent || (needsSwitch && !env.settings.settings.autoSummarizeAndExport) || env.termination.requested {
                 states[ref] = nil; return
             }
             // The transcript is saved. The after-recording model may since have changed to one not installed, and it
@@ -96,6 +98,8 @@ final class AutoFollowUp {
             do {
                 _ = try await env.store.exportNote(ref, to: URL(fileURLWithPath: folder, isDirectory: true))
                 states[ref] = nil
+            } catch SessionExportError.noteChanged {
+                states[ref] = .noteChanged
             } catch {
                 // `.metadataFailed` means the note was written; only the export history was not. Not a failed export.
                 if case SessionExportError.metadataFailed = error { states[ref] = nil } else { states[ref] = .exportFailed }
@@ -113,18 +117,18 @@ final class AutoFollowUp {
 }
 
 extension AutoFollowUpRequirement {
-    /// The settings panes that finish these requirements, each once: 「要約」, 「要約と書き出し」, 「文字起こし、要約、書き出し」
+    /// The settings panes that finish these requirements, each once.
     static func paneNames(_ requirements: [Self]) -> String {
         var titles: [String] = []
         for title in requirements.map(\.settingsPane.title) where !titles.contains(title) { titles.append(title) }
-        return titles.joined(separator: titles.count == 2 ? "と" : "、")
+        return titles.map { "「" + $0 + "」" }.joined(separator: "、")
     }
     /// Tells where to finish the setting, in the export settings.
     var instruction: String {
         switch self {
         case .transcriptionModel: "「文字起こし」でモデルをダウンロードしてください。"
-        case .summaryProvider: "「要約」でChatGPTにサインインするか、APIキーを保存してください。"
-        case .summaryModel: "「要約」で要約に使うモデルを選んでください。"
+        case .summaryProvider: "「要約とチャット」でChatGPTにサインインするか、APIキーを保存してください。"
+        case .summaryModel: "「要約とチャット」で要約に使うモデルを選んでください。"
         case .exportFolder: "「ノートの保存先」でフォルダを選んでください。"
         }
     }

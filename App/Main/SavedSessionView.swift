@@ -36,8 +36,8 @@ struct SavedSessionView: View {
                 Button("Finderで表示") { NSWorkspace.shared.activateFileViewerSelecting([session.ref.folder.url]) }
                     .buttonStyle(KikimimiButtonStyle.secondary)
             }
-            Button("録音一覧に戻る") { env.navigation.showList() }
-                .buttonStyle(KikimimiButtonStyle.secondary).padding(.top, 80)
+            Text("文字起こしが完了すると、要約とチャットを利用できます。")
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
         }
     }
 
@@ -72,7 +72,11 @@ struct SavedSessionView: View {
         return min(1, max(0, value))
     }
     private var panelTitle: String {
-        if case .running = job { "文字起こし中" } else { "文字起こしを待っています" }
+        switch job {
+        case .running: "文字起こし中"
+        case nil, .done: "文字起こし未実行"
+        default: "文字起こしを待っています"
+        }
     }
     private var panelDescription: String? {
         switch job {

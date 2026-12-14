@@ -129,6 +129,7 @@ public final class SessionChat {
     /// Every start and every stop moves it on, so a turn that was stopped cannot touch what a later one shows.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var clearing = false
+    @ObservationIgnored private var historyVersion = 0
 
     /// `sent` runs after every turn whose request reached the provider, whatever its outcome: a request may have rotated
     /// the ChatGPT sign-in, which the app then refreshes. A turn that was stopped while it fetched pages never got there.
@@ -144,11 +145,13 @@ public final class SessionChat {
     /// Reads chat.jsonl. Safe to call again: a pending question is kept, and so is an exchange that was saved while this
     /// was reading.
     public func load() async {
+        let version = historyVersion
         do {
             let saved = try await store.exchanges(of: ref)
+            guard version == historyVersion else { return }
             exchanges = saved + exchanges.filter { kept in !saved.contains { $0.id == kept.id } }
             loadError = nil
-        } catch { loadError = error.localizedDescription }
+        } catch { if version == historyVersion { loadError = error.localizedDescription } }
     }
 
     /// Asks `draft`. Ignored while a question is being answered or the draft is blank. A failed question is replaced.
@@ -185,6 +188,8 @@ public final class SessionChat {
         clearing = true
         defer { clearing = false }
         try await store.clearChat(ref)
+        historyVersion += 1
+        loadError = nil
         exchanges = []
         pending = nil
     }

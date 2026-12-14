@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SummaryPane: View {
     let env: AppEnvironment
+    @AppStorage("settings.selectedPane") private var selectedPane = SettingsPane.recording.rawValue
     @State private var key = ""
     @State private var jevKey = ""
     private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
@@ -14,8 +15,7 @@ struct SummaryPane: View {
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {
-        SettingsPage(usesChatGPT ? "要約" : "APIキーで要約する",
-                     description: usesChatGPT ? "要約とチャットに、OpenAIを使います。" : "OpenAI APIで使用するキーとモデルを設定します。") {
+        SettingsPage("要約とチャット", description: "OpenAIへの接続、モデル、録音内容の送信を設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""
@@ -31,6 +31,7 @@ struct SummaryPane: View {
                 SummaryModelPicker(env: env, title: "チャットのモデル", selection: Binding(
                     get: { env.settings.settings.chatModel }, set: { env.settings.settings.chatModel = $0 }), loadsList: false)
             }
+            consentSection
             liveSummarySection
             SettingsSection("前回の要約") {
                 SettingsRow("同じ予定の前回の要約も送る", description: earlierDescription) {
@@ -54,13 +55,10 @@ struct SummaryPane: View {
                         .labelsHidden().toggleStyle(.switch)
                 }
             }
-            HStack(spacing: 4) {
-                Text(env.settings.settings.autoSummarizeAndExport
-                     ? "文字起こしが終わると、\(summaryHeadline)をOpenAIへ送ります。"
-                     : "「要約を作成」を押すと、\(summaryHeadline)をOpenAIへ送ります。")
-                    .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
-                HelpPopover(label: "送信する内容", lines: sendingLines)
-            }
+            Text(env.settings.settings.autoSummarizeAndExport
+                 ? "文字起こしが終わると、\(summaryHeadline)をOpenAIへ送ります。"
+                 : "「要約を作成」を押すと、\(summaryHeadline)をOpenAIへ送ります。")
+                .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
             Text(costNote)
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(20)
@@ -68,6 +66,24 @@ struct SummaryPane: View {
         }
         .task { env.summaryCredentials.refresh(); env.jevCredentials.refresh(); await env.chatGPT.refresh() }
         .onDisappear { key = ""; jevKey = "" }
+    }
+
+    private var consentSection: some View {
+        let settings = env.settings.settings
+        return SettingsSection("録音内容の送信", accessory: {
+            HelpPopover(label: "送信する内容", lines: sendingLines)
+        }) {
+            SettingsRow(settings.summaryConsent ? "要約とチャットの送信に同意済み" : "初回の送信前に確認します",
+                        description: settings.summaryConsent ? "同意を取り消すと送信中の処理を停止し、録音中と録音後の自動送信もオフになります。" : "要約とチャットで共通の設定です。") {
+                if settings.summaryConsent {
+                    Button("同意を取り消す") { env.revokeSendConsent() }.fixedSize()
+                }
+            }
+            SettingsDivider()
+            SettingsRow("録音後の自動送信", description: settings.autoSummarizeAndExport ? "オン。文字起こし後に要約して書き出します。" : "オフ") {
+                Button("書き出し設定を開く") { selectedPane = SettingsPane.export.rawValue }.fixedSize()
+            }
+        }
     }
 
     private var chatGPTSection: some View {

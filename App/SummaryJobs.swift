@@ -22,7 +22,7 @@ final class SummaryJobs {
     @discardableResult
     func start(ref: SessionRef) -> Task<SummaryJob?, Never>? {
         if let running = operations[ref] { return running.task }
-        guard let env = environment else { return nil }
+        guard let env = environment, env.settings.settings.summaryConsent else { return nil }
         let id = UUID()
         let model = env.settings.settings.summaryModel.trimmingCharacters(in: .whitespacesAndNewlines)
         let source = env.summaryTokenSource
@@ -34,6 +34,7 @@ final class SummaryJobs {
             var outcome: SummaryJob?
             do {
                 let materials = try await env.store.materials(of: ref)
+                try Task.checkCancellation()
                 let urls = materials.links.map(\.url)
                 let pages = fetchReferenceURLs ? try await ReferenceFetcher().fetch(urls) : urls.map { ReferencePage(url: $0) }
                 // A lookup that fails only leaves the earlier summary out
@@ -41,6 +42,7 @@ final class SummaryJobs {
                 // The pages above were awaited: a switch turned off meanwhile must still hold
                 if !env.settings.settings.includeEarlierSummary { earlier = nil }
                 let input = SummaryInput(materials: materials, pages: pages, vocabulary: vocabulary, earlier: earlier)
+                try Task.checkCancellation()
                 let result = try await ResponsesClient().summarize(input: input, model: model, tokenSource: source)
                 let (summary, oneLines) = SummaryOutput.split(result)
                 try Task.checkCancellation()

@@ -17,12 +17,13 @@ struct MiniRecorderView: View {
                     HStack(spacing: 8) {
                         ForEach([Track.remote, .me], id: \.self) { track in
                             InputGlow(track: track, sample: env.recorder.meterLevels?[track],
-                                      failed: isFailed(recording.health[track]))
+                                      health: recording.health[track])
                         }
                     }
                     ForEach([Track.remote, .me], id: \.self) { track in
-                        if isFailed(recording.health[track]) {
-                            Text("\(track == .me ? "自分" : "相手")の音声が途切れました")
+                        let health = recording.health[track]
+                        if health.isProblem {
+                            Text("\(track == .me ? "自分" : "相手")の音声　\(health.label)")
                                 .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                         }
                     }
@@ -70,7 +71,7 @@ struct MiniRecorderView: View {
     }
 
     private func header(_ recording: RecordingPhase.Recording) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             StatusIndicator(text: "録音中", tone: .recording)
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date))
@@ -83,8 +84,13 @@ struct MiniRecorderView: View {
             } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
             .buttonStyle(KikimimiButtonStyle.text)
             .help("録音画面を開く").accessibilityLabel("録音画面を開く")
-            Button("録音を停止") { Task { await env.recorder.stop() } }
-                .buttonStyle(KikimimiButtonStyle.danger)
+            Button { Task { await env.recorder.stop() } } label: {
+                ViewThatFits(in: .horizontal) {
+                    Text("録音を停止").fixedSize()
+                    Text("停止").fixedSize()
+                }
+            }
+            .buttonStyle(KikimimiButtonStyle.danger).accessibilityLabel("録音を停止")
         }
     }
 
@@ -97,7 +103,6 @@ struct MiniRecorderView: View {
         env.liveSummary.state != .off && summaryOpen && env.liveSummary.markdown != nil
     }
     private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
-    private func isFailed(_ health: TrackHealth) -> Bool { if case .failed = health { true } else { false } }
 }
 
 /// In place of the summary while it is not running, so it is clear why there is none and where to set it.
@@ -203,7 +208,7 @@ private struct LiveSummaryCard: View {
 private struct InputGlow: View {
     let track: Track
     let sample: MeterSample?
-    let failed: Bool
+    let health: TrackHealth
     /// Below this the input counts as silence.
     private static let floor: Float = -50
 
@@ -211,7 +216,7 @@ private struct InputGlow: View {
         TimelineView(.periodic(from: .now, by: 0.1)) { context in
             let level = intensity(now: ProcessInfo.processInfo.systemUptime, tick: context.date)
             HStack(spacing: 6) {
-                Circle().fill(failed ? KikimimiColor.warning : KikimimiColor.speaker(track).opacity(0.35 + 0.65 * level))
+                Circle().fill(health.isProblem ? KikimimiColor.warning : KikimimiColor.speaker(track).opacity(0.35 + 0.65 * level))
                     .frame(width: 8, height: 8)
                 Text(track == .me ? "自分" : "相手").kikimimiText(.small)
                 Spacer(minLength: 0)
@@ -227,14 +232,20 @@ private struct InputGlow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(track == .me ? "自分の音声" : "相手の音声")
-        .accessibilityValue(failed ? "途切れました" : heard ? "音声あり" : "無音")
+        .accessibilityValue(health.isProblem || !heard ? health.label : "音声あり")
+        .onChange(of: health) { _, value in
+            guard value.isProblem, NSWorkspace.shared.isVoiceOverEnabled else { return }
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: "\(track == .me ? "自分" : "相手")の音声、\(value.label)",
+                                            .priority: NSAccessibilityPriorityLevel.low.rawValue])
+        }
     }
 
     private var heard: Bool { intensity(now: ProcessInfo.processInfo.systemUptime, tick: .now) > 0 }
 
     /// 0 for silence or a stale sample, rising to 1 at about -20 dBFS.
     private func intensity(now: TimeInterval, tick _: Date) -> Double {
-        guard !failed, let sample, now - sample.at < 0.5, sample.dbFS > Self.floor else { return 0 }
+        guard !health.isProblem, let sample, now - sample.at < 0.5, sample.dbFS > Self.floor else { return 0 }
         return Double(min(1, (sample.dbFS - Self.floor) / 30))
     }
 }

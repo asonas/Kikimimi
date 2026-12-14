@@ -40,10 +40,13 @@ struct OnboardingPage: View {
                 Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
             }
             Text("あとから設定できること").kikimimiText(.heading)
-            Text("文字起こしのモデル、カレンダー、要約、書き出し先は、録音の準備ができてから設定できます。")
+            Text("文字起こしのモデル、カレンダー、要約とチャット、書き出し先は、録音の準備ができてから設定できます。")
                 .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
             HStack(spacing: 12) {
-                Button("録音一覧へ") { env.navigation.showList() }.buttonStyle(KikimimiButtonStyle.primary)
+                if env.readiness.readiness.canRecord {
+                    Button("録音を準備") { env.navigation.prepare() }
+                        .buttonStyle(KikimimiButtonStyle.primary).disabled(env.recorder.phase.isCapturing || env.termination.requested)
+                }
                 Button("設定で確認する") { env.navigation.showSettings(.recording) }.buttonStyle(KikimimiButtonStyle.secondary)
             }
         }

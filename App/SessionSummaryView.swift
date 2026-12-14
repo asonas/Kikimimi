@@ -25,7 +25,15 @@ struct SessionSummaryView: View {
                 Text("作成するときに、\(sendContents)をOpenAIへ送信します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
-            if let reason = unavailableReason { Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+            if let reason = unavailableReason {
+                HStack(spacing: 12) {
+                    Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    if transcriptAvailable {
+                        Button("設定を開く") { env.navigation.showSettings(.summary) }
+                            .buttonStyle(KikimimiButtonStyle.text).fixedSize()
+                    }
+                }
+            }
             if let error { Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
             // The automatic run's notice below the tabs already leads with this reason
             if case .failed(let message) = job, !noticeShows(message) {

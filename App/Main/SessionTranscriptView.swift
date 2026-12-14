@@ -20,11 +20,9 @@ struct SessionTranscriptView: View {
     /// and a saved edit gives it a new id. Only `open(in:)` says whether an editor is showing.
     @State private var editing: TranscriptLine?
     @State private var draft = ""
-    @State private var hovered: TranscriptLine.ID?
     @State private var failure: (line: TranscriptLine.ID, message: String)?
     @State private var saving = false
     @FocusState private var draftFocused: Bool
-    @FocusState private var focusedLine: TranscriptLine.ID?
 
     var body: some View {
         switch display {
@@ -42,7 +40,7 @@ struct SessionTranscriptView: View {
             LazyVStack(alignment: .leading, spacing: 24) {
                 // Keyed by line, not by position: the page reloads every second and the row being edited must keep its place.
                 ForEach(lines) { line in
-                    HStack(alignment: .top, spacing: 24) {
+                    HStack(alignment: .top, spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(line.timestamp).kikimimiText(.number).foregroundStyle(KikimimiColor.secondary)
                             Text(line.speaker == .me ? "自分" : "相手").kikimimiText(.label)
@@ -50,7 +48,7 @@ struct SessionTranscriptView: View {
                                 Text("手修正").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                             }
                         }
-                        .frame(width: 88, alignment: .leading)
+                        .frame(width: 76, alignment: .leading)
                         VStack(alignment: .leading, spacing: 8) {
                             if let editing, editing.id == line.id, editable { editor(editing) } else { reading(line, locked: open(in: lines)) }
                             if let failure, failure.line == line.id {
@@ -58,9 +56,6 @@ struct SessionTranscriptView: View {
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .onHover { inside in
-                        if inside { hovered = line.id } else if hovered == line.id { hovered = nil }
                     }
                 }
             }
@@ -89,14 +84,14 @@ struct SessionTranscriptView: View {
                         Button("元に戻す") { run(on: line) { await revert(edit) } }
                             .accessibilityLabel("\(line.timestamp)の\(speaker)の行を文字起こしに戻す")
                     }
-                    Button("修正") { draft = line.text; failure = nil; editing = line; draftFocused = true }
+                    Button { draft = line.text; failure = nil; editing = line; draftFocused = true } label: {
+                        Image(systemName: "pencil").frame(width: 24, height: 24)
+                    }
+                        .help("修正")
                         .accessibilityLabel("\(line.timestamp)の\(speaker)の行を修正")
                 }
                 // One row at a time: a change to another row can merge or split the row whose draft is open
                 .buttonStyle(KikimimiButtonStyle.text).disabled(saving || locked)
-                .focused($focusedLine, equals: line.id)
-                // Hidden rather than removed, so that the buttons stay reachable from the keyboard and VoiceOver.
-                .opacity(hovered == line.id || focusedLine == line.id || line.editID != nil ? 1 : 0)
             }
         }
     }

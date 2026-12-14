@@ -40,7 +40,26 @@ public struct SessionMeta: Sendable, Equatable, Codable {
 public struct SessionExport: Sendable, Equatable, Codable {
     public let path: String
     public let at: Date
+    /// Absent for exports from versions that didn't record the file's contents.
+    var contentHash: Data?
+    var inputDates: [String: Double]?
     public init(path: String, at: Date) { self.path = path; self.at = at }
+
+    static func dates(in folder: SessionFolder) -> [String: Double] {
+        var dates: [String: Double] = [:]
+        for file in folder.exportInputs {
+            dates[file.lastPathComponent] = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate?.timeIntervalSince1970
+        }
+        return dates
+    }
+
+    /// Removing an input (especially the chat) matters just as much as modifying one.
+    public func isOutdated(in folder: SessionFolder) -> Bool {
+        let current = Self.dates(in: folder)
+        if let inputDates { return current != inputDates }
+        return SessionExportFreshness.isOutdated(exportedAt: at, modifiedAt: current.values.map { Date(timeIntervalSince1970: $0) })
+    }
 }
 
 public struct AppInfo: Sendable, Equatable, Codable {

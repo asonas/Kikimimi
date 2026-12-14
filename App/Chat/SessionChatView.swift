@@ -5,9 +5,11 @@ struct SessionChatView: View {
     let env: AppEnvironment
     let ref: SessionRef
     let transcriptAvailable: Bool
+    let hasExport: Bool
     /// A question sent before the saved exchanges are read would go without them.
     @State private var loaded = false
     @State private var confirmingSend = false
+    @State private var retrying = false
     @State private var confirmingClear = false
     @FocusState private var inputFocused: Bool
 
@@ -16,22 +18,30 @@ struct SessionChatView: View {
     var body: some View {
         let chat = self.chat
         @Bindable var field = chat
-        ScrollViewReader { proxy in
-            VStack(alignment: .leading, spacing: 24) {
-                history(chat)
-                MainDivider()
-                input(chat, draft: $field.draft)
+        VStack(alignment: .leading, spacing: 14) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        history(chat)
+                        Color.clear.frame(height: 1).id("end")
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: loaded) { _, ready in
+                    if ready, !chat.exchanges.isEmpty { proxy.scrollTo("end", anchor: .bottom) }
+                }
+                .onChange(of: chat.pending?.id) { _, id in
+                    if let id { proxy.scrollTo(id, anchor: .top) }
+                }
             }
-            .frame(maxWidth: 920, alignment: .leading)
-            .onChange(of: chat.pending?.id) { _, id in
-                if let id { proxy.scrollTo(id, anchor: .top) }
-            }
+            .frame(maxHeight: .infinity)
+            MainDivider()
+            input(chat, draft: $field.draft)
         }
         .sheet(isPresented: $confirmingSend) {
-            SendConsentSheet(env: env, purpose: .chat, canConfirm: canSend(chat), close: { confirmingSend = false },
-                             confirmed: { chat.send() })
+            SendConsentSheet(env: env, purpose: .chat, canConfirm: retrying ? canRetry(chat) : canSend(chat), close: { confirmingSend = false },
+                             confirmed: { retrying ? chat.retry() : chat.send() })
         }
-        .sheet(isPresented: $confirmingClear) { ClearChatSheet(chat: chat, close: { confirmingClear = false }) }
+        .sheet(isPresented: $confirmingClear) { ClearChatSheet(chat: chat, hasExport: hasExport, close: { confirmingClear = false }) }
         .task(id: ref) {
             loaded = false
             // Credentials are read only when a screen asks, so the first screen of a launch must not find them missing.
@@ -39,8 +49,13 @@ struct SessionChatView: View {
             case .apiKey: env.summaryCredentials.refresh()
             case .chatGPT: await env.chatGPT.refresh()
             }
+            guard !Task.isCancelled else { return }
             await chat.load()
             loaded = true
+            inputFocused = unavailableReason == nil
+        }
+        .onChange(of: transcriptAvailable) { _, available in
+            if available && loaded && unavailableReason == nil { inputFocused = true }
         }
     }
 
@@ -83,8 +98,9 @@ struct SessionChatView: View {
                     row("回答") {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(message).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
-                            Button("もう一度送る") { chat.retry() }.buttonStyle(KikimimiButtonStyle.secondary)
-                                .disabled(unavailableReason != nil)
+                            Button("もう一度送る") { send(chat, retry: true) }
+                                .buttonStyle(KikimimiButtonStyle.secondary)
+                                .disabled(!canRetry(chat))
                         }
                     }
                 }
@@ -112,14 +128,14 @@ struct SessionChatView: View {
     }
 
     private func row<Content: View>(_ label: String, at time: Date? = nil, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .top, spacing: 24) {
+        HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(label).kikimimiText(.label)
                 if let time {
                     Text(SessionDate.formatted(time, "M/d HH:mm")).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
             }
-            .frame(width: 88, alignment: .leading)
+            .frame(width: 76, alignment: .leading)
             content().textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -131,7 +147,7 @@ struct SessionChatView: View {
                 HStack(spacing: 12) {
                     Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     if transcriptAvailable, let pane = env.chatBlocker?.pane {
-                        Button("設定を開く") { env.navigation.showSettings(pane) }.buttonStyle(KikimimiButtonStyle.text)
+                        Button("設定を開く") { env.navigation.showSettings(pane) }.buttonStyle(KikimimiButtonStyle.text).fixedSize()
                     }
                 }
             }
@@ -154,7 +170,7 @@ struct SessionChatView: View {
                 Spacer()
                 if !chat.exchanges.isEmpty || chat.pending != nil {
                     Button("チャットを消す") { confirmingClear = true }.buttonStyle(KikimimiButtonStyle.dangerText)
-                        .disabled(chat.isBusy)
+                        .fixedSize().disabled(!loaded || chat.isBusy)
                 }
             }
         }
@@ -176,14 +192,27 @@ struct SessionChatView: View {
             && !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private func send(_ chat: SessionChat) {
-        guard canSend(chat) else { return }
-        if env.settings.settings.summaryConsent { chat.send() } else { confirmingSend = true }
+    private func canRetry(_ chat: SessionChat) -> Bool {
+        guard case .failed = chat.pending?.phase else { return false }
+        return loaded && chat.loadError == nil && unavailableReason == nil
+    }
+
+    private func send(_ chat: SessionChat, retry: Bool = false) {
+        guard retry ? canRetry(chat) : canSend(chat) else { return }
+        if !env.settings.settings.summaryConsent {
+            retrying = retry
+            confirmingSend = true
+        } else if retry {
+            chat.retry()
+        } else {
+            chat.send()
+        }
     }
 }
 
 private struct ClearChatSheet: View {
     let chat: SessionChat
+    let hasExport: Bool
     let close: () -> Void
     @State private var clearing = false
     @State private var error: String?
@@ -192,6 +221,10 @@ private struct ClearChatSheet: View {
         MainSheet {
             Text("チャットを消しますか").kikimimiText(.heading)
             Text("この録音の質問と回答をすべて消します。").kikimimiText(.body)
+            if hasExport {
+                Text("書き出したノートの質問と回答は残ります。削除を反映するにはノートを更新してください。")
+                    .kikimimiText(.body).fixedSize(horizontal: false, vertical: true)
+            }
             Text("元に戻せません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             if let error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
             HStack {

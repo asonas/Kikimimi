@@ -17,8 +17,13 @@ struct DeleteRecordingSheet: View {
     var body: some View {
         MainSheet {
             Text("\(target)を削除しますか").kikimimiText(.heading)
-            Text("音声、文字起こし、要約をゴミ箱に移します。" + (confirmedNote != nil ? "\n書き出したノートもゴミ箱に移します。" : ""))
-                .kikimimiText(.body)
+            Text("音声、文字起こし、要約、メモ、URL、チャットをゴミ箱に移します。")
+                .kikimimiText(.body).fixedSize(horizontal: false, vertical: true)
+            if let confirmedNote {
+                Text("次のノートも、書き出し後の追記を含めてゴミ箱に移します。").kikimimiText(.body)
+                Text(confirmedNote.path).kikimimiText(.small).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("ゴミ箱から元に戻せます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             if let error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
             HStack {

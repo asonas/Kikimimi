@@ -15,11 +15,15 @@ struct MenuView: View {
             }
             switch env.recorder.phase {
             case .idle:
-                Button("新しい録音") {
-                    env.navigation.prepare()
+                if !env.readiness.readiness.canRecord {
+                    Text(env.readiness.readiness.setupMessage).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                Button(env.readiness.readiness.canRecord ? "新しい録音" : "準備を続ける") {
+                    if env.readiness.readiness.canRecord { env.navigation.prepare() }
+                    else { env.navigation.showSetup() }
                     AppDelegate.showMainWindow?()
                 }
-                    .disabled(env.termination.requested)
+                .disabled(env.termination.requested)
                 Button("ウィンドウを開く") { show("main") }
             case .preparing: StatusIndicator(text: "録音を準備しています", tone: .progress)
             case .recording(let recording):
