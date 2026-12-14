@@ -59,6 +59,8 @@ struct IssueMapView: View {
             .onChange(of: graph.nodes.count) { old, new in
                 if new > old, following { follow(true) }
             }
+            // A resized window moves the newest card, and at .fit rescales the map, so a following map is sent again
+            .onChange(of: geometry.size) { if following { follow(false) } }
             .gesture(
                 MagnifyGesture()
                     .onChanged {
@@ -86,7 +88,7 @@ struct IssueMapView: View {
             if !following {
                 Button(action: jump) {
                     HStack(spacing: 4) {
-                        Image(systemName: "arrow.down.to.line")
+                        Image(systemName: "arrow.down.to.line").accessibilityHidden(true)
                         Text("新しい論点へ")
                     }
                     .font(.system(size: 12)).padding(.horizontal, 4).frame(height: 20).contentShape(Rectangle())
