@@ -103,6 +103,16 @@ final class AppEnvironment {
     /// Launch recovery plus the first readiness refresh. The UI does not wait for it; the headless runner does.
     let launched: Task<Void, Never>
 
+    func startRecording(title: String, source: RemoteSource, event: CalendarEvent?) async throws {
+        if settings.settings.liveSummary, settings.settings.summaryProvider == .chatGPT { await chatGPT.refresh() }
+        try await recorder.start(.init(title: title, remote: source, event: event.map(SessionEvent.init)))
+        settings.settings.remote = source
+        if !AppDelegate.isHeadless, case .recording(let recording) = recorder.phase {
+            navigation.showSession(recording.ref)
+            recorderWindows.showMini()
+        }
+    }
+
     /// Derived, never stored.
     var status: AppStatus { AppStatus.derive(phase: recorder.phase, jobs: transcription.jobs, readiness: readiness.readiness) }
 
