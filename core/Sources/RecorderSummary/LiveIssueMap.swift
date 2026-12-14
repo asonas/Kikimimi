@@ -1,7 +1,7 @@
 import Foundation
 import RecorderCore
 
-/// What the live summary asks for while a recording is still going (ADR-0006): the issue map of the meeting so far,
+/// What the live summary asks for while a recording is still going (ADR-0006, ADR-0018): the issue map of the meeting so far,
 /// grown by the lines since the last update. It sends `previous_graph` and `new_lines` and gets back only what is new or
 /// changed, which `IssueGraph.parse(_:extending:)` merges into `previous_graph`. Asked to write the whole map each time,
 /// the model would take longer with every update, and one that forgot an item would shrink it.
