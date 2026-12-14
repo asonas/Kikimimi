@@ -8,21 +8,17 @@ struct LiveIssueMapWindow: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Group {
-            if case .recording = env.recorder.phase {
-                LiveIssueMapPanel(graph: env.liveSummary.graph, state: env.liveSummary.state, updatedAt: env.liveSummary.updatedAt)
-            } else {
-                Text("録音を保存しています").kikimimiText(.label)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+        LiveIssueMapPanel(graph: env.liveSummary.graph, state: env.liveSummary.state, updatedAt: env.liveSummary.updatedAt)
+            .frame(minWidth: 480, idealWidth: 968, maxWidth: .infinity, minHeight: 360, idealHeight: 700, maxHeight: .infinity)
+            .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
+            .task(id: hasNothingToShow) {
+                // The summary ends, and its map goes, when the recording stops or the summary is turned off or loses
+                // what it sends with; the recording window's card then says why.
+                if hasNothingToShow { dismiss() }
             }
-        }
-        .frame(minWidth: 480, idealWidth: 968, maxWidth: .infinity, minHeight: 360, idealHeight: 700, maxHeight: .infinity)
-        .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
-        .task(id: isIdle) {
-            // Ending the recording clears the map, and a window restored at launch has none to show.
-            if isIdle { dismiss() }
-        }
     }
 
-    private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
+    private var hasNothingToShow: Bool {
+        if case .recording = env.recorder.phase { env.liveSummary.state == .off } else { true }
+    }
 }

@@ -36,10 +36,14 @@ struct KikimimiApp: App {
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 420, height: 680)
             .windowResizability(.contentMinSize)
+        // Opened only from the recording window's card: restored at launch or from the Window menu it would have no
+        // recording to show and close at once
         Window("論点マップ", id: "live-issue-map") { LiveIssueMapWindow(env: env) }
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 968, height: 700)
             .windowResizability(.contentMinSize)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
     }
 }
 
