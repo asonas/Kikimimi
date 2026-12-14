@@ -244,12 +244,36 @@ private func steps(_ turn: LiveChatTurn) -> [AgentToolCall] {
     await waitUntil { rig.notes.gate.reached == 1 }
 
     rig.chat.stop()
+    #expect(rig.turn(0).phase == .finished)
     let disconnecting = Task { await rig.chat.disconnect() }
     rig.notes.gate.open()
     await disconnecting.value
     await rig.chat.settle()
 
     #expect(rig.turn(0).phase == .finished)
+    #expect(rig.notes.memos == ["覚えておいて"])
+    guard case .exchange(let exchange) = try await rig.records().last else { Issue.record("no exchange"); return }
+    #expect(exchange.keptInput)
+}
+
+// The agent's stream may stay open a moment after the reply is complete; stopping then would interrupt a finished reply
+@Test @MainActor func aReplyIsCompleteWhenItsEndArrivesNotWhenItsStreamCloses() async throws {
+    let rig = try await Rig(); defer { rig.cleanUp() }
+    rig.send("覚えておいて")
+    await waitUntil { rig.agents.made.first?.messages.count == 1 }
+    rig.agent.emit(.text("覚えました"), call: 0)
+    rig.agent.emit(.finished(AgentTurnEnd(model: "claude-sonnet", keepsInput: true)), call: 0)
+    await waitUntil { rig.turn(0).phase == .finished }
+
+    rig.chat.stop()
+    #expect(rig.turn(0).phase == .finished)
+    rig.agent.emit(.text("後から来た文"), call: 0)
+    rig.agent.end(call: 0, throwing: Failure())
+    await rig.chat.settle()
+
+    #expect(rig.agent.interrupted == 0)
+    #expect(rig.turn(0).phase == .finished)
+    #expect(rig.turn(0).reply.answer == "覚えました")
     #expect(rig.notes.memos == ["覚えておいて"])
     guard case .exchange(let exchange) = try await rig.records().last else { Issue.record("no exchange"); return }
     #expect(exchange.keptInput)

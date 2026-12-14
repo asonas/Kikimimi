@@ -141,6 +141,7 @@ public final class LiveChat {
             return
         }
         self.agent = agent
+        var finished = false
         do {
             let pages = try await readLinks(of: input, with: agent, generation: current)
             var recording = await snapshot()
@@ -148,19 +149,21 @@ public final class LiveChat {
             recording.exchanges = exchanges
             let basis = recording.through
             update(input.id) { $0.phase = .answering; $0.sentAt = now(); $0.basis = basis }
-            var end: AgentTurnEnd?
-            // Read to the end of the stream: leaving it early is how the agent is told to stop
+            // Read to the end of the stream: leaving it early is how the agent is told to stop. The reply is complete at
+            // its `.finished`, though, which a stop must not undo while the stream closes.
             for try await event in agent.reply(to: LiveChatMessage(input: input, pages: pages, snapshot: recording)) {
                 guard generation == current else { return }
-                guard end == nil else { continue }
-                if case .finished(let value) = event { end = value }
+                guard !finished else { continue }
                 update(input.id) { $0.reply.apply(event, at: now()) }
+                if case .finished(let end) = event {
+                    finished = true
+                    finish(input, ref: ref, pages: pages, basis: basis, keepsInput: end.keepsInput)
+                }
             }
-            guard generation == current else { return }
-            guard let end else { throw LiveChatError.replyIncomplete }
-            finish(input, ref: ref, pages: pages, basis: basis, keepsInput: end.keepsInput)
+            guard generation == current, !finished else { return }
+            throw LiveChatError.replyIncomplete
         } catch {
-            guard generation == current else { return }
+            guard generation == current, !finished else { return }
             fail(input, ref: ref, error.localizedDescription)
         }
     }
