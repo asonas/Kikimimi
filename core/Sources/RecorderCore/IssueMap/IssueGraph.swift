@@ -157,8 +157,9 @@ public struct IssueGraph: Sendable, Equatable {
         return IssueGraph(nodes: nodes, edges: edges)
     }
 
-    /// The JSON `parse(_:)` reads, with sorted keys, so the same graph is always the same bytes.
-    public func encoded() -> Data {
+    /// The JSON `parse(_:)` reads, with sorted keys, so the same graph is always the same bytes. `pretty: false` is for a
+    /// request, which sends the whole map with every live update.
+    public func encoded(pretty: Bool = true) -> Data {
         let wire = Wire(nodes: nodes.map { node in
             var entry = Wire.Node(id: node.id.rawValue, kind: node.item.kind.rawValue, text: node.text)
             entry.topic = node.item.topic?.rawValue
@@ -167,7 +168,7 @@ public struct IssueGraph: Sendable, Equatable {
             return entry
         }, edges: edges.map { Wire.Edge(from: $0.from.rawValue, rel: $0.relation.rawValue, to: $0.to.rawValue) })
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
         return try! encoder.encode(wire)
     }
 

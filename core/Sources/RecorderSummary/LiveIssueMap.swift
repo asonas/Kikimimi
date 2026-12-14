@@ -49,7 +49,7 @@ enum LiveIssueMapPrompt {
     /// nodes is sent as an empty block, as the first update has no graph.
     static func input(previous: IssueGraph?, newLines: String, earlier: EarlierSummary? = nil) -> String {
         let block = earlier.map { PromptText.previousMeetingBlock($0) + "\n" } ?? ""
-        let graph = previous.flatMap { $0.nodes.isEmpty ? nil : String(decoding: $0.encoded(), as: UTF8.self) } ?? ""
+        let graph = previous.flatMap { $0.nodes.isEmpty ? nil : String(decoding: $0.encoded(pretty: false), as: UTF8.self) } ?? ""
         return block + "<previous_graph>\n\(graph)\n</previous_graph>\n<new_lines>\n\(newLines)\n</new_lines>"
     }
 }

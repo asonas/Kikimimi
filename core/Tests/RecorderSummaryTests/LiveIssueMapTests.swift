@@ -68,7 +68,7 @@ private let earlierMeeting = EarlierSummary(
     func text(_ request: [String: Any]) -> String? {
         ((request["input"] as? [[String: Any]])?.first?["content"] as? [[String: Any]])?.first?["text"] as? String
     }
-    let graph = String(decoding: before.encoded(), as: UTF8.self)
+    let graph = String(decoding: before.encoded(pretty: false), as: UTF8.self)
     let plain = "<previous_graph>\n\(graph)\n</previous_graph>\n<new_lines>\n\(lines)\n</new_lines>"
     #expect(text(sent.requests[0]) == plain)
     #expect(text(sent.requests[1]) == PromptText.previousMeetingBlock(earlierMeeting) + "\n" + plain)

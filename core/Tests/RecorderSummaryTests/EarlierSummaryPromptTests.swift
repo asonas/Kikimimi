@@ -55,7 +55,7 @@ private func earlier(title: String? = "週次定例", text: String = "## 未決�
     let value = earlier()
     let graph = try IssueGraph.parse(Data(#"{"nodes":[{"id":"t1","kind":"topic","text":"料金プラン"}]}"#.utf8))
     #expect(LiveIssueMapPrompt.input(previous: graph, newLines: "発言", earlier: value)
-        == PromptText.previousMeetingBlock(value) + "\n<previous_graph>\n" + String(decoding: graph.encoded(), as: UTF8.self)
+        == PromptText.previousMeetingBlock(value) + "\n<previous_graph>\n" + String(decoding: graph.encoded(pretty: false), as: UTF8.self)
         + "\n</previous_graph>\n<new_lines>\n発言\n</new_lines>")
     #expect(LiveIssueMapPrompt.instructions(earlier: value) == LiveIssueMapPrompt.instructions + "\n" + PromptText.previousMeetingLine)
 }

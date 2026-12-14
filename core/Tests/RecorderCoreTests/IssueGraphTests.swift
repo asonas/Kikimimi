@@ -141,6 +141,14 @@ private func earlierGraph() throws -> IssueGraph {
     #expect(given.nodes[2].item == .action(topic: .init(rawValue: "t1"), owner: "佐倉", due: "金曜"))
 }
 
+@Test func aRequestCarriesTheSameGraphWithoutTheLayout() throws {
+    let parsed = try IssueGraph.parse(issueGraphFixture())
+    let sent = parsed.encoded(pretty: false)
+    #expect(!sent.contains(UInt8(ascii: "\n")))
+    #expect(sent.count < parsed.encoded().count)
+    #expect(try IssueGraph.parse(sent) == parsed)
+}
+
 @Test func aRestatedNodeMayMoveToAnotherTopicOfTheMap() throws {
     let before = try IssueGraph.parse(graph([topic, #"{"id":"t2","kind":"topic","text":"体制"}"#, point]))
     let after = try IssueGraph.parse(graph([#"{"id":"p1","kind":"point","topic":"t2","speaker":"相手","text":"テストが終わっていない"}"#]),
