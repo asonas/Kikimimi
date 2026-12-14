@@ -38,6 +38,9 @@ private func fixtureCanvas() throws -> CanvasFile { try canvas(IssueCanvas.rende
     // JSON Canvas draws the array in order, so a group listed after a card would cover it
     let firstCard = try #require(file.nodes.firstIndex { $0.type == "text" })
     #expect(file.nodes[firstCard...].allSatisfy { $0.type == "text" })
+    #expect(file.nodes.allSatisfy { $0.width > 0 && $0.height > 0 && ($0.color.map { ["1", "2", "3", "4", "5", "6"].contains($0) } ?? true) })
+    let sides: Set<String> = ["top", "right", "bottom", "left"]
+    #expect(file.edges.allSatisfy { ($0.fromSide.map(sides.contains) ?? true) && ($0.toSide.map(sides.contains) ?? true) })
 }
 
 @Test func eachQuestionsBlockHoldsWhatWasSaidAboutItWhatSettledItAndTheWorkThatFollows() throws {
@@ -139,11 +142,14 @@ private func fixtureCanvas() throws -> CanvasFile { try canvas(IssueCanvas.rende
     }
 }
 
+/// issue-map.canvas was rendered by another process. Hashing is seeded per process, so a layout that followed a
+/// dictionary's order would differ from it here even when two renders in one process agree.
 @Test func theSameGraphGivesTheSameBytes() throws {
+    let url = try #require(Bundle.module.url(forResource: "issue-map", withExtension: "canvas", subdirectory: "Fixtures"))
+    let expected = try Data(contentsOf: url)
     let parsed = try IssueGraph.parse(issueGraphFixture())
-    let first = IssueCanvas.render(parsed)
-    #expect(IssueCanvas.render(parsed) == first)
-    #expect(IssueCanvas.render(try IssueGraph.parse(parsed.encoded())) == first)
+    #expect(IssueCanvas.render(parsed) == expected)
+    #expect(IssueCanvas.render(try IssueGraph.parse(parsed.encoded())) == expected)
 }
 
 @Test func theModelsWordsCannotEmbedAFileOrBecomeAHeading() throws {

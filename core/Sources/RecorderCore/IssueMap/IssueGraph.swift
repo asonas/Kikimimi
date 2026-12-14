@@ -119,7 +119,7 @@ public struct IssueGraph: Sendable, Equatable {
         }
 
         var seen = Set<Edge>()
-        let edges: [Edge] = wire.edges.compactMap { edge in
+        let edges: [Edge] = (wire.edges ?? []).compactMap { edge in
             guard let relation = Relation(rawValue: edge.rel), edge.from != edge.to,
                   let from = kinds[edge.from], let to = kinds[edge.to], relation.joins(from, to) else { return nil }
             let parsed = Edge(from: NodeID(rawValue: edge.from), relation: relation, to: NodeID(rawValue: edge.to))
@@ -166,7 +166,8 @@ public struct IssueGraph: Sendable, Equatable {
             var to: String
         }
         var nodes: [Node]
-        var edges: [Edge]
+        // A reply without edges still names what was discussed, as one whose edges are all dropped does
+        var edges: [Edge]?
     }
 }
 

@@ -36,7 +36,7 @@ private let action = #"{"id":"a1","kind":"action","topic":"t1","who":"佐倉","d
 
 @Test(arguments: [
     (Data("not json".utf8), IssueGraphError.malformed),
-    (Data(#"{"nodes":[]}"#.utf8), .malformed),
+    (Data(#"{"edges":[]}"#.utf8), .malformed),
     (graph([]), .empty),
     (graph([topic, topic]), .duplicateID("t1")),
     (graph([#"{"id":"q-1","kind":"topic","text":"x"}"#]), .invalidID("q-1")),
@@ -57,6 +57,12 @@ func aGraphWithABrokenNodeIsRejectedWhole(data: Data, error: IssueGraphError) {
     let parsed = try IssueGraph.parse(graph([topic] + points, edges))
     #expect(parsed.nodes.count == 601)
     #expect(parsed.edges.count == 599)
+}
+
+@Test func aReplyWithoutEdgesKeepsItsNodes() throws {
+    let parsed = try IssueGraph.parse(Data(#"{"nodes":[\#(topic),\#(open)]}"#.utf8))
+    #expect(parsed.nodes.map(\.id.rawValue) == ["t1", "q1"])
+    #expect(parsed.edges.isEmpty)
 }
 
 @Test func anEdgeTheLayoutCannotTrustIsDroppedAndTheRestKept() throws {

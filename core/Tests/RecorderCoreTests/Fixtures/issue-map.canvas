@@ -1,0 +1,258 @@
+{
+  "edges" : [
+    {
+      "fromNode" : "node-p1",
+      "fromSide" : "right",
+      "id" : "edge-p1-related-q1",
+      "toNode" : "node-q1",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-q1",
+      "fromSide" : "right",
+      "id" : "edge-q1-settles-d2",
+      "label" : "決着",
+      "toNode" : "node-d2",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-p2",
+      "fromSide" : "right",
+      "id" : "edge-p2-cause-q1",
+      "label" : "原因",
+      "toNode" : "node-q1",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-p2",
+      "fromSide" : "right",
+      "id" : "edge-p2-reason-q2",
+      "label" : "理由",
+      "toNode" : "node-q2",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-p3",
+      "fromSide" : "right",
+      "id" : "edge-p3-related-q2",
+      "toNode" : "node-q2",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-q2",
+      "fromSide" : "right",
+      "id" : "edge-q2-settles-d1",
+      "label" : "決着",
+      "toNode" : "node-d1",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-d1",
+      "id" : "edge-d1-reason-d2",
+      "label" : "理由",
+      "toNode" : "node-d2"
+    },
+    {
+      "fromNode" : "node-d2",
+      "fromSide" : "left",
+      "id" : "edge-d2-trigger-q3",
+      "label" : "きっかけ",
+      "toNode" : "node-q3",
+      "toSide" : "right"
+    },
+    {
+      "fromNode" : "node-d1",
+      "fromSide" : "right",
+      "id" : "edge-d1-next-a2",
+      "label" : "次の作業",
+      "toNode" : "node-a2",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-p5",
+      "fromSide" : "right",
+      "id" : "edge-p5-related-q3",
+      "toNode" : "node-q3",
+      "toSide" : "left"
+    },
+    {
+      "fromNode" : "node-q3",
+      "fromSide" : "right",
+      "id" : "edge-q3-next-a3",
+      "label" : "次の作業",
+      "toNode" : "node-a3",
+      "toSide" : "left"
+    }
+  ],
+  "nodes" : [
+    {
+      "height" : 188,
+      "id" : "topic-t1",
+      "label" : "リリース日",
+      "type" : "group",
+      "width" : 1720,
+      "x" : 0,
+      "y" : 0
+    },
+    {
+      "height" : 300,
+      "id" : "topic-t2",
+      "label" : "同期機能の遅れ",
+      "type" : "group",
+      "width" : 1720,
+      "x" : 0,
+      "y" : 268
+    },
+    {
+      "height" : 188,
+      "id" : "topic-t4",
+      "label" : "告知",
+      "type" : "group",
+      "width" : 1720,
+      "x" : 0,
+      "y" : 648
+    },
+    {
+      "height" : 188,
+      "id" : "unlinked",
+      "label" : "論点に結びつかない項目",
+      "type" : "group",
+      "width" : 1720,
+      "x" : 0,
+      "y" : 916
+    },
+    {
+      "height" : 88,
+      "id" : "node-p1",
+      "text" : "相手：当初は 2/10 予定。同期機能の遅れで厳しい",
+      "type" : "text",
+      "width" : 320,
+      "x" : 40,
+      "y" : 60
+    },
+    {
+      "height" : 70,
+      "id" : "node-q1",
+      "text" : "解決済み：2/10 に間に合うか",
+      "type" : "text",
+      "width" : 320,
+      "x" : 480,
+      "y" : 60
+    },
+    {
+      "color" : "4",
+      "height" : 88,
+      "id" : "node-d2",
+      "text" : "**決定** リリースは 2/17 に1週間延期",
+      "type" : "text",
+      "width" : 320,
+      "x" : 920,
+      "y" : 60
+    },
+    {
+      "height" : 88,
+      "id" : "node-p2",
+      "text" : "相手：競合解決のテストが半分しか終わっていない",
+      "type" : "text",
+      "width" : 320,
+      "x" : 40,
+      "y" : 328
+    },
+    {
+      "height" : 88,
+      "id" : "node-p3",
+      "text" : "自分：オフライン編集の競合はβで様子を見る案",
+      "type" : "text",
+      "width" : 320,
+      "x" : 40,
+      "y" : 440
+    },
+    {
+      "height" : 88,
+      "id" : "node-q2",
+      "text" : "解決済み：競合解決を v2 に入れるか、v2.1 に回すか",
+      "type" : "text",
+      "width" : 320,
+      "x" : 480,
+      "y" : 328
+    },
+    {
+      "color" : "4",
+      "height" : 88,
+      "id" : "node-d1",
+      "text" : "**決定** 競合解決は v2.1 に回す。v2 では最後の保存を優先",
+      "type" : "text",
+      "width" : 320,
+      "x" : 920,
+      "y" : 328
+    },
+    {
+      "color" : "5",
+      "height" : 88,
+      "id" : "node-a2",
+      "text" : "**作業** 佐倉（2/5まで）\nv2.1 の競合解決の見積もり",
+      "type" : "text",
+      "width" : 320,
+      "x" : 1360,
+      "y" : 328
+    },
+    {
+      "height" : 88,
+      "id" : "node-p5",
+      "text" : "自分：延期をブログで先に出すか、リリース時にまとめるか",
+      "type" : "text",
+      "width" : 320,
+      "x" : 40,
+      "y" : 708
+    },
+    {
+      "color" : "1",
+      "height" : 70,
+      "id" : "node-q3",
+      "text" : "**未決** 延期を事前に告知するか",
+      "type" : "text",
+      "width" : 320,
+      "x" : 480,
+      "y" : 708
+    },
+    {
+      "color" : "5",
+      "height" : 88,
+      "id" : "node-a3",
+      "text" : "**作業** 自分\n告知方針を決めて共有",
+      "type" : "text",
+      "width" : 320,
+      "x" : 1360,
+      "y" : 708
+    },
+    {
+      "height" : 88,
+      "id" : "node-p4",
+      "text" : "相手：社内β 20 名は集まった。外部βは未定",
+      "type" : "text",
+      "width" : 320,
+      "x" : 40,
+      "y" : 976
+    },
+    {
+      "color" : "4",
+      "height" : 88,
+      "id" : "node-d3",
+      "text" : "**決定** 社内βは来週の月曜から始める",
+      "type" : "text",
+      "width" : 320,
+      "x" : 920,
+      "y" : 976
+    },
+    {
+      "color" : "5",
+      "height" : 88,
+      "id" : "node-a1",
+      "text" : "**作業** 戸田（2/3まで）\n外部βの募集文を用意",
+      "type" : "text",
+      "width" : 320,
+      "x" : 1360,
+      "y" : 976
+    }
+  ]
+}
