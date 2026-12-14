@@ -25,14 +25,24 @@ public enum SendContents {
         }
     }
 
+    /// What each input of the chat during a recording sends to Anthropic through Claude Code. Its pages are read as the
+    /// summary's are, so with Claude Code reading them a page goes as its digest.
+    public static func liveChatPhrase(_ settings: Settings) -> String {
+        let sent = "ここまでの文字起こし、ここまでの要点、収録中のメモとURL、チャットの入力と回答"
+        guard settings.fetchReferenceURLs else { return sent }
+        return sent + "、入力に貼ったURLのページの\(settings.referenceReader != .direct ? "要約" : "本文")"
+    }
+
     /// The sentence for a second destination: Claude Code reads the page, so the URL and the page go to Anthropic, which
-    /// the line about the provider cannot say. nil while the pages are read on this Mac or not read at all.
+    /// the line about the provider cannot say. nil while the pages are read on this Mac or not read at all. Once the chat
+    /// during a recording is agreed to, the recording's content goes to Anthropic too, and the sentence must not deny it.
     public static func readerNote(_ purpose: SendPurpose, _ settings: Settings) -> String? {
         guard settings.fetchReferenceURLs, settings.referenceReader != .direct else { return nil }
         let urls = switch purpose {
         case .summary: "入力したURL"
         case .chat: "質問に貼ったURL"
         }
-        return "\(urls)のページを読むため、URLとページの内容をClaude Code経由でAnthropicへ送ります。録音の内容は送りません。"
+        let recording = settings.liveChatConsent ? "録音中のチャットでは、録音の内容も送ります。" : "録音の内容は送りません。"
+        return "\(urls)のページを読むため、URLとページの内容をClaude Code経由でAnthropicへ送ります。\(recording)"
     }
 }

@@ -50,11 +50,18 @@ public struct Settings: Sendable, Equatable, Codable {
     public var liveSummaryJudge = LiveSummaryJudge.jev
     /// Send the earlier summary of the same calendar event, as reference material, with both summaries (ADR-0015).
     public var includeEarlierSummary = false
+    /// The recording window offers the chat with Claude Code beside the recording.
+    public var liveChat = true
+    /// The agreement to send the recording's content to Anthropic through Claude Code while chatting during a recording.
+    /// Apart from `summaryConsent`: another destination, and the content goes as it is recorded.
+    public var liveChatConsent = false
+    public var liveChatModel = ClaudeCodeModel.sonnet
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
         case referenceReader
+        case liveChat, liveChatConsent, liveChatModel
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -91,6 +98,9 @@ public struct Settings: Sendable, Equatable, Codable {
         liveSummaryJudge = try c.decodeIfPresent(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
         includeEarlierSummary = try c.decodeIfPresent(Bool.self, forKey: .includeEarlierSummary) ?? false
         referenceReader = (try? c.decodeIfPresent(ReferenceReader.self, forKey: .referenceReader)) ?? .direct
+        liveChat = try c.decodeIfPresent(Bool.self, forKey: .liveChat) ?? true
+        liveChatConsent = try c.decodeIfPresent(Bool.self, forKey: .liveChatConsent) ?? false
+        liveChatModel = (try? c.decodeIfPresent(ClaudeCodeModel.self, forKey: .liveChatModel)) ?? .sonnet
     }
 }
 
