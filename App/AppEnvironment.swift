@@ -51,6 +51,16 @@ final class AppEnvironment {
     }
     /// The one place that stops everything sending to the provider: a switch of provider, a credential that went away.
     func cancelSending() { summaryJobs.cancelAll(); chats.cancelAll() }
+    func revokeSendConsent() {
+        var updated = settings.settings
+        updated.summaryConsent = false
+        updated.autoSummarizeAndExport = false
+        updated.liveSummary = false
+        settings.settings = updated
+        cancelSending()
+        liveSummary.end()
+    }
+
     /// A request through ChatGPT may have rotated the sign-in's tokens, so it is read again after one. Not awaited: a slow
     /// keychain read must not hold back the result an automatic export waits for. The API key path never reads that item.
     func refreshAfterSending(_ provider: SummaryProvider) {

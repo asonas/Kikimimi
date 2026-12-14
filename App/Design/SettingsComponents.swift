@@ -17,7 +17,7 @@ struct SettingsPage<Content: View>: View {
                 content
             }
             .frame(maxWidth: 792, alignment: .leading)
-            .padding(40)
+            .padding(.horizontal, 28).padding(.vertical, 24)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .foregroundStyle(KikimimiColor.ink)
