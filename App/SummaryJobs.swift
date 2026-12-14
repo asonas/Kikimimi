@@ -58,8 +58,9 @@ final class SummaryJobs {
                     }
                     try await env.store.saveSummary(ref, markdown: summary, earlier: earlierMeeting)
                 }
-                // The summary is saved. The map only adds to it, so neither its failure nor a failed save fails the job
+                // A cancelled run may already be followed by another summary, which this map does not belong to
                 try Task.checkCancellation()
+                // The map only adds to the saved summary: neither its failure nor a failed save fails the job
                 do { try await env.store.saveIssueMap(ref, issueMap.get()) } catch {
                     Logger(subsystem: "as.ason.Kikimimi", category: "summary")
                         .error("Issue map not saved: \(String(describing: error), privacy: .private)")

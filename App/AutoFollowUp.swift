@@ -9,7 +9,8 @@ enum AutoFollowUpState: Equatable {
     /// The summary failed, so nothing was exported. Carries why, as `SummaryJob.failed` worded it.
     case summaryFailed(String?)
     case exportFailed
-    case noteChanged
+    /// The export stopped to keep the file at `path`, the note or its canvas, as it is
+    case noteChanged(path: String)
     /// The switch was on, but a setting had been undone by the time the transcript was ready.
     case skipped([AutoFollowUpRequirement])
 }
@@ -98,8 +99,8 @@ final class AutoFollowUp {
             do {
                 _ = try await env.store.exportNote(ref, to: URL(fileURLWithPath: folder, isDirectory: true))
                 states[ref] = nil
-            } catch SessionExportError.noteChanged {
-                states[ref] = .noteChanged
+            } catch SessionExportError.noteChanged(let path) {
+                states[ref] = .noteChanged(path: path)
             } catch {
                 // `.metadataFailed` means the note was written; only the export history was not. Not a failed export.
                 if case SessionExportError.metadataFailed = error { states[ref] = nil } else { states[ref] = .exportFailed }

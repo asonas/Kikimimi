@@ -239,8 +239,8 @@ struct SessionDetailView: View {
             Notice(tone: .warning, title: "自動の要約と書き出しをしませんでした",
                    message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定後に要約と書き出しをしてください。",
                    action: .init(label: "設定を開く") { showSettings(missing.first?.settingsPane ?? .export) })
-        case .noteChanged:
-            Notice(tone: .warning, title: "元のノートを保護するため、自動更新を止めました",
+        case .noteChanged(let path):
+            Notice(tone: .warning, title: "元の\(path.hasSuffix(".canvas") ? "論点マップ" : "ノート")を保護するため、自動更新を止めました",
                    message: "書き出し時に別名で保存できます。")
         case .running, .exportFailed, nil:
             EmptyView()
