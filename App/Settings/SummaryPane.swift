@@ -112,7 +112,8 @@ struct SummaryPane: View {
     private var costNote: String {
         let settings = env.settings.settings
         let base = usesChatGPT ? "ChatGPTの利用上限は、ほかのアプリと共有します。" : "OpenAI APIの利用料金がかかります。"
-        let note = base + "\nチャットは、質問のたびに録音の内容を送るため、使う量が増えます。"
+        let note = base + "\n要約は、論点マップのために同じ内容をもう一度送るため、使う量が増えます。"
+            + "\nチャットは、質問のたびに録音の内容を送るため、使う量が増えます。"
         guard settings.liveSummary else { return note }
         return note + "\n" + (settings.liveSummaryJudge == .jev ? "録音中の要約には、Jevの利用料金もかかります。" : "録音中の要約には、Decisions APIの利用料金もかかります。")
     }

@@ -12,7 +12,8 @@ struct DeleteRecordingSheet: View {
     @State private var deleting = false
     @State private var error: String?
 
-    enum NoteLookup: Equatable { case unknown, none, found(URL) }
+    /// The canvas is looked up with the note: an export writes it only beside one.
+    enum NoteLookup: Equatable { case unknown, none, found(note: URL, canvas: URL?) }
 
     var body: some View {
         MainSheet {
@@ -20,9 +21,12 @@ struct DeleteRecordingSheet: View {
             Text("音声、文字起こし、要約、メモ、URL、チャットをゴミ箱に移します。")
                 .kikimimiText(.body).fixedSize(horizontal: false, vertical: true)
             if let confirmedNote {
-                Text("次のノートも、書き出し後の追記を含めてゴミ箱に移します。").kikimimiText(.body)
-                Text(confirmedNote.path).kikimimiText(.small).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(confirmedCanvas == nil ? "次のノートも、書き出し後の追記を含めてゴミ箱に移します。"
+                                            : "次のノートと論点マップも、書き出し後の追記を含めてゴミ箱に移します。").kikimimiText(.body)
+                ForEach([confirmedNote] + (confirmedCanvas.map { [$0] } ?? []), id: \.self) { url in
+                    Text(url.path).kikimimiText(.small).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             Text("ゴミ箱から元に戻せます。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             if let error { Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
@@ -39,17 +43,19 @@ struct DeleteRecordingSheet: View {
     }
 
     private var target: String { session.displayName }
-    private var confirmedNote: URL? { if case .found(let url) = note { url } else { nil } }
+    private var confirmedNote: URL? { if case .found(let url, _) = note { url } else { nil } }
+    private var confirmedCanvas: URL? { if case .found(_, let url) = note { url } else { nil } }
 
     private func lookUpNote() async {
-        note = ((try? await env.store.exportedNote(of: session.ref)) ?? nil).map(NoteLookup.found) ?? NoteLookup.none
+        guard let found = (try? await env.store.exportedNote(of: session.ref)) ?? nil else { note = .none; return }
+        note = .found(note: found, canvas: (try? await env.store.exportedCanvas(of: session.ref)) ?? nil)
     }
 
     private func delete() {
         deleting = true; error = nil
         Task {
             do {
-                try await env.trash(session.ref, confirmedNote: confirmedNote)
+                try await env.trash(session.ref, confirmedNote: confirmedNote, confirmedCanvas: confirmedCanvas)
                 deleted()
             } catch {
                 self.error = (error as? SessionTrashError)?.errorDescription ?? "ゴミ箱に移せませんでした: \(error.localizedDescription)"

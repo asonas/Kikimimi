@@ -12,6 +12,7 @@ struct NoteExportSheet: View {
     let step: NoteExportStep
     let target: String
     let hasSummary: Bool
+    var hasIssueMap = false
     let hasChat: Bool
     let hasURLs: Bool
     var hasEvent = false
@@ -29,7 +30,7 @@ struct NoteExportSheet: View {
                     Text("保存先").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     Text(destinationLabel(destination)).kikimimiText(.label).help(destination.path)
                     Text("含める内容").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                    Text("録音名・日時・" + NoteExportLabels.contents(hasSummary: hasSummary, hasChat: hasChat, hasURLs: hasURLs)).kikimimiText(.label)
+                    Text("録音名・日時・" + NoteExportLabels.contents(hasSummary: hasSummary, hasIssueMap: hasIssueMap, hasChat: hasChat, hasURLs: hasURLs)).kikimimiText(.label)
                     if hasEvent {
                         Text("予定の件名・開始日時、会議URLと予定ID（ある場合）").kikimimiText(.small)
                     }

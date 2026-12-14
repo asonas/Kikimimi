@@ -42,6 +42,7 @@ struct SessionDetailView: View {
                 NoteExportSheet(step: exportStep,
                                 target: session.displayName,
                                 hasSummary: FileManager.default.fileExists(atPath: session.ref.folder.summary.path),
+                                hasIssueMap: FileManager.default.fileExists(atPath: session.ref.folder.issueMap.path),
                                 hasChat: FileManager.default.fileExists(atPath: session.ref.folder.chat.path),
                                 hasURLs: state.notes.contains { if case .url = $0.content { true } else { false } },
                                 hasEvent: state.meta?.event != nil,
