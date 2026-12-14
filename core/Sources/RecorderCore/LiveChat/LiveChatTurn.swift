@@ -69,12 +69,22 @@ public struct AgentReply: Sendable, Equatable {
             else { blocks.append(.text(delta)) }
         case .finished(let end):
             if let model = end.model { self.model = model }
-            // A thinking block the stream never closed ends with the turn
-            for index in blocks.indices {
-                if case .thinking(var thinking) = blocks[index], thinking.endedAt == nil {
-                    thinking.endedAt = time
-                    blocks[index] = .thinking(thinking)
-                }
+            close(at: time)
+        }
+    }
+
+    /// The turn is over, finished or not: a thinking block the stream never closed ends now, and a step still running
+    /// never will. A step that keeps a note is left as it is: its write goes on and says how it went.
+    mutating func close(at time: Date) {
+        for index in blocks.indices {
+            switch blocks[index] {
+            case .thinking(var thinking) where thinking.endedAt == nil:
+                thinking.endedAt = time
+                blocks[index] = .thinking(thinking)
+            case .tool(var call) where call.state == .running && call.kind != .keepMemo && call.kind != .keepURL:
+                call.state = .failed(nil)
+                blocks[index] = .tool(call)
+            default: break
             }
         }
     }
