@@ -29,6 +29,7 @@ final class SummaryJobs {
         let source = env.summaryTokenSource
         let provider = env.settings.settings.summaryProvider
         let fetchReferenceURLs = env.settings.settings.fetchReferenceURLs
+        let reader = env.referenceReader()
         let vocabulary = env.vocabulary.vocabulary
         jobs[ref] = .running
         let task = Task { () -> SummaryJob? in
@@ -37,7 +38,7 @@ final class SummaryJobs {
                 let materials = try await env.store.materials(of: ref)
                 try Task.checkCancellation()
                 let urls = materials.links.map(\.url)
-                let pages = fetchReferenceURLs ? try await ReferenceFetcher().fetch(urls) : urls.map { ReferencePage(url: $0) }
+                let pages = fetchReferenceURLs ? try await reader.fetch(urls) : urls.map { ReferencePage(url: $0) }
                 // A lookup that fails only leaves the earlier summary out
                 var earlier = env.settings.settings.includeEarlierSummary ? try? await env.store.earlierSummary(of: ref) : nil
                 // The pages above were awaited: a switch turned off meanwhile must still hold

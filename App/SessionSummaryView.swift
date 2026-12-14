@@ -24,6 +24,9 @@ struct SessionSummaryView: View {
                 Button("要約を作成", action: requestSummary).buttonStyle(KikimimiButtonStyle.primary).disabled(unavailableReason != nil)
                 Text("作成するときに、\(sendContents)をOpenAIへ送信します。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                if let note = SendContents.readerNote(.summary, env.settings.settings) {
+                    Text(note).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                }
             }
             if let reason = unavailableReason {
                 HStack(spacing: 12) {
@@ -44,8 +47,12 @@ struct SessionSummaryView: View {
                 MarkdownLinesView(markdown: summary).frame(maxWidth: 888, alignment: .leading)
                 MainDivider()
                 HStack(spacing: 12) {
-                    Text("OpenAIのモデルが書いた要約です。文字起こしで確かめてください。")
-                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("OpenAIのモデルが書いた要約です。文字起こしで確かめてください。")
+                        // A rebuild reads the pages again, in the way chosen now
+                        if let note = SendContents.readerNote(.summary, env.settings.settings) { Text(note) }
+                    }
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     Spacer()
                     Button("作り直す", action: requestSummary).buttonStyle(KikimimiButtonStyle.secondary)
                         .disabled(isRunning || unavailableReason != nil)

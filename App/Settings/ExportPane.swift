@@ -20,12 +20,7 @@ struct ExportPane: View {
                 }
             }
             SettingsSection("自動で処理", accessory: {
-                HelpPopover(label: "自動で処理の説明", lines: [
-                    "オンにした後の、新しい録音が対象です。",
-                    "送るのは\(sendContents)です。",
-                    "送り先は「要約とチャット」で選んだOpenAIの接続です。",
-                    "音声ファイルは送信しません。",
-                ])
+                HelpPopover(label: "自動で処理の説明", lines: autoHelpLines)
             }) {
                 SettingsRow("文字起こしが終わったら、要約してノートを書き出す", description: autoDescription) {
                     Toggle(isOn: Binding(get: { autoEnabled }, set: { on in
@@ -81,6 +76,7 @@ struct ExportPane: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("新しい録音の文字起こしが終わると、要約してノートに書き出します。")
                     Text("送るのは\(sendContents)です。")
+                    if let note = SendContents.readerNote(.summary, env.settings.settings) { Text(note) }
                     Text("音声ファイルは送信しません。")
                     Text("同じ同意で、チャットの質問も送信できるようになります。")
                 }
@@ -103,6 +99,10 @@ struct ExportPane: View {
         }
     }
     private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
+    private var autoHelpLines: [String] {
+        ["オンにした後の、新しい録音が対象です。", "送るのは\(sendContents)です。", "送り先は「要約とチャット」で選んだOpenAIの接続です。"]
+            + [SendContents.readerNote(.summary, env.settings.settings)].compactMap { $0 } + ["音声ファイルは送信しません。"]
+    }
     private var autoEnabled: Bool { env.settings.settings.autoSummarizeAndExport }
     private var missing: [AutoFollowUpRequirement] { env.autoFollowUp.missingRequirements }
     private var autoDescription: String {

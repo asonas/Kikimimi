@@ -19,6 +19,8 @@ struct SendConsentSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("要約では、この録音の\(SendContents.phrase(.summary, settings))をOpenAIへ送信します。")
                 Text("チャットでは、質問のたびに、この録音の\(SendContents.phrase(.chat, settings))をOpenAIへ送信します。")
+                if let note = SendContents.readerNote(.summary, settings) { Text(note) }
+                if let note = SendContents.readerNote(.chat, settings) { Text(note) }
                 Text("音声ファイルは送信しません。")
             }
             .kikimimiText(.body)

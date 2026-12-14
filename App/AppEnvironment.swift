@@ -86,8 +86,11 @@ final class AppEnvironment {
     /// The only place that makes a client for the chat, so nothing is sent without the user's agreement, whoever asks.
     private func makeChatResponder() -> (any ChatResponder)? {
         guard settings.settings.summaryConsent, chatBlocker == nil else { return nil }
-        return ChatClient(model: chatModel, tokenSource: summaryTokenSource, fetchesPages: settings.settings.fetchReferenceURLs)
+        return ChatClient(model: chatModel, tokenSource: summaryTokenSource, fetchesPages: settings.settings.fetchReferenceURLs,
+                          fetcher: referenceReader())
     }
+    /// The one place that makes the page reader, so the summary and the chat read pages the way the settings say.
+    func referenceReader() -> any ReferenceReading { settings.settings.referenceReader.makeReading() }
     var summaryProviderReady: Bool {
         switch settings.settings.summaryProvider {
         case .apiKey: summaryCredentials.hasKey
