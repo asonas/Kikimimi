@@ -21,8 +21,11 @@ final class SessionNotes {
         }
     }
 
-    func append(_ note: SessionNote, to ref: SessionRef, store: SessionStore) async {
-        guard writing.insert(note.id).inserted else { return }
+    /// False when this call did not write the note: another call is writing it, or it waits in `unsaved`, where 再保存
+    /// offers to write it again.
+    @discardableResult
+    func append(_ note: SessionNote, to ref: SessionRef, store: SessionStore) async -> Bool {
+        guard writing.insert(note.id).inserted else { return false }
         defer { writing.remove(note.id) }
         let retry = unsaved[ref]?.contains { $0.id == note.id } == true
         do {
@@ -33,8 +36,10 @@ final class SessionNotes {
             }
             unsaved[ref]?.removeAll { $0.id == note.id }
             if retry, readFailures.contains(ref) { await load(ref, store: store) }
+            return true
         } catch {
             if !retry { unsaved[ref, default: []].append(note) }
+            return false
         }
     }
 }
@@ -54,12 +59,22 @@ struct SessionNoteField: View {
                     notes.drafts[ref] = nil
                     Task { await env.sessionNotes.append(note, to: ref, store: env.store) }
                 }
-            UnsavedNotes(env: env, ref: ref)
-            if notes.readFailures.contains(ref), notes.unsaved[ref]?.first == nil {
-                Text("保存したメモを読み込めませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
-            }
+            NoteProblems(env: env, ref: ref)
         }
         .task(id: ref) { await env.sessionNotes.load(ref, store: env.store) }
+    }
+}
+
+/// What went wrong with a recording's notes: those not written yet, or written ones that could not be read back.
+struct NoteProblems: View {
+    let env: AppEnvironment
+    let ref: SessionRef
+
+    var body: some View {
+        UnsavedNotes(env: env, ref: ref)
+        if env.sessionNotes.readFailures.contains(ref), env.sessionNotes.unsaved[ref]?.first == nil {
+            Text("保存したメモを読み込めませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+        }
     }
 }
 
