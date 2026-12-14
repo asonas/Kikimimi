@@ -96,6 +96,22 @@ struct IssueMapContent: View {
     static func width(of layout: IssueCanvas.Layout) -> CGFloat { CGFloat(layout.width + metrics.columnGap / 2 + 4) }
     static func height(of layout: IssueCanvas.Layout) -> CGFloat { CGFloat(layout.height) }
 
+    /// Each block's label, then its cards, so VoiceOver's header navigation lands on a block and the next item is the
+    /// first card in it. Higher reads first. Not heard in a headless run.
+    private var readingOrder: [String: Double] {
+        var order: [String: Double] = [:]
+        var next = Double(layout.blocks.count + layout.cards.count)
+        for block in layout.blocks {
+            order["block-" + block.id] = next
+            next -= 1
+            for card in layout.cards where card.frame.y >= block.frame.y && card.frame.y < block.frame.maxY {
+                order["card-" + card.id.rawValue] = next
+                next -= 1
+            }
+        }
+        return order
+    }
+
     var body: some View {
         let cards = Dictionary(uniqueKeysWithValues: layout.cards.map { ($0.id, $0) })
         let width = Self.width(of: layout), height = Self.height(of: layout)
@@ -104,12 +120,13 @@ struct IssueMapContent: View {
             return IssueRoutedLink(link: link, route: IssueEdgeRoute(link: link, from: from, to: to, metrics: Self.metrics))
         }
         let labels = IssueEdgeLabel.positions(of: edges)
+        let order = readingOrder
         ZStack(alignment: .topLeading) {
-            ForEach(layout.blocks) { block in IssueBlockView(block: block).transition(.opacity) }
+            ForEach(layout.blocks) { block in IssueBlockView(block: block, order: order["block-" + block.id] ?? 0).transition(.opacity) }
             ForEach(edges) { edge in
                 IssueEdgeView(route: edge.route, size: CGSize(width: width, height: height)).transition(.opacity)
             }
-            ForEach(layout.cards) { card in IssueCardView(card: card).transition(.opacity) }
+            ForEach(layout.cards) { card in IssueCardView(card: card, order: order["card-" + card.id.rawValue] ?? 0).transition(.opacity) }
             ForEach(edges) { edge in
                 if let text = edge.link.label, let position = labels[edge.id] {
                     IssueEdgeLabel(text: text, position: position).transition(.opacity)
@@ -155,6 +172,7 @@ private extension IssueCanvas.Tint {
 
 private struct IssueBlockView: View {
     let block: IssueCanvas.Block
+    let order: Double
     private static let metrics = IssueCanvas.Metrics.app
 
     var body: some View {
@@ -170,6 +188,7 @@ private struct IssueBlockView: View {
                     .padding(.horizontal, CGFloat(Self.metrics.groupPadding))
                     .frame(height: CGFloat(Self.metrics.groupHeader), alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilitySortPriority(order)
             }
             .frame(width: CGFloat(frame.width), height: CGFloat(frame.height))
             .offset(x: CGFloat(frame.x), y: CGFloat(frame.y))
@@ -205,6 +224,7 @@ struct IssueCardText: View {
 
 private struct IssueCardView: View {
     let card: IssueCanvas.Card
+    let order: Double
     private static let metrics = IssueCanvas.Metrics.app
 
     var body: some View {
@@ -219,6 +239,7 @@ private struct IssueCardView: View {
             .offset(x: CGFloat(frame.x), y: CGFloat(frame.y))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((card.badge.map { $0 + "、" } ?? "") + card.text)
+            .accessibilitySortPriority(order)
     }
 }
 
@@ -231,7 +252,8 @@ struct IssueEdgeRoute: Equatable {
     var end: CGPoint
     var control1: CGPoint
     var control2: CGPoint
-    /// Where the relation's label sits: in the gap before the second card, where no card is.
+    /// Where the relation's label sits: in the gap before the second card, where no card is, and a little before the
+    /// arrowhead. At the middle of a line that crosses several blocks it would read as the label of the pair beside it.
     var label: CGPoint
 
     init(link: IssueCanvas.Link, from: IssueCanvas.Card, to: IssueCanvas.Card, metrics: IssueCanvas.Metrics) {
@@ -246,28 +268,13 @@ struct IssueEdgeRoute: Equatable {
         self.end = end
         control1 = CGPoint(x: start.x + out(link.fromSide), y: start.y)
         control2 = CGPoint(x: end.x + out(link.toSide), y: end.y)
-        label = .zero
-        let wanted = link.fromSide == link.toSide ? nil : end.x + (link.toSide == .left ? -gap / 2 : gap / 2)
-        label = wanted.map { point(whereXIs: $0) } ?? point(at: 0.5)
+        let rise = start.y - end.y
+        label = CGPoint(x: end.x + (link.toSide == .left ? -gap / 2 : gap / 2),
+                        y: end.y + min(Self.labelDistance, abs(rise) / 2) * (rise < 0 ? -1 : 1))
     }
 
-    func point(at t: CGFloat) -> CGPoint {
-        let u = 1 - t
-        let x = u * u * u * start.x + 3 * u * u * t * control1.x + 3 * u * t * t * control2.x + t * t * t * end.x
-        let y = u * u * u * start.y + 3 * u * u * t * control1.y + 3 * u * t * t * control2.y + t * t * t * end.y
-        return CGPoint(x: x, y: y)
-    }
-
-    /// The curve is monotonic in x across columns, so a bisection finds the point above the gap.
-    private func point(whereXIs x: CGFloat) -> CGPoint {
-        var (low, high): (CGFloat, CGFloat) = (0, 1)
-        let rising = end.x > start.x
-        for _ in 0..<24 {
-            let middle = (low + high) / 2
-            if (point(at: middle).x < x) == rising { low = middle } else { high = middle }
-        }
-        return point(at: (low + high) / 2)
-    }
+    /// How far above or below the arrowhead the label sits, when the line is longer than twice that.
+    private static let labelDistance: CGFloat = 20
 }
 
 private struct IssueEdgeShape: Shape {
