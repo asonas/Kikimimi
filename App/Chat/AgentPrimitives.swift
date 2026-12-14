@@ -27,7 +27,13 @@ enum AgentReplySegment: Identifiable {
         var segments: [AgentReplySegment] = []
         for (index, block) in reply.blocks.enumerated() {
             switch block {
-            case .thinking(let thinking): segments.append(.thinking(index: index, thinking))
+            case .thinking(let thinking):
+                // Sonnet often opens a thinking block and closes it at once with nothing in it: 「1秒考えました」 above
+                // most answers would say nothing
+                if thinking.text.isEmpty, let end = thinking.endedAt, end.timeIntervalSince(thinking.startedAt) < 1 {
+                    continue
+                }
+                segments.append(.thinking(index: index, thinking))
             case .text(let text): segments.append(.text(index: index, text))
             case .tool(let call):
                 if case .tools(let calls)? = segments.last { segments[segments.count - 1] = .tools(calls + [call]) }

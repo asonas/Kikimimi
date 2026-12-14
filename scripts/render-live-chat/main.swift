@@ -109,7 +109,9 @@ let scenarios: [Scenario] = [
     ]),
     Scenario(name: "kept-memo", turns: [
         answered("ポートフォリオの3枚目を見せる", ago: 90, took: 3,
-                 blocks: [tool("k1", .keepMemo, "ポートフォリオの3枚目を見せる"), .text("メモに残しました。00:12:31 の位置に入ります。")],
+                 // As Sonnet sends it: an empty thinking block closed at once, the answer, then the memo the app keeps
+                 blocks: [thought(seconds: 0.2, ago: 89), .text("ポートフォリオの3枚目を見せる、と受け取りました。00:12:24 の役割の話につながります。"),
+                          tool("k1", .keepMemo, "ポートフォリオの3枚目を見せる")],
                  basis: 750),
     ]),
     Scenario(name: "markdown", turns: [
@@ -203,7 +205,7 @@ struct ColumnHarness: View {
     }
 
     var body: some View {
-        LiveChatColumn(state: scenario.state, subtitle: "Claude Code（Sonnet）", turns: scenario.turns,
+        LiveChatColumn(state: scenario.state, subtitle: "Claude Code", turns: scenario.turns,
                        seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft, sends: "文字起こし、要点、メモ",
                        send: {}, stop: {}, close: {}, consent: {}, openSettings: {}) {
             if scenario.unsaved { StandInUnsavedNotes() }
@@ -364,7 +366,7 @@ struct StagedColumn: View {
     @State private var draft = ""
 
     var body: some View {
-        LiveChatColumn(state: .ready, subtitle: "Claude Code（Sonnet）", turns: stage.turns,
+        LiveChatColumn(state: .ready, subtitle: "Claude Code", turns: stage.turns,
                        seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft, sends: "文字起こし、要点、メモ",
                        send: {}, stop: {}, close: {}, consent: {}, openSettings: {}) { EmptyView() }
             .frame(width: columnSize.width, height: columnSize.height)
