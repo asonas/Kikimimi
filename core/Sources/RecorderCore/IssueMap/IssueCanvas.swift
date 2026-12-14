@@ -191,7 +191,7 @@ public enum IssueCanvas {
             case .point(_, let speaker): speaker?.rawValue
             case .open: resolved ? "解決済み" : "未決"
             case .decision: "決定"
-            case .action(_, let owner, let due): "作業" + (owner.map { " " + $0 } ?? "") + (due.map { "（\($0)まで）" } ?? "")
+            case .action(_, let owner, let due): "作業" + (owner.map { " " + $0 } ?? "") + (due.map { "（\(IssueGraph.deadline($0))）" } ?? "")
             }
         }
 
@@ -308,7 +308,7 @@ public enum IssueCanvas {
         case .decision: return "**決定** \(text)"
         case .action(_, let owner, let due):
             let who = owner.map { " " + markdownLiteral($0) } ?? ""
-            let when = due.map { "（\(markdownLiteral($0))まで）" } ?? ""
+            let when = due.map { "（\(markdownLiteral(IssueGraph.deadline($0)))）" } ?? ""
             return "**作業**\(who)\(when)\n\(text)"
         }
     }

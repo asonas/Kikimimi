@@ -36,10 +36,8 @@ public struct IssueOutline: Sendable, Equatable {
         }.joined(separator: "\n")
     }
 
-    /// The due date is in the speaker's words, so one that already says "まで" is not given another.
     private static func attribution(owner: String?, due: String?) -> String {
-        let until = due.map { $0.hasSuffix("まで") || $0.hasSuffix("までに") ? $0 : $0 + "まで" }
-        let parts = [owner, until].compactMap { $0 }
+        let parts = [owner, due.map(IssueGraph.deadline)].compactMap { $0 }
         return parts.isEmpty ? "" : "（" + parts.joined(separator: "、") + "）"
     }
 }

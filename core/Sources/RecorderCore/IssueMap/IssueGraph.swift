@@ -172,6 +172,11 @@ public struct IssueGraph: Sendable, Equatable {
         return try! encoder.encode(wire)
     }
 
+    /// A due date as it reads after a name: in the speaker's words, so one that already says "まで" gets no second one.
+    static func deadline(_ due: String) -> String {
+        due.hasSuffix("まで") || due.hasSuffix("までに") ? due : due + "まで"
+    }
+
     /// One line of text: the canvas and the note show each field on its own line, so breaks inside it go.
     private static func line(_ text: String, limit: Int) -> String? {
         let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline })

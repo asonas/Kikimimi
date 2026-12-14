@@ -253,6 +253,17 @@ private func adding(_ item: IssueGraph.Item, to graph: IssueGraph) -> IssueGraph
     #expect(layout.card("a3").badge == "作業（2/5まで）")
 }
 
+// The due date is in the speaker's words, which often already say まで.
+@Test(arguments: [("2/5", "（2/5まで）"), ("金曜まで", "（金曜まで）"), ("来週の水曜までに", "（来週の水曜までに）")])
+func aDueDateThatAlreadySaysUntilIsNotSaidTwice(due: String, shown: String) throws {
+    let parsed = try IssueGraph.parse(Data(#"""
+        {"nodes":[{"id":"t1","kind":"topic","text":"x"},
+                  {"id":"a1","kind":"action","topic":"t1","who":"佐倉","due":"\#(due)","text":"整理"}]}
+        """#.utf8))
+    #expect(IssueCanvas.layout(parsed, metrics: .app).card("a1").badge == "作業 佐倉" + shown)
+    #expect(try canvas(IssueCanvas.render(parsed)).cards.first?.text == "**作業** 佐倉\(shown)\n整理")
+}
+
 /// The file is the layout at the canvas metrics: the same frames, colours and links, with Markdown in the card text.
 @Test(arguments: mapGraphNames) func theCanvasFileIsTheLayoutAtCanvasMetrics(name: String) throws {
     let parsed = try mapGraph(name)
