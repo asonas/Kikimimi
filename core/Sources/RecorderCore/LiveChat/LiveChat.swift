@@ -35,8 +35,10 @@ public final class LiveChat {
     /// so waiting for it is waiting for every write.
     @ObservationIgnored private var writes: Task<Void, Never>?
     @ObservationIgnored private var ending: Task<Void, Never>?
-    /// Agents a `disconnect` let go that may still be shutting down, so quitting does not leave one running.
-    @ObservationIgnored private var leaving: [Task<Void, Never>] = []
+    /// Agents let go that may still be shutting down, so quitting does not leave one running: by `disconnect`, or by
+    /// the end of a recording before this one. Each leaves the list once it has gone.
+    @ObservationIgnored private var leaving: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored private var leavingCount = 0
 
     /// `agent` makes the agent when the first input needs one, and again after `disconnect`; nil when the chat may not
     /// send (no consent, no `claude`). `keep` adds a note to the recording and says whether it was saved.
@@ -54,7 +56,7 @@ public final class LiveChat {
         assert(self.ref == nil || ending != nil, "end() the previous recording first")
         self.ref = ref; self.snapshot = snapshot
         // The previous recording may still be shutting its agent down; quitting during this one waits for it too
-        if let ending { leaving.append(ending) }
+        if let ending { leave(ending) }
         turns = []; pages = [:]; exchanges = []; ending = nil
     }
 
@@ -99,8 +101,15 @@ public final class LiveChat {
             await written?.value
             await agent?.shutdown()
         }
-        leaving.append(task)
+        leave(task)
         return task
+    }
+
+    private func leave(_ task: Task<Void, Never>) {
+        let id = leavingCount
+        leavingCount += 1
+        leaving[id] = task
+        Task { await task.value; leaving[id] = nil }
     }
 
     /// The recording is stopping or the app is quitting: as `disconnect`, then forgets the recording. Returns once the
@@ -108,7 +117,7 @@ public final class LiveChat {
     /// caller.
     public func end() async {
         if let ending { return await ending.value }
-        let leaving = self.leaving
+        let leaving = Array(self.leaving.values)
         guard let ref else {
             for task in leaving { await task.value }
             return
@@ -118,7 +127,6 @@ public final class LiveChat {
             await written?.value
             await agent?.shutdown()
             for task in leaving { await task.value }
-            self.leaving.removeFirst(min(leaving.count, self.leaving.count))
             // A later recording may have begun meanwhile
             guard self.ref == ref else { return }
             self.ref = nil; snapshot = nil; turns = []; draft = ""; pages = [:]; exchanges = []; ending = nil
