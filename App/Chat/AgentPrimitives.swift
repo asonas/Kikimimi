@@ -144,7 +144,7 @@ struct AgentWaitingLine: View {
     }
 
     static func elapsed(_ seconds: Double) -> String {
-        seconds < 60 ? String(format: "%.1fs", seconds) : String(format: "%dm%02ds", Int(seconds) / 60, Int(seconds) % 60)
+        seconds < 60 ? String(format: "%.1f秒", seconds) : String(format: "%d分%02d秒", Int(seconds) / 60, Int(seconds) % 60)
     }
 }
 
@@ -417,10 +417,10 @@ struct AgentSourceChips: View {
 }
 
 enum AgentModelName {
-    /// "claude-sonnet-4-5-20250929" as "sonnet"; an id of no family this knows is shown as it is.
+    /// "claude-sonnet-4-5-20250929" as "Sonnet", as the settings name it; an id of no family this knows is shown as it is.
     static func short(_ id: String) -> String {
         let lowered = id.lowercased()
-        return ["opus", "sonnet", "haiku"].first { lowered.contains($0) } ?? id
+        return ["opus", "sonnet", "haiku"].first { lowered.contains($0) }?.capitalized ?? id
     }
 }
 

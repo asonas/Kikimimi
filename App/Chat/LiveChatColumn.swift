@@ -245,9 +245,9 @@ private struct LiveChatReply: View {
             }
             if let footer { Text(footer).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).textSelection(.enabled) }
         case .stopped:
-            Text("止めました。入力はメモに残しました").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            Text("止めました").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
         case .failed(let reason):
-            AgentWarningRow(title: "回答できませんでした。入力はメモに残しました", detail: reason).padding(.top, 4)
+            AgentWarningRow(title: "回答できませんでした", detail: reason).padding(.top, 4)
         }
     }
 

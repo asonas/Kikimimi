@@ -119,13 +119,14 @@ let scenarios: [Scenario] = [
     ]),
     Scenario(name: "failure", turns: [
         LiveChatTurn(input: typed("来週の見積もりは誰が出す？", ago: 50),
-                     phase: .failed("Claude Codeが30秒たっても応答しませんでした"),
+                     phase: .failed("Claude Codeの応答が時間内に終わりませんでした"),
                      reply: AgentReply(blocks: [tool("f1", .keepMemo, "来週の見積もりは誰が出す？")]),
                      sentAt: now.addingTimeInterval(-50), finishedAt: now.addingTimeInterval(-20)),
     ]),
     Scenario(name: "stopped", turns: [
         LiveChatTurn(input: typed("今までの話を5行でまとめて", ago: 30), phase: .stopped,
-                     reply: AgentReply(blocks: [thought(seconds: 3, ago: 28), .text("相手の会社は去年の秋にデザインシステムを入れていて、制作でいちばん時間をかけたのは")]),
+                     reply: AgentReply(blocks: [thought(seconds: 3, ago: 28), .text("相手の会社は去年の秋にデザインシステムを入れていて、制作でいちばん時間をかけたのは"),
+                                                tool("s1", .keepMemo, "今までの話を5行でまとめて")]),
                      sentAt: now.addingTimeInterval(-30), finishedAt: now.addingTimeInterval(-22)),
     ]),
     Scenario(name: "queued", turns: [
@@ -133,7 +134,7 @@ let scenarios: [Scenario] = [
         pending("あとで見せる資料: https://docs.example.com/design-system/tokens", ago: 4, phase: .queued),
     ]),
     Scenario(name: "consent", state: .needsConsent(sends: "文字起こし、要点、メモ")),
-    Scenario(name: "unavailable", state: .unavailable(reason: "Claude Codeが見つかりません", action: "設定を開く")),
+    Scenario(name: "unavailable", state: .unavailable(reason: "claudeコマンドが見つかりません", action: "設定を開く")),
     Scenario(name: "unavailable-plain", state: .unavailable(reason: "Claude Codeにログインしていません", action: nil)),
     Scenario(name: "draft", turns: [
         answered(kinariQuestion, ago: 120, took: 5, blocks: [.text(kinariAnswer)], basis: 550),
@@ -228,7 +229,8 @@ struct StandInUnsavedNotes: View {
 // MARK: - The widened window
 
 /// NOT MiniRecorderView. The left half of the widened window drawn from plain shapes and text after Figma frame 21c, so
-/// the chat column can be looked at beside something of the size and density of the column it will sit next to.
+/// the chat column can be looked at beside something of the size and density of the column it will sit next to. As in
+/// the app while the chat answers, the memo field is gone: the chat's composer is the one input.
 struct StandInRecordingColumn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -236,10 +238,8 @@ struct StandInRecordingColumn: View {
                 StatusIndicator(text: "録音中", tone: .recording)
                 Text("00:12:38").kikimimiText(.heading).monospacedDigit()
                 Spacer(minLength: 0)
-                Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 48, height: 40)
-                Text("チャット").font(KikimimiFont.label.font).padding(.horizontal, 12).frame(minHeight: 32)
-                    .background(KikimimiColor.selected, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.ink, lineWidth: 1.5) }
+                Button {} label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }.buttonStyle(KikimimiButtonStyle.text)
+                Button("チャット") {}.buttonStyle(KikimimiButtonStyle.text)
                 Button("停止") {}.buttonStyle(KikimimiButtonStyle.danger)
             }
             HStack(spacing: 8) {
@@ -269,10 +269,6 @@ struct StandInRecordingColumn: View {
             }
             .padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
-            Text("URLかメモを入力してReturn").kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(12).background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.control, lineWidth: 1) }
         }
         .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
