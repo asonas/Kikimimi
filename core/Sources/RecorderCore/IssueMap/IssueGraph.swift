@@ -3,8 +3,9 @@ import Foundation
 /// The meaning graph behind the 論点マップ (ADR-0017): what was discussed, which questions came up, what settled them and
 /// what work follows. The model writes it as JSON with no coordinates; `IssueCanvas` lays it out.
 ///
-/// `parse(_:)` is the only way in, for the model's reply and for issue-map.json alike, so every graph in the app has
-/// unique ids, a topic for every item, and edges only between existing nodes of the kinds their relation joins.
+/// `parse(_:extending:)` is the only way in, for the model's reply and for issue-map.json alike (`blank` has no nodes), so
+/// every graph in the app has unique ids, a topic for every item, and edges only between existing nodes of the kinds their
+/// relation joins.
 public struct IssueGraph: Sendable, Equatable {
     public let nodes: [Node]
     public let edges: [Edge]
@@ -85,23 +86,43 @@ public struct IssueGraph: Sendable, Equatable {
     /// long meeting's map stop growing, as the 15 items of the live summary did.
     static let maxText = 300, maxField = 60
 
+    /// A map with nothing in it yet, for the live summary to start from when the first lines hold no question, decision or
+    /// work. `parse(_:)` never returns one: a reply with no nodes is an error unless there is a map to extend.
+    public static let blank = IssueGraph(nodes: [], edges: [])
+
+    /// The questions a decision settles (a 決着 edge). The one rule for "resolved": a question with no such edge is open,
+    /// however the meeting went on.
+    public var resolved: Set<NodeID> { Set(edges.lazy.filter { $0.relation == .settles }.map(\.from)) }
+
     /// Node-level problems reject the whole graph: a map with a missing or doubled node would show the wrong meeting.
     /// An edge that joins unknown nodes, itself, or kinds its relation does not join is dropped instead, and so is a
     /// repeated edge, because the nodes alone still say what was discussed.
-    public static func parse(_ data: Data) throws -> IssueGraph {
+    ///
+    /// With `previous`, the data is what a meeting's next lines add: new nodes and edges, and nodes of `previous` said
+    /// again. The result is `previous` and the data together, and nothing in `previous` is lost, so a model that forgets
+    /// an old item cannot shrink the map. A node of `previous` said again keeps its place and takes the new text and
+    /// topic, but not a new kind, which would leave edges that join kinds they no longer do. A speaker, owner or due it
+    /// leaves out is kept: a model correcting the text rarely repeats them, and the map has no way to remove anything.
+    /// New nodes follow in the order given, and a topic or an edge may name nodes of `previous`. `nodes` may be empty
+    /// then: there is nothing new.
+    public static func parse(_ data: Data, extending previous: IssueGraph? = nil) throws -> IssueGraph {
         let wire: Wire
         do { wire = try JSONDecoder().decode(Wire.self, from: data) } catch { throw IssueGraphError.malformed }
-        guard !wire.nodes.isEmpty else { throw IssueGraphError.empty }
+        guard !wire.nodes.isEmpty || previous != nil else { throw IssueGraphError.empty }
 
-        var kinds: [String: Kind] = [:]
+        let earlier = previous?.nodes ?? []
+        var kinds = Dictionary(uniqueKeysWithValues: earlier.map { ($0.id.rawValue, $0.item.kind) })
+        var said = Set<String>()
         for node in wire.nodes {
             guard node.id.count <= 40, !node.id.isEmpty,
                   node.id.unicodeScalars.allSatisfy({ $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_") })
             else { throw IssueGraphError.invalidID(node.id) }
             guard let kind = Kind(rawValue: node.kind) else { throw IssueGraphError.unknownKind(node.kind) }
-            guard kinds.updateValue(kind, forKey: node.id) == nil else { throw IssueGraphError.duplicateID(node.id) }
+            guard said.insert(node.id).inserted else { throw IssueGraphError.duplicateID(node.id) }
+            if let before = kinds[node.id], before != kind { throw IssueGraphError.changedKind(node.id) }
+            kinds[node.id] = kind
         }
-        let nodes = try wire.nodes.map { node in
+        let parsed = try wire.nodes.map { node in
             guard let text = line(node.text, limit: maxText) else { throw IssueGraphError.invalidText(node.id) }
             let kind = kinds[node.id]!
             if kind == .topic { return Node(id: NodeID(rawValue: node.id), item: .topic, text: text) }
@@ -118,18 +139,27 @@ public struct IssueGraph: Sendable, Equatable {
             return Node(id: NodeID(rawValue: node.id), item: item, text: text)
         }
 
-        var seen = Set<Edge>()
-        let edges: [Edge] = (wire.edges ?? []).compactMap { edge in
+        var nodes = earlier
+        var place = Dictionary(uniqueKeysWithValues: earlier.enumerated().map { ($0.element.id, $0.offset) })
+        for node in parsed {
+            if let index = place[node.id] { nodes[index] = node.keeping(nodes[index]) }
+            else { place[node.id] = nodes.count; nodes.append(node) }
+        }
+
+        var edges = previous?.edges ?? []
+        var seen = Set(edges)
+        for edge in wire.edges ?? [] {
             guard let relation = Relation(rawValue: edge.rel), edge.from != edge.to,
-                  let from = kinds[edge.from], let to = kinds[edge.to], relation.joins(from, to) else { return nil }
+                  let from = kinds[edge.from], let to = kinds[edge.to], relation.joins(from, to) else { continue }
             let parsed = Edge(from: NodeID(rawValue: edge.from), relation: relation, to: NodeID(rawValue: edge.to))
-            return seen.insert(parsed).inserted ? parsed : nil
+            if seen.insert(parsed).inserted { edges.append(parsed) }
         }
         return IssueGraph(nodes: nodes, edges: edges)
     }
 
-    /// The JSON `parse(_:)` reads, with sorted keys, so the same graph is always the same bytes.
-    public func encoded() -> Data {
+    /// The JSON `parse(_:)` reads, with sorted keys, so the same graph is always the same bytes. `pretty: false` is for a
+    /// request, which sends the whole map with every live update.
+    public func encoded(pretty: Bool = true) -> Data {
         let wire = Wire(nodes: nodes.map { node in
             var entry = Wire.Node(id: node.id.rawValue, kind: node.item.kind.rawValue, text: node.text)
             entry.topic = node.item.topic?.rawValue
@@ -138,8 +168,13 @@ public struct IssueGraph: Sendable, Equatable {
             return entry
         }, edges: edges.map { Wire.Edge(from: $0.from.rawValue, rel: $0.relation.rawValue, to: $0.to.rawValue) })
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes] : [.sortedKeys, .withoutEscapingSlashes]
         return try! encoder.encode(wire)
+    }
+
+    /// A due date as it reads after a name: in the speaker's words, so one that already says "まで" gets no second one.
+    static func deadline(_ due: String) -> String {
+        due.hasSuffix("まで") || due.hasSuffix("までに") ? due : due + "まで"
     }
 
     /// One line of text: the canvas and the note show each field on its own line, so breaks inside it go.
@@ -171,7 +206,20 @@ public struct IssueGraph: Sendable, Equatable {
     }
 }
 
-public enum IssueGraphError: Error, Sendable, Equatable {
+private extension IssueGraph.Node {
+    /// This node said again in place of `earlier`, with the fields it left out taken from `earlier`.
+    func keeping(_ earlier: IssueGraph.Node) -> IssueGraph.Node {
+        let item: IssueGraph.Item = switch (item, earlier.item) {
+        case (.point(let topic, let speaker), .point(_, let before)): .point(topic: topic, speaker: speaker ?? before)
+        case (.action(let topic, let owner, let due), .action(_, let ownerBefore, let dueBefore)):
+            .action(topic: topic, owner: owner ?? ownerBefore, due: due ?? dueBefore)
+        default: item
+        }
+        return IssueGraph.Node(id: id, item: item, text: text)
+    }
+}
+
+public enum IssueGraphError: Error, Sendable, Equatable, LocalizedError {
     case malformed
     case empty
     case invalidID(String)
@@ -179,4 +227,9 @@ public enum IssueGraphError: Error, Sendable, Equatable {
     case unknownKind(String)
     case invalidText(String)
     case invalidTopic(String)
+    /// A node of the map said again as another kind.
+    case changedKind(String)
+
+    /// Shown when the live summary stops because the model's reply could not be read; the case is for the log and tests.
+    public var errorDescription: String? { "論点マップの返事を読み取れませんでした" }
 }

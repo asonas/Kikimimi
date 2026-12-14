@@ -73,40 +73,60 @@ private extension View {
 struct KikimimiSegmentedChoice<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
+    /// What the choice is for. VoiceOver reads it as the group's name before the options, which keep their own.
+    var label: String?
+    /// For a choice that sits beside text in a card, where 40 pt would be taller than the line it belongs to.
+    var compact = false
+
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(options, id: \.0) { value, label in
-                Button(label) { selection = value }
-                    .buttonStyle(SegmentStyle(selected: selection == value))
+        if let label {
+            choice.accessibilityElement(children: .contain).accessibilityLabel(label).help(label)
+        } else {
+            choice
+        }
+    }
+
+    private var choice: some View {
+        HStack(spacing: compact ? 2 : 4) {
+            ForEach(options, id: \.0) { value, title in
+                Button(title) { selection = value }
+                    .buttonStyle(SegmentStyle(selected: selection == value, compact: compact))
                     .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }
-        .padding(3)
-        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(KikimimiColor.line, lineWidth: 1))
+        .padding(compact ? 2 : 3)
+        .overlay(RoundedRectangle(cornerRadius: compact ? 8 : 11).strokeBorder(KikimimiColor.line, lineWidth: 1))
         .fixedSize()
     }
 
     private struct SegmentStyle: ButtonStyle {
         let selected: Bool
-        func makeBody(configuration: Configuration) -> some View { Segment(configuration: configuration, selected: selected) }
+        let compact: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            Segment(configuration: configuration, selected: selected, compact: compact)
+        }
     }
 
     private struct Segment: View {
         let configuration: ButtonStyleConfiguration
         let selected: Bool
+        let compact: Bool
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         var body: some View {
-            HStack(spacing: 6) {
-                if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).accessibilityHidden(true) }
+            let corner: CGFloat = compact ? 6 : 8
+            HStack(spacing: compact ? 4 : 6) {
+                if selected {
+                    Image(systemName: "checkmark").font(.system(size: compact ? 10 : 11, weight: .bold)).accessibilityHidden(true)
+                }
                 configuration.label
             }
             .font(KikimimiFont.label.font)
             .foregroundStyle(selected ? KikimimiColor.ink : KikimimiColor.secondary)
-            .padding(.horizontal, 14).frame(minHeight: 40)
-            .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { if selected { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.ink, lineWidth: 1.5) } }
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, compact ? 10 : 14).frame(minHeight: compact ? 26 : 40)
+            .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: corner))
+            .overlay { if selected { RoundedRectangle(cornerRadius: corner).strokeBorder(KikimimiColor.ink, lineWidth: 1.5) } }
+            .contentShape(RoundedRectangle(cornerRadius: corner))
             .opacity(!enabled ? 0.4 : (configuration.isPressed ? 0.75 : 1))
             .kikimimiFocusRing(focused)
         }

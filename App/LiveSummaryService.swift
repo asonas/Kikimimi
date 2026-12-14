@@ -2,7 +2,7 @@ import Foundation
 import RecorderCore
 import RecorderSummary
 
-/// Asks Jev or OpenAI's Decisions API whether the new lines change the summary, and OpenAI (API key or ChatGPT) to write it.
+/// Asks Jev or OpenAI's Decisions API whether the new lines change the summary, and OpenAI (API key or ChatGPT) to grow its issue map.
 struct LiveSummaryService: LiveSummarizer {
     let model: String
     let summarySource: any BearerTokenSource
@@ -22,11 +22,10 @@ struct LiveSummaryService: LiveSummarizer {
         catch DecisionsError.rateLimited { throw LiveSummaryError.rateLimited }
     }
 
-    func summarize(previous: String?, newLines: String, earlier: EarlierSummary?) async throws -> String {
+    func update(previous: IssueGraph?, newLines: String, earlier: EarlierSummary?) async throws -> IssueGraph {
         do {
-            return try await ResponsesClient().summarize(
-                transcript: LiveSummaryPrompt.input(previousSummary: previous, newLines: newLines, earlier: earlier), model: model,
-                tokenSource: summarySource, instructions: LiveSummaryPrompt.instructions(earlier: earlier))
+            return try await ResponsesClient().updateIssueMap(
+                previous: previous, newLines: newLines, earlier: earlier, model: model, tokenSource: summarySource)
         } catch SummaryError.rateLimited { throw LiveSummaryError.rateLimited }
     }
 }

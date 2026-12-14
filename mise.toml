@@ -41,6 +41,11 @@ open -a '/Applications/Xcode.app/Contents/Applications/Icon Composer.app' App/Ic
 description = "Run every test in core/ (no signing, no TCC; RecorderWhisper's model test is gated by IR_INTEGRATION=1)"
 run = "swift test --package-path core"
 
+[tasks."render-issue-map"]
+description = "Draw the in-app 論点マップ to PNGs (light and dark; the mini card, a larger window, whole maps) without building the app"
+usage = 'arg "[output]" help="Directory for the PNGs" default="build/issue-map"'
+run = './scripts/render-issue-map.sh "$usage_output"'
+
 [tasks.build]
 description = "Build the Debug app with an Apple Development signature and print its designated requirement"
 depends = ["generate"]

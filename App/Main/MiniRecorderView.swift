@@ -100,7 +100,7 @@ struct MiniRecorderView: View {
         max(0, height - min(height * 0.4, transcriptCap))
     }
     private var summaryShowsPoints: Bool {
-        env.liveSummary.state != .off && summaryOpen && env.liveSummary.markdown != nil
+        env.liveSummary.state != .off && summaryOpen && env.liveSummary.graph != nil
     }
     private var isIdle: Bool { if case .idle = env.recorder.phase { true } else { false } }
 }
@@ -136,10 +136,12 @@ private struct LiveSummaryOff: View {
     }
 }
 
-/// The points of the conversation so far. Folds away to give the conversation the room.
+/// The conversation so far, as points or as the 論点マップ. Folds away to give the conversation the room.
 private struct LiveSummaryCard: View {
     let summary: LiveSummary
     @Binding var open: Bool
+    @AppStorage("liveSummary.view") private var display = LiveSummaryDisplay.outline
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -148,7 +150,7 @@ private struct LiveSummaryCard: View {
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption)
                     Text("ここまでの要点").kikimimiText(.label)
                     Spacer(minLength: 0)
-                    status
+                    LiveSummaryStatus(state: summary.state, updatedAt: summary.updatedAt)
                 }
                 .contentShape(Rectangle())
             }
@@ -156,51 +158,19 @@ private struct LiveSummaryCard: View {
             .accessibilityLabel(open ? "ここまでの要点を閉じる" : "ここまでの要点を開く")
             if open {
                 if let earlier = summary.earlier { EarlierMeetingNote(meeting: earlier) }
-                if let markdown = summary.markdown {
-                    ScrollView { points(markdown).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+                if let graph = summary.graph {
+                    LiveSummaryContent(graph: graph, display: $display) { openWindow(id: "live-issue-map") }
                         .frame(maxHeight: .infinity)
                 } else if case .failed = summary.state {
                     EmptyView()
                 } else {
                     Text("発言がたまると、ここに要点をまとめます").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
-                if case .failed(let reason) = summary.state {
-                    Text("その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）")
-                        .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
-                }
+                if case .failed(let reason) = summary.state { LiveSummaryFailure(reason: reason) }
             }
         }
         .padding(12)
         .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    @ViewBuilder private var status: some View {
-        if summary.state == .updating {
-            Text("更新しています").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-        } else if let updatedAt = summary.updatedAt {
-            Text(updatedAt, format: .dateTime.hour().minute()).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-        }
-    }
-
-    // The prompt asks for "## " headings and "- " items only
-    private func points(_ markdown: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(markdown.split(separator: "\n").enumerated()), id: \.offset) { _, raw in
-                let line = raw.trimmingCharacters(in: .whitespaces)
-                if line.hasPrefix("#") {
-                    Text(line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces))
-                        .kikimimiText(.label).fontWeight(.semibold).foregroundStyle(KikimimiColor.secondary).padding(.top, 6)
-                } else if line.hasPrefix("- ") || line.hasPrefix("* ") {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("・")
-                        Text((try? AttributedString(markdown: String(line.dropFirst(2)))) ?? AttributedString(String(line.dropFirst(2))))
-                    }
-                    .kikimimiText(.body)
-                } else if !line.isEmpty {
-                    Text(line).kikimimiText(.body)
-                }
-            }
-        }
     }
 }
 

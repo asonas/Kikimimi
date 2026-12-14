@@ -45,14 +45,17 @@ private func earlier(title: String? = "週次定例", text: String = "## 未決�
 }
 
 @Test func theLiveSummaryRequestIsUnchangedWithoutAnEarlierSummary() {
-    #expect(LiveSummaryPrompt.instructions(earlier: nil) == LiveSummaryPrompt.instructions)
-    #expect(LiveSummaryPrompt.input(previousSummary: nil, newLines: "発言")
-        == "<previous_summary>\n\n</previous_summary>\n<new_lines>\n発言\n</new_lines>")
+    #expect(LiveIssueMapPrompt.instructions(earlier: nil) == LiveIssueMapPrompt.instructions)
+    #expect(LiveIssueMapPrompt.input(previous: nil, newLines: "発言")
+        == "<previous_graph>\n\n</previous_graph>\n<new_lines>\n発言\n</new_lines>")
+    #expect(LiveIssueMapPrompt.input(previous: .blank, newLines: "発言") == LiveIssueMapPrompt.input(previous: nil, newLines: "発言"))
 }
 
-@Test func theLiveSummaryRequestLeadsWithTheEarlierSummaryAndSaysHowToReadIt() {
+@Test func theLiveSummaryRequestLeadsWithTheEarlierSummaryAndSaysHowToReadIt() throws {
     let value = earlier()
-    #expect(LiveSummaryPrompt.input(previousSummary: "前の要点", newLines: "発言", earlier: value)
-        == PromptText.previousMeetingBlock(value) + "\n<previous_summary>\n前の要点\n</previous_summary>\n<new_lines>\n発言\n</new_lines>")
-    #expect(LiveSummaryPrompt.instructions(earlier: value) == LiveSummaryPrompt.instructions + "\n" + PromptText.previousMeetingLine)
+    let graph = try IssueGraph.parse(Data(#"{"nodes":[{"id":"t1","kind":"topic","text":"料金プラン"}]}"#.utf8))
+    #expect(LiveIssueMapPrompt.input(previous: graph, newLines: "発言", earlier: value)
+        == PromptText.previousMeetingBlock(value) + "\n<previous_graph>\n" + String(decoding: graph.encoded(pretty: false), as: UTF8.self)
+        + "\n</previous_graph>\n<new_lines>\n発言\n</new_lines>")
+    #expect(LiveIssueMapPrompt.instructions(earlier: value) == LiveIssueMapPrompt.instructions + "\n" + PromptText.previousMeetingLine)
 }
