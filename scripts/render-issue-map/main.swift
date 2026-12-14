@@ -304,7 +304,24 @@ struct StagedMap: View {
     }
 }
 
-if fixtures.count > 1 {
+/// The map after one more piece of work on the last topic, as a later update adds it.
+func adding(work id: String, to graph: IssueGraph) throws -> IssueGraph {
+    let topic = graph.nodes.last { $0.item.kind == .topic }?.id.rawValue ?? ""
+    return try IssueGraph.parse(Data(#"{"nodes":[{"id":"\#(id)","kind":"action","topic":"\#(topic)","text":"追加の作業"}]}"#.utf8),
+                                extending: graph)
+}
+
+/// A display that is asleep or a session that is locked runs no scroll animation and takes no scroll events, so the
+/// map cannot be seen to follow: its checks would fail with nothing wrong in the map.
+let canScroll: Bool = {
+    let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    return CGDisplayIsAsleep(CGMainDisplayID()) == 0 && !locked
+}()
+if fixtures.count > 1, !canScroll {
+    print("skip following checks: the display is asleep or the screen is locked")
+}
+
+if fixtures.count > 1, canScroll {
     let data = try Data(contentsOf: fixturesDirectory.appendingPathComponent("issue-graph-large.json"))
     // The map without two topics, then the map the live merge makes of it: the two topics' nodes come last, so the newest
     // card is in a topic's block, in the middle of the map, and not in the group of what no question reaches at its foot.
@@ -329,6 +346,13 @@ if fixtures.count > 1 {
             guard let want = expected(graph, viewport: viewport) else { return check(false, "\(what): the graph has a card") }
             let got = scroll.contentView.bounds.origin
             check(near(got, want.point), "\(what) (\(want.id)): want \(want.point), got \(got)")
+            // Not only where the formula says: the card itself is on screen
+            let layout = IssueCanvas.layout(graph, metrics: .app)
+            if let card = layout.cards.first(where: { $0.id.rawValue == want.id }) {
+                let shown = CGRect(x: IssueMapView.margin + CGFloat(card.frame.x) * 0.8, y: IssueMapView.margin + CGFloat(card.frame.y) * 0.8,
+                                   width: CGFloat(card.frame.width) * 0.8, height: CGFloat(card.frame.height) * 0.8)
+                check(scroll.contentView.bounds.insetBy(dx: -2, dy: -2).contains(shown), "\(what): the card \(want.id) is in view")
+            }
         }
         at(earlier, "first appearance is at the newest card")
 
@@ -340,12 +364,19 @@ if fixtures.count > 1 {
             check(newest.frame.y < unlinked.frame.y, "the newest card (\(newest.id.rawValue)) is in a topic's block, above the group of what no question reaches")
         }
 
+        // The map's own scroll does not count as the user's: it still follows the next card
+        let grownAgain = try adding(work: "a98", to: grown)
+        stage.graph = grownAgain
+        RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+        at(grownAgain, "a card after the map's own scroll is followed too")
+
         // The user takes over: scrolls up, and the map stays where they put it when it grows again (the map as it was,
         // then the map as it is: a shrink is not followed either way, so the grow is what shows)
+        let before = scroll.contentView.bounds.origin
         userScroll(scroll, dy: 120)
         RunLoop.current.run(until: Date().addingTimeInterval(0.6))
         let moved = scroll.contentView.bounds.origin
-        check(!near(moved, expected(grown, viewport: viewport)?.point ?? .zero), "a scroll by the user moved the map: \(moved)")
+        check(!near(moved, before), "a scroll by the user moved the map: from \(before) to \(moved)")
         stage.graph = earlier
         RunLoop.current.run(until: Date().addingTimeInterval(0.8))
         let shorter = scroll.contentView.bounds.origin
@@ -371,6 +402,10 @@ if fixtures.count > 1 {
         }
         try snapshot(hosting, after: 1.2, to: "follow-4-jumped-\(schemeName)")
         at(grown, "新しい論点へ jumps to the newest card")
+        let grownAfterJump = try adding(work: "a99", to: grown)
+        stage.graph = grownAfterJump
+        RunLoop.current.run(until: Date().addingTimeInterval(1.2))
+        at(grownAfterJump, "after 新しい論点へ the map follows again")
         withExtendedLifetime(window) {}
     }
 }
