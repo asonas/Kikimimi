@@ -137,7 +137,7 @@ public final class LiveChat {
         guard generation == current else { return }
         defer { if generation == current { running = nil; advance() } }
         guard let agent = self.agent ?? makeAgent() else {
-            fail(input, ref: ref, "Claude Codeを使えないため、メモとして残しました")
+            fail(input, ref: ref, "Claude Codeを使えません")
             return
         }
         self.agent = agent
@@ -227,7 +227,7 @@ public final class LiveChat {
         self.agent = nil
         if let ref {
             for turn in turns where turn.isOpen {
-                fail(turn.input, ref: ref, "Claude Codeとのチャットを止めました。入力はメモに残しました")
+                fail(turn.input, ref: ref, "Claude Codeとのチャットを終えました")
             }
         }
         return (agent, writes)

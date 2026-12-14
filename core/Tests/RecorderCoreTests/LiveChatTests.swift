@@ -334,7 +334,7 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
         switch self {
         case .thrown: "接続に失敗しました"
         case .endedEarly: "応答が途中で終わりました"
-        case .noAgent: "Claude Codeを使えないため、メモとして残しました"
+        case .noAgent: "Claude Codeを使えません"
         }
     }
 }
@@ -441,7 +441,7 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     await rig.chat.disconnect()
     await rig.chat.disconnect()
 
-    let reason = "Claude Codeとのチャットを止めました。入力はメモに残しました"
+    let reason = "Claude Codeとのチャットを終えました"
     #expect(rig.chat.turns.map(\.phase) == [.failed(reason), .failed(reason)])
     #expect(rig.notes.memos == ["一つ目", "二つ目"])
     #expect(rig.agent.shutdownCount == 1)
