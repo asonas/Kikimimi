@@ -46,7 +46,7 @@ public struct DecisionsClient: Sendable {
             "questions": [[
                 "type": "predicate",
                 "name": "changed",
-                "instructions": "new_lines は、previous_summary を書いた後に続いた会議の発言である。new_lines を反映するには、previous_summary の要点（話題、決まったこと、未決のこと）を書き換える必要がある。新しい話題、決定、結論、未決の論点、その取り消しや変更が new_lines に含まれる時は真。相づち、繰り返し、雑談、既に要約にある内容の言い換えだけの時は偽。",
+                "instructions": "new_lines は、previous_summary を書いた後に続いた会議の発言である。new_lines を反映するには、previous_summary の要点（話題、決まったこと、未決のこと、次の作業）を書き換える必要がある。新しい話題、決定、結論、未決の論点、次の作業、その取り消しや変更が new_lines に含まれる時は真。相づち、繰り返し、雑談、既に要約にある内容の言い換えだけの時は偽。",
             ]],
         ])
         return request
