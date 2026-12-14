@@ -44,13 +44,16 @@ let margin: CGFloat = 8
     try png.write(to: outputDirectory.appendingPathComponent(name + ".png"))
 }
 
-/// What a viewport shows of the map: from the top left, or scrolled to the bottom, where a growing map's newest cards are.
-@MainActor func viewportContent(_ layout: IssueCanvas.Layout, _ viewport: Viewport, scale: CGFloat, bottom: Bool) -> some View {
+/// What a viewport shows of the map: from the top left, or scrolled to the newest topic's block. New topics land above
+/// the group of what no question reaches, so the bottom of the map is not where the newest cards are.
+@MainActor func viewportContent(_ layout: IssueCanvas.Layout, _ viewport: Viewport, scale: CGFloat, atNewestTopic: Bool) -> some View {
     let contentHeight = IssueMapContent.height(of: layout) * scale + 2 * margin
+    let newest = CGFloat(layout.blocks.last { $0.topic != nil }?.frame.y ?? 0) * scale
+    let scrolled = atNewestTopic ? min(newest, max(0, contentHeight - viewport.height)) : 0
     return IssueMapContent(layout: layout, scale: scale)
         .padding(margin)
         .frame(width: viewport.width, height: contentHeight, alignment: .topLeading)
-        .offset(y: bottom ? min(0, viewport.height - contentHeight) : 0)
+        .offset(y: -scrolled)
         .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
         .clipped()
         .background(KikimimiColor.paper)
@@ -70,25 +73,26 @@ for fixture in fixtures {
             let zooms: [(String, CGFloat)] = (viewport.name == "mini" ? [0.6, 0.8, 1.0] : [0.8, 1.0]).map { (label($0), $0) }
                 + [("fit", fit)]
             for (zoomName, scale) in zooms {
-                try write(viewportContent(layout, viewport, scale: scale, bottom: false), scheme: scheme,
+                try write(viewportContent(layout, viewport, scale: scale, atNewestTopic: false), scheme: scheme,
                           to: "\(viewport.name)-\(fixture.name)-z\(zoomName)-\(schemeName)")
             }
-            try write(viewportContent(layout, viewport, scale: viewport.name == "mini" ? 0.8 : 1.0, bottom: true),
-                      scheme: scheme, to: "\(viewport.name)-\(fixture.name)-newest-\(schemeName)")
+            try write(viewportContent(layout, viewport, scale: viewport.name == "mini" ? 0.8 : 1.0, atNewestTopic: true),
+                      scheme: scheme, to: "\(viewport.name)-\(fixture.name)-newest-topic-\(schemeName)")
         }
     }
 }
 
-/// IssueMapView itself, scroll view and zoom buttons included, which ImageRenderer cannot draw: in a window that is never
-/// shown, drawn by AppKit.
-@MainActor func writeHosted(_ graph: IssueGraph, _ viewport: Viewport, zoom: IssueMapZoom, scheme: ColorScheme, to name: String) throws {
-    let size = CGSize(width: viewport.width, height: viewport.height)
-    let hosting = NSHostingView(rootView: IssueMapView(graph: graph, initialZoom: zoom).background(KikimimiColor.paper))
+/// A view in a window that is never shown, drawn by AppKit: the only way to draw a ScrollView, which ImageRenderer cannot.
+@MainActor func hosted<Content: View>(_ content: Content, size: CGSize, scheme: ColorScheme) -> (NSHostingView<Content>, NSWindow) {
+    let hosting = NSHostingView(rootView: content)
     let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
     window.contentView = hosting
-    hosting.layoutSubtreeIfNeeded()
-    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    return (hosting, window)
+}
+
+@MainActor func snapshot<Content: View>(_ hosting: NSHostingView<Content>, after seconds: Double, to name: String) throws {
+    RunLoop.current.run(until: Date().addingTimeInterval(seconds))
     hosting.layoutSubtreeIfNeeded()
     guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw CocoaError(.fileWriteUnknown) }
     hosting.cacheDisplay(in: hosting.bounds, to: rep)
@@ -99,48 +103,50 @@ for fixture in fixtures {
 _ = NSApplication.shared
 if let large = fixtures.last {
     for (schemeName, scheme) in schemes {
-        try writeHosted(large.graph, viewports[0], zoom: .fit, scheme: scheme, to: "view-\(large.name)-mini-zfit-\(schemeName)")
-        try writeHosted(large.graph, viewports[0], zoom: .scale(0.8), scheme: scheme, to: "view-\(large.name)-mini-z0.8-\(schemeName)")
-        try writeHosted(large.graph, viewports[1], zoom: .fit, scheme: scheme, to: "view-\(large.name)-window-zfit-\(schemeName)")
+        for (viewport, zoom, zoomName) in [(viewports[0], IssueMapZoom.fit, "fit"), (viewports[0], .scale(0.8), "0.8"), (viewports[1], .fit, "fit")] {
+            let size = CGSize(width: viewport.width, height: viewport.height)
+            let (hosting, window) = hosted(IssueMapView(graph: large.graph, initialZoom: zoom).background(KikimimiColor.paper), size: size, scheme: scheme)
+            try snapshot(hosting, after: 0.3, to: "view-\(large.name)-\(viewport.name)-z\(zoomName)-\(schemeName)")
+            withExtendedLifetime(window) {}
+        }
     }
 }
 
-/// The small map turning into the large one, as a meeting's map grows: cards move, new ones fade in, edges follow.
-/// Frames taken while it animates and once it has settled.
+/// The meeting's map as it was before two topics were added, as a live summary holds it: the same nodes in the same
+/// order, without those topics and the edges that reach them.
+func earlierGraph(of data: Data, without topics: Set<String>) throws -> IssueGraph {
+    var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let nodes = (object["nodes"] as! [[String: Any]]).filter {
+        !topics.contains($0["id"] as! String) && !topics.contains($0["topic"] as? String ?? "")
+    }
+    let ids = Set(nodes.map { $0["id"] as! String })
+    object["nodes"] = nodes
+    object["edges"] = (object["edges"] as! [[String: Any]]).filter { ids.contains($0["from"] as! String) && ids.contains($0["to"] as! String) }
+    return try IssueGraph.parse(JSONSerialization.data(withJSONObject: object))
+}
+
+/// The map growing: new blocks fade in, the group of what no question reaches slides down, and earlier cards stay.
 struct Growing: View {
     let from: IssueGraph
     let to: IssueGraph
     @State private var grown = false
 
     var body: some View {
-        IssueMapContent(layout: IssueCanvas.layout(grown ? to : from, metrics: .app), scale: 0.8).padding(margin)
+        IssueMapContent(layout: IssueCanvas.layout(grown ? to : from, metrics: .app), scale: 0.5).padding(margin)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(KikimimiColor.paper)
             .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { grown = true } }
     }
 }
 
-@MainActor func writeGrowth(from: IssueGraph, to: IssueGraph, scheme: ColorScheme, name: String) throws {
-    let size = CGSize(width: 968, height: 700)
-    let hosting = NSHostingView(rootView: Growing(from: from, to: to))
-    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-    window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-    window.contentView = hosting
-    func snapshot(after seconds: Double, as suffix: String) throws {
-        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
-        hosting.layoutSubtreeIfNeeded()
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw CocoaError(.fileWriteUnknown) }
-        hosting.cacheDisplay(in: hosting.bounds, to: rep)
-        guard let png = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-        try png.write(to: outputDirectory.appendingPathComponent("\(name)-\(suffix).png"))
-    }
-    try snapshot(after: 0.1, as: "before")
-    try snapshot(after: 0.2, as: "during")
-    try snapshot(after: 1.0, as: "after")
-}
-
-if let small = fixtures.first, let large = fixtures.last {
-    try writeGrowth(from: small.graph, to: large.graph, scheme: .light, name: "growth-light")
+if let large = fixtures.last {
+    let earlier = try earlierGraph(of: Data(contentsOf: fixturesDirectory.appendingPathComponent("issue-graph-large.json")),
+                                   without: ["t6", "t7"])
+    let (hosting, window) = hosted(Growing(from: earlier, to: large.graph), size: CGSize(width: 420, height: 1130), scheme: .light)
+    try snapshot(hosting, after: 0.1, to: "growth-before")
+    try snapshot(hosting, after: 0.2, to: "growth-during")
+    try snapshot(hosting, after: 1.0, to: "growth-after")
+    withExtendedLifetime(window) {}
 }
 
 // The card's own text, at the width the card gives it, against the height the layout estimated. A card whose text is
