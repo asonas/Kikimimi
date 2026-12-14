@@ -41,6 +41,7 @@ public enum SessionPage: Sendable, Equatable {
                 let percent = fraction.isFinite ? Int(min(1, max(0, fraction)) * 100) : 0
                 return "文字起こし中 \(percent)%"
             case .failed: return "文字起こしに失敗"
+            case nil, .done: return "文字起こし未実行"
             default: return "文字起こし待ち"
             }
         }
