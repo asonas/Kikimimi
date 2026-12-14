@@ -7,14 +7,20 @@ enum IssueMapZoom: Equatable {
     case scale(CGFloat)
 }
 
-/// The 論点マップ of a graph, in a scroll view that zooms by pinch and by buttons.
+/// The 論点マップ of a graph, in a scroll view that zooms by pinch and by buttons. While the map grows it keeps the
+/// newest card in view, until the user scrolls, pinches or zooms; 新しい論点へ follows again.
 struct IssueMapView: View {
     let graph: IssueGraph
     @State private var zoom: IssueMapZoom
     @State private var pinch: CGFloat = 1
+    @State private var position = ScrollPosition()
+    @State private var following = true
     @State private var layouts = LayoutCache()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let margin: CGFloat = 8
+    static let margin: CGFloat = 8
+    /// Kept free under the map so the control bar, which sits over its bottom edge, can be scrolled clear of any card.
+    static let controlsClearance: CGFloat = 36
     private static let zoomRange: ClosedRange<CGFloat> = 0.3...2
     private static let zoomStep: CGFloat = 1.25
     /// A wide window fits the map at a size where a card is no larger than it needs to be.
@@ -30,30 +36,64 @@ struct IssueMapView: View {
         GeometryReader { geometry in
             let fit = min(Self.clamp((geometry.size.width - 2 * Self.margin) / IssueMapContent.width(of: layout)), Self.fitCap)
             let base = zoom.factor ?? fit
+            let follow = { (animated: Bool) in
+                Self.follow(graph, in: layout, scale: Self.clamp(base * pinch), viewport: geometry.size,
+                            position: $position, animated: animated && !reduceMotion)
+            }
             ScrollView([.horizontal, .vertical]) {
                 if layout.cards.isEmpty {
                     Text("まだ論点がありません").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         .padding(Self.margin)
                 } else {
-                    IssueMapScaled(layout: layout, scale: Self.clamp(base * pinch)).padding(Self.margin)
+                    IssueMapScaled(layout: layout, scale: Self.clamp(base * pinch))
+                        .padding(EdgeInsets(top: Self.margin, leading: Self.margin, bottom: Self.margin + Self.controlsClearance,
+                                            trailing: Self.margin))
                 }
+            }
+            .scrollPosition($position)
+            // Only the user's own scrolling ends the following; the scroll the map makes itself is `.animating`.
+            .onScrollPhaseChange { _, phase in
+                if phase == .tracking || phase == .interacting || phase == .decelerating { following = false }
+            }
+            .onAppear { follow(false) }
+            .onChange(of: graph.nodes.count) { old, new in
+                if new > old, following { follow(true) }
             }
             .gesture(
                 MagnifyGesture()
-                    .onChanged { pinch = $0.magnification }
+                    .onChanged {
+                        following = false
+                        pinch = $0.magnification
+                    }
                     .onEnded { value in
                         zoom = .scale(Self.clamp(base * value.magnification))
                         pinch = 1
                     }
             )
-            .overlay(alignment: .bottomTrailing) { controls(base: base) }
+            .overlay(alignment: .bottomTrailing) {
+                controls(base: base) {
+                    following = true
+                    follow(true)
+                }
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("論点マップ")
     }
 
-    private func controls(base: CGFloat) -> some View {
+    private func controls(base: CGFloat, jump: @escaping () -> Void) -> some View {
         HStack(spacing: 2) {
+            if !following {
+                Button(action: jump) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down.to.line")
+                        Text("新しい論点へ")
+                    }
+                    .font(.system(size: 12)).padding(.horizontal, 4).frame(height: 20).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("新しい論点へ")
+            }
             zoomButton("縮小", "minus.magnifyingglass") { zoom = .scale(Self.clamp(base / Self.zoomStep)) }
             zoomButton("拡大", "plus.magnifyingglass") { zoom = .scale(Self.clamp(base * Self.zoomStep)) }
             zoomButton("幅に合わせる", "arrow.left.and.right") { zoom = .fit }
@@ -65,12 +105,30 @@ struct IssueMapView: View {
     }
 
     private func zoomButton(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        Button {
+            following = false
+            action()
+        } label: {
             Image(systemName: symbol).frame(width: 22, height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .help(label)
         .accessibilityLabel(label)
+    }
+
+    /// Scrolls to the newest card by point: the content is drawn at `scale` inside a frame of the scaled size, so an
+    /// id would be looked up at the unscaled place.
+    private static func follow(_ graph: IssueGraph, in layout: IssueCanvas.Layout, scale: CGFloat, viewport: CGSize,
+                               position: Binding<ScrollPosition>, animated: Bool) {
+        guard let card = IssueMapFollow.newestCard(of: graph, in: layout) else { return }
+        let content = CGSize(width: IssueMapContent.width(of: layout) * scale + 2 * margin,
+                             height: IssueMapContent.height(of: layout) * scale + 2 * margin + controlsClearance)
+        let point = IssueMapFollow.offset(centering: card.frame, scale: scale, margin: margin, content: content, viewport: viewport)
+        if animated {
+            withAnimation(.smooth(duration: 0.35)) { position.wrappedValue.scrollTo(point: point) }
+        } else {
+            position.wrappedValue.scrollTo(point: point)
+        }
     }
 
     private static func clamp(_ scale: CGFloat) -> CGFloat {
@@ -89,6 +147,26 @@ struct IssueMapView: View {
             (self.graph, made) = (graph, fresh)
             return fresh
         }
+    }
+}
+
+/// Where a growing map is scrolled to. Pure, so the harness can check it against what a viewport shows.
+enum IssueMapFollow {
+    /// The card of the graph's newest node: the last node that has one. A topic no question belongs to has none.
+    static func newestCard(of graph: IssueGraph, in layout: IssueCanvas.Layout) -> IssueCanvas.Card? {
+        let cards = Dictionary(uniqueKeysWithValues: layout.cards.map { ($0.id, $0) })
+        return graph.nodes.reversed().lazy.compactMap { cards[$0.id] }.first
+    }
+
+    /// The scroll offset that puts `frame` (in the layout's own units, drawn at `scale` inside `margin`) in the middle
+    /// of the viewport, or as near as the map allows. `content` is the scrolled size, margins included.
+    static func offset(centering frame: IssueCanvas.Frame, scale: CGFloat, margin: CGFloat, content: CGSize, viewport: CGSize) -> CGPoint {
+        func axis(_ origin: Int, _ length: Int, content: CGFloat, viewport: CGFloat) -> CGFloat {
+            let middle = margin + (CGFloat(origin) + CGFloat(length) / 2) * scale
+            return min(max(middle - viewport / 2, 0), max(content - viewport, 0))
+        }
+        return CGPoint(x: axis(frame.x, frame.width, content: content.width, viewport: viewport.width),
+                       y: axis(frame.y, frame.height, content: content.height, viewport: viewport.height))
     }
 }
 
