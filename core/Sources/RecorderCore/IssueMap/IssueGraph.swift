@@ -100,9 +100,11 @@ public struct IssueGraph: Sendable, Equatable {
     ///
     /// With `previous`, the data is what a meeting's next lines add: new nodes and edges, and nodes of `previous` said
     /// again. The result is `previous` and the data together, and nothing in `previous` is lost, so a model that forgets
-    /// an old item cannot shrink the map. A node of `previous` said again keeps its place and takes the new text, topic
-    /// and fields, but not a new kind, which would leave edges that join kinds they no longer do. New nodes follow in the
-    /// order given, and a topic or an edge may name nodes of `previous`. `nodes` may be empty then: there is nothing new.
+    /// an old item cannot shrink the map. A node of `previous` said again keeps its place and takes the new text and
+    /// topic, but not a new kind, which would leave edges that join kinds they no longer do. A speaker, owner or due it
+    /// leaves out is kept: a model correcting the text rarely repeats them, and the map has no way to remove anything.
+    /// New nodes follow in the order given, and a topic or an edge may name nodes of `previous`. `nodes` may be empty
+    /// then: there is nothing new.
     public static func parse(_ data: Data, extending previous: IssueGraph? = nil) throws -> IssueGraph {
         let wire: Wire
         do { wire = try JSONDecoder().decode(Wire.self, from: data) } catch { throw IssueGraphError.malformed }
@@ -140,7 +142,8 @@ public struct IssueGraph: Sendable, Equatable {
         var nodes = earlier
         var place = Dictionary(uniqueKeysWithValues: earlier.enumerated().map { ($0.element.id, $0.offset) })
         for node in parsed {
-            if let index = place[node.id] { nodes[index] = node } else { place[node.id] = nodes.count; nodes.append(node) }
+            if let index = place[node.id] { nodes[index] = node.keeping(nodes[index]) }
+            else { place[node.id] = nodes.count; nodes.append(node) }
         }
 
         var edges = previous?.edges ?? []
@@ -194,6 +197,19 @@ public struct IssueGraph: Sendable, Equatable {
         var nodes: [Node]
         // A reply without edges still names what was discussed, as one whose edges are all dropped does
         var edges: [Edge]?
+    }
+}
+
+private extension IssueGraph.Node {
+    /// This node said again in place of `earlier`, with the fields it left out taken from `earlier`.
+    func keeping(_ earlier: IssueGraph.Node) -> IssueGraph.Node {
+        let item: IssueGraph.Item = switch (item, earlier.item) {
+        case (.point(let topic, let speaker), .point(_, let before)): .point(topic: topic, speaker: speaker ?? before)
+        case (.action(let topic, let owner, let due), .action(_, let ownerBefore, let dueBefore)):
+            .action(topic: topic, owner: owner ?? ownerBefore, due: due ?? dueBefore)
+        default: item
+        }
+        return IssueGraph.Node(id: id, item: item, text: text)
     }
 }
 

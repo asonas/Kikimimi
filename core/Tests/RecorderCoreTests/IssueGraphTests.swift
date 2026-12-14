@@ -126,6 +126,21 @@ private func earlierGraph() throws -> IssueGraph {
     #expect(after.nodes[1].item == .open(topic: .init(rawValue: "t1")))
 }
 
+// A model correcting a card's text rarely repeats who said it or who does it by when; the card must not lose them.
+@Test func aRestatedNodeKeepsTheSpeakerOwnerAndDueItLeavesOutAndTakesTheOnesItGives() throws {
+    let before = try IssueGraph.parse(graph([topic, point, action]))
+    let leftOut = try IssueGraph.parse(graph([#"{"id":"p1","kind":"point","topic":"t1","text":"結合テストが終わっていない"}"#,
+                                              #"{"id":"a1","kind":"action","topic":"t1","text":"見積もりを出す"}"#]),
+                                       extending: before)
+    #expect(leftOut.nodes[1].item == .point(topic: .init(rawValue: "t1"), speaker: .them))
+    #expect(leftOut.nodes[1].text == "結合テストが終わっていない")
+    #expect(leftOut.nodes[2].item == .action(topic: .init(rawValue: "t1"), owner: "佐倉", due: "2/5"))
+    #expect(leftOut.nodes[2].text == "見積もりを出す")
+    let given = try IssueGraph.parse(graph([#"{"id":"a1","kind":"action","topic":"t1","due":"金曜","text":"見積もりを出す"}"#]),
+                                     extending: leftOut)
+    #expect(given.nodes[2].item == .action(topic: .init(rawValue: "t1"), owner: "佐倉", due: "金曜"))
+}
+
 @Test func aRestatedNodeMayMoveToAnotherTopicOfTheMap() throws {
     let before = try IssueGraph.parse(graph([topic, #"{"id":"t2","kind":"topic","text":"体制"}"#, point]))
     let after = try IssueGraph.parse(graph([#"{"id":"p1","kind":"point","topic":"t2","speaker":"相手","text":"テストが終わっていない"}"#]),
