@@ -36,6 +36,8 @@ private actor FakeSummarizer: LiveSummarizer {
     var failure: (any Error)?
     /// Thrown by the next calls, one each, before `failure` and the replies apply.
     var failuresToCome: [any Error] = []
+    /// Thrown by the next judgments, one each.
+    var judgeFailuresToCome: [any Error] = []
     var replies: [IssueGraph] = []
     var held: CheckedContinuation<Void, Never>?
     var holds = false
@@ -43,12 +45,14 @@ private actor FakeSummarizer: LiveSummarizer {
     func answer(_ values: [Double]) { changes = values }
     func fail(_ error: any Error) { failure = error }
     func failNext(_ errors: [any Error]) { failuresToCome = errors }
+    func failNextJudgment(_ errors: [any Error]) { judgeFailuresToCome = errors }
     func reply(_ graphs: [IssueGraph]) { replies = graphs }
     func hold() { holds = true }
     func release() { holds = false; held?.resume(); held = nil }
 
     func changed(previous: String, newLines: String) async throws -> Double {
         asked.append((previous, newLines))
+        if !judgeFailuresToCome.isEmpty { throw judgeFailuresToCome.removeFirst() }
         return changes.isEmpty ? 0 : changes.removeFirst()
     }
     func update(previous: IssueGraph?, newLines: String, earlier: EarlierSummary?) async throws -> IssueGraph {
@@ -290,6 +294,26 @@ private actor FakeSummarizer: LiveSummarizer {
     await waitUntil { summary.graph != nil }
     #expect(await fake.written.count == 2)
     #expect(await fake.asked.isEmpty)
+    summary.end()
+}
+
+// Only failures in a row stop it: a judgment that went through in between starts the count again.
+@Test @MainActor func aFailureAfterAJudgmentThatWentThroughIsRetriedAgain() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.graph != nil }
+    await fake.failNextJudgment([LiveSummaryError.rateLimited])
+    await fake.answer([0.3, 0.9])
+    lines.add("相づち")
+    await waitUntil { await fake.asked.count == 2 }
+    await fake.failNext([IssueGraphError.malformed])
+    lines.add("決定")
+    await waitUntil { summary.outline?.sections[2].items.count == 2 }
+    #expect(await fake.written.count == 3)
+    #expect(summary.state == .waiting)
     summary.end()
 }
 

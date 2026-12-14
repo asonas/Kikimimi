@@ -96,6 +96,8 @@ public final class LiveSummary {
                             let changed = try await summarizer.changed(previous: outline, newLines: text)
                             try Task.checkCancellation()
                             checked = all.count
+                            // Only failures in a row stop the summary, and this call went through
+                            retried = false
                             guard changed >= Self.threshold else { continue }
                             approved = true
                         }
