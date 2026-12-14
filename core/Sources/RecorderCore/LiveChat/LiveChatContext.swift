@@ -66,12 +66,27 @@ public struct LiveChatContext: Sendable, Equatable {
 
     /// What `snapshot` holds that this context has not been given. Pure: `record` it once the message was written.
     public func delta(for snapshot: LiveChatSnapshot) -> LiveChatDelta {
-        fatalError("not implemented")
+        var delta = LiveChatDelta()
+        for line in snapshot.lines {
+            switch lines[line.id] {
+            case nil: delta.lines.append(line)
+            case let given? where given != line.text: delta.rewritten.append(line)
+            default: break
+            }
+        }
+        if snapshot.outline != outline { delta.outline = snapshot.outline }
+        delta.notes = snapshot.notes.filter { !notes.contains($0.id) }
+        if isFresh { delta.history = snapshot.exchanges }
+        return delta
     }
 
     /// Notes `delta` as given.
     public mutating func record(_ delta: LiveChatDelta) {
-        fatalError("not implemented")
+        for line in delta.lines + delta.rewritten { lines[line.id] = line.text }
+        // nil means unchanged: an outline is never taken back
+        if let given = delta.outline { outline = given }
+        notes.formUnion(delta.notes.map(\.id))
+        isFresh = false
     }
 }
 
