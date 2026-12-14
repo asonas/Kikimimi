@@ -175,13 +175,15 @@ private actor FakeSummarizer: LiveSummarizer {
 }
 
 // The judge gets the outline with the carried lines, and the outline has no cap, so the lines carried before the
-// judge is skipped shrink as the outline grows: the judge's request stays near the size it had with a short outline.
+// judge is skipped shrink as the outline grows, and past a point the judge reads only the newest items: the judge's
+// request stays under the size it had with a short outline.
 @Test(arguments: [
     (100, 7_000, true),
     (6_000, 3_500, false),
     (6_000, 2_500, true),
     (9_500, 2_500, false),
     (9_500, 1_500, true),
+    (20_000, 1_500, true),
 ])
 @MainActor func aLongOutlineLeavesLessRoomForCarriedLinesBeforeTheCheckIsSkipped(outline: Int, carried: Int, judged: Bool) async throws {
     let (store, ref, lease, root) = try await summarySession()
@@ -196,7 +198,9 @@ private actor FakeSummarizer: LiveSummarizer {
     lines.add(String(repeating: "長", count: carried))
     if judged {
         await waitUntil { await fake.asked.count == 1 }
-        #expect(await fake.asked.first?.previous == IssueOutline(first).markdown)
+        let asked = try #require(await fake.asked.first)
+        #expect(asked.previous == IssueOutline(first).markdown(limit: LiveSummary.requestLimit - LiveSummary.minimumCarry))
+        #expect(asked.previous.count + asked.newLines.count < LiveSummary.requestLimit)
         #expect(await fake.written.count == 1)
     } else {
         await waitUntil { await fake.written.count == 2 }

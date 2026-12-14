@@ -30,9 +30,27 @@ public struct IssueOutline: Sendable, Equatable {
     }
 
     /// "## 話題" and "- " items only. A section with nothing says so, so the headings never disappear.
-    public var markdown: String {
+    public var markdown: String { markdown(newest: nil) }
+
+    /// The markdown in at most `limit` characters, for a request that has a size limit: every heading stays, each section
+    /// keeps the same number of its newest items, and a line says how many older ones were left out.
+    public func markdown(limit: Int) -> String {
+        guard markdown.count > limit else { return markdown }
+        // Keeping every item is too long, and keeping none is taken to fit: four headings and four short lines
+        var fits = 0, tooMany = sections.map(\.items.count).max() ?? 0
+        while tooMany - fits > 1 {
+            let middle = (fits + tooMany) / 2
+            if markdown(newest: middle).count <= limit { fits = middle } else { tooMany = middle }
+        }
+        return markdown(newest: fits)
+    }
+
+    private func markdown(newest: Int?) -> String {
         sections.map { section in
-            "## \(section.title)\n" + (section.items.isEmpty ? ["まだありません"] : section.items).map { "- \($0)" }.joined(separator: "\n")
+            let kept = newest.map { Array(section.items.suffix($0)) } ?? section.items
+            let left = section.items.count - kept.count
+            let lines = (left > 0 ? ["（古い\(left)件は省いた）"] : []) + (section.items.isEmpty ? ["まだありません"] : kept)
+            return "## \(section.title)\n" + lines.map { "- \($0)" }.joined(separator: "\n")
         }.joined(separator: "\n")
     }
 

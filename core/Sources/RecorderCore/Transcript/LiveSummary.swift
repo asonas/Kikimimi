@@ -43,8 +43,9 @@ public final class LiveSummary {
     /// Lines carried over this long go straight to an update, keeping each check well inside Jev's request limit.
     static let carryLimit = 8_000
     /// The judge reads the outline with the carried lines, and the outline has no cap, so the lines left to carry shrink
-    /// as it grows: the judge's request stays near `requestLimit` characters. `minimumCarry` keeps a long outline from
-    /// sending every few lines straight to an update.
+    /// as it grows: the judge's request stays under `requestLimit` characters. `minimumCarry` keeps a long outline from
+    /// sending every few lines straight to an update; past `requestLimit - minimumCarry` the judge reads only the newest
+    /// items of each section. A judge that misses an older item can only ask for one update too many.
     static let requestLimit = 9_000
     static let minimumCarry = 2_000
 
@@ -89,7 +90,7 @@ public final class LiveSummary {
                 }
                 do {
                     if let previous = self.graph {
-                        let outline = IssueOutline(previous).markdown
+                        let outline = IssueOutline(previous).markdown(limit: Self.requestLimit - Self.minimumCarry)
                         if text.count < Self.carriedLimit(outline: outline.count), !approved {
                             guard mayStillSend() else { return }
                             let changed = try await summarizer.changed(previous: outline, newLines: text)

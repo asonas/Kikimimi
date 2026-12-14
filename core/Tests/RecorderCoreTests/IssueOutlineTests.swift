@@ -86,3 +86,21 @@ func anActionSaysWhoAndByWhenOnlyWhenTheMeetingDid(who: String?, due: String?, l
     #expect(outline.sections[3].items.last == "話題30の作業（戸田、2/30まで）")
     #expect(outline.markdown.split(separator: "\n").count == 4 + 150)
 }
+
+// The judge's request has a size limit and the outline has none: past the limit the judge reads the newest items.
+@Test func anOutlineCutToALimitKeepsEveryHeadingAndTheNewestItemsAndSaysHowManyWereLeftOut() throws {
+    let outline = IssueOutline(try largeIssueGraph())
+    #expect(outline.markdown(limit: outline.markdown.count) == outline.markdown)
+    #expect(outline.markdown.count > 1_500)
+    for limit in [1_500, 800, 400] {
+        let cut = outline.markdown(limit: limit)
+        let lines = cut.split(separator: "\n").map(String.init)
+        #expect(cut.count <= limit)
+        #expect(lines.filter { $0.hasPrefix("## ") } == ["## 話題", "## 決まったこと", "## 未決のこと", "## 次の作業"])
+        #expect(lines.contains("- 話題30の決定2") && lines.contains("- 話題30の問い3"))
+        #expect(lines.contains("- 話題30の作業（戸田、2/30まで）"))
+        #expect(!lines.contains("- 話題1の決定1"))
+        let kept = lines.filter { $0.hasPrefix("- 話題") && $0.contains("の決定") }.count
+        #expect(lines.contains("- （古い\(60 - kept)件は省いた）"))
+    }
+}
