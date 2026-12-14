@@ -193,11 +193,17 @@ final class AppEnvironment {
         let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
         let chatBridge = LiveChatBridge()
         let liveChat = LiveChat(store: store, agent: { chatBridge.makeAgent() }, keep: { await chatBridge.keep($0, to: $1) })
-        let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
+        var hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
             transcriber: { transcription.liveTranscriber(for: settings.settings.liveModel) })
             .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() },
                              includeEarlier: { settings.settings.includeEarlierSummary })
             .chattingLive(with: liveChat, snapshot: { recording in { await chatBridge.snapshot(of: recording) } })
+        let chatting = hooks.phaseChanged
+        hooks.phaseChanged = { phase in
+            chatting(phase)
+            // Before the chat's end runs, which forgets the draft
+            if case .stopping = phase { chatBridge.recordingStopping() }
+        }
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
             os: ProcessInfo.processInfo.operatingSystemVersionString)
