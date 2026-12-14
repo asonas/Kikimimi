@@ -159,19 +159,24 @@ private struct LiveSummaryCard: View {
                 if let markdown = summary.markdown {
                     ScrollView { points(markdown).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
                         .frame(maxHeight: .infinity)
-                } else if case .failed = summary.state {
-                    EmptyView()
-                } else {
+                } else if notice == nil {
                     Text("発言がたまると、ここに要点をまとめます").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
-                if case .failed(let reason) = summary.state {
-                    Text("その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）")
-                        .kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+                if let notice {
+                    Text(notice).kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
                 }
             }
         }
         .padding(12)
         .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var notice: String? {
+        switch summary.state {
+        case .interrupted(let reason): "その場の要約を一時停止しています。つながると自動で再開します。録音と文字起こしは続いています。（\(reason)）"
+        case .failed(let reason): "その場の要約を止めました。録音と文字起こしは続いています。（\(reason)）"
+        default: nil
+        }
     }
 
     @ViewBuilder private var status: some View {

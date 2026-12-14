@@ -12,17 +12,22 @@ public protocol LiveSummarizer: Sendable {
 public enum LiveSummaryError: Error, Sendable, Equatable {
     /// Retried once at the next check.
     case rateLimited
+    /// The service could not be reached (offline, timed out, server error). Retried at every check until a call goes
+    /// through. Carries why, for display.
+    case unreachable(String)
 }
 
 public enum LiveSummaryState: Sendable, Equatable {
     case off, waiting, updating
+    /// A call could not reach the service; the same lines are offered again at the next check.
+    case interrupted(String)
     case failed(String)
 }
 
 /// Keeps the points of the conversation so far while recording, for display. Every `interval`, lines closed since the
 /// last summary are offered: the first summary is written once there are `firstLines`; after that, only when the
 /// summarizer judges the new lines change it (`threshold`), or when they pass `carryLimit` characters. Checks run one
-/// at a time. Never reports back to the recording: a failure ends only this.
+/// at a time. Never reports back to the recording: a failure ends only this. An unreachable service does not end it.
 @MainActor @Observable
 public final class LiveSummary {
     public private(set) var state: LiveSummaryState = .off
@@ -84,6 +89,8 @@ public final class LiveSummary {
                             let changed = try await summarizer.changed(previous: previous, newLines: text)
                             try Task.checkCancellation()
                             checked = all.count
+                            // The call went through: an earlier interruption is over
+                            self.state = .waiting
                             guard changed >= Self.threshold else { continue }
                             approved = true
                         }
@@ -114,6 +121,11 @@ public final class LiveSummary {
                     // Offer the same lines again at the next check, without waiting for new ones
                     checked = summarized
                     self.state = .waiting
+                } catch LiveSummaryError.unreachable(let reason) {
+                    guard !Task.isCancelled, self.generation == current else { return }
+                    // Offer the same lines again at the next check; `approved` keeps a judged rewrite from being asked again
+                    checked = summarized
+                    self.state = .interrupted(reason)
                 } catch {
                     if !Task.isCancelled, self.generation == current { self.state = .failed(error.localizedDescription) }
                     return

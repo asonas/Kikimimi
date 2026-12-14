@@ -12,12 +12,17 @@ private actor FakeSummarizer: LiveSummarizer {
     var holds = false
 
     func answer(_ values: [Double]) { changes = values }
+    var checkFailure: (any Error)?
+
     func fail(_ error: any Error) { failure = error }
+    func failChecks(_ error: any Error) { checkFailure = error }
+    func recover() { failure = nil; checkFailure = nil }
     func hold() { holds = true }
     func release() { holds = false; held?.resume(); held = nil }
 
     func changed(previous: String, newLines: String) async throws -> Double {
         asked.append(newLines)
+        if let checkFailure { throw checkFailure }
         return changes.isEmpty ? 0 : changes.removeFirst()
     }
     func summarize(previous: String?, newLines: String, earlier: EarlierSummary?) async throws -> String {
@@ -154,6 +159,40 @@ private actor FakeSummarizer: LiveSummarizer {
     await waitUntil { if case .failed = summary.state { true } else { false } }
     lines.add("d")
     try await Task.sleep(for: .milliseconds(80))
+    #expect(await fake.written.count == 1)
+    summary.end()
+}
+
+// Going offline mid-recording must not end the summary: it resumes, and the notice goes away, once a call gets through.
+@Test @MainActor func anUnreachableServiceIsRetriedUntilItAnswers() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    await fake.fail(LiveSummaryError.unreachable("オフライン"))
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { await fake.written.count >= 2 }
+    #expect(summary.state == .interrupted("オフライン"))
+    await fake.recover()
+    await waitUntil { summary.markdown != nil }
+    #expect(summary.state == .waiting)
+    #expect(await fake.written.last?.newLines.contains("] 相手: a") == true)
+    summary.end()
+}
+
+// A check that gets through clears the notice, even when it decides not to rewrite.
+@Test @MainActor func aCheckThatGetsThroughClearsTheInterruption() async throws {
+    let (store, ref, lease, root) = try await summarySession()
+    defer { lease.release(); try? FileManager.default.removeItem(at: root) }
+    let fake = FakeSummarizer(), lines = Lines()
+    let summary = started(fake, lines, store, ref)
+    for text in ["a", "b", "c"] { lines.add(text) }
+    await waitUntil { summary.markdown != nil }
+    await fake.failChecks(LiveSummaryError.unreachable("オフライン"))
+    lines.add("d")
+    await waitUntil { summary.state == .interrupted("オフライン") }
+    await fake.recover()
+    await waitUntil { summary.state == .waiting }
     #expect(await fake.written.count == 1)
     summary.end()
 }
