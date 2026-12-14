@@ -42,8 +42,13 @@ private let kept = """
     #expect(LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n- メモとして残す"))
     #expect(LiveChatReplyTail.keepsInput("回答\n  ## 入力の扱い  \r\n\n   メモとして残す  \n"))
     #expect(LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n残さない\n## 入力の扱い\nメモとして残す"))
+    // A model that ends the line with a full stop or sets it in bold still means it
+    #expect(LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\nメモとして残す。"))
+    #expect(LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n**メモとして残す**"))
+    #expect(LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n**メモとして残す**。"))
 
     #expect(!LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n残さない"))
+    #expect(!LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n残さない。"))
     #expect(!LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\nメモとして残す\n## 入力の扱い\n残さない"))
     #expect(!LiveChatReplyTail.keepsInput("回答。メモとして残す"))
     #expect(!LiveChatReplyTail.keepsInput("回答\n## 入力の扱い\n"))

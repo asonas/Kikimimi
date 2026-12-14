@@ -21,13 +21,14 @@ enum LiveChatReplyTail {
     }
 
     /// True only when the first line that says something after the last heading line is `keep`, with or without a list
-    /// marker. Anything else, a missing section included, keeps nothing beyond the input's links.
+    /// marker, bold or a closing full stop. Anything else, a missing section included, keeps nothing beyond the input's
+    /// links.
     static func keepsInput(_ final: String) -> Bool {
         let lines = final.components(separatedBy: "\n")
         guard let index = lines.lastIndex(where: section.isHeading),
               let first = lines[(index + 1)...].lazy.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
                 .first(where: { !$0.isEmpty }) else { return false }
-        let value = first.hasPrefix("- ") ? first.dropFirst(2).trimmingCharacters(in: .whitespaces) : first
-        return value == keep
+        let item = first.hasPrefix("- ") ? first.dropFirst(2).trimmingCharacters(in: .whitespaces) : first
+        return item.trimmingCharacters(in: CharacterSet(charactersIn: "*。．.")) == keep
     }
 }
