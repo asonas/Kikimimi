@@ -60,15 +60,19 @@ struct MiniRecorderView: View {
             // A window restored at launch has no recording to show.
             if isIdle { dismiss() }
         }
-        .task(id: chatShown) {
-            // After the column is laid out, so SwiftUI's minimum width already allows the new width
-            if let target = chatWidthTarget {
-                chatWidthTarget = nil
-                env.recorderWindows.resizeMini(toWidth: target)
-            } else if chatShown, let width = env.recorderWindows.miniWidth, width < 420 + Self.chatWidth {
-                // A window that opens with the chat, or a chat turned on in the settings, leaves the recording its width
-                env.recorderWindows.resizeMini(toWidth: 420 + Self.chatWidth)
+        .task {
+            // A window that opens with the chat leaves the recording its width
+            guard chatShown, let width = env.recorderWindows.miniWidth, width < 420 + Self.chatWidth else { return }
+            env.recorderWindows.resizeMini(toWidth: 420 + Self.chatWidth)
+        }
+        .onChange(of: chatShown) { _, shown in
+            // The button worked its width out before the change; a switch in the settings takes the column's width
+            let width = env.recorderWindows.miniWidth
+            let target = chatWidthTarget ?? width.map {
+                shown ? max($0, 420 + Self.chatWidth) : max(Self.minimumWidth, $0 - Self.chatWidth)
             }
+            chatWidthTarget = nil
+            if let target { env.recorderWindows.resizeMini(toWidth: target) }
         }
         .onAppear { claude = ClaudeCodeLocator.find() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -205,13 +209,14 @@ private struct MiniChat: View {
 
     var body: some View {
         let chat = env.liveChat, ref = recording.ref, startedAt = recording.startedAt, meta = meta
-        let settings = env.settings.settings
         LiveChatColumn(
-            state: state, subtitle: "Claude Code（\(SummaryPane.name(of: settings.liveChatModel))）",
+            // No model: Claude Code keeps the one it started with, which a change in the settings does not touch. Each
+            // answer names the model that wrote it.
+            state: state, subtitle: "Claude Code",
             turns: chat.ref == ref ? chat.turns : [],
             seconds: { LiveChatSnapshot(startedAt: startedAt, meta: meta).seconds(of: $0) },
             draft: Binding(get: { chat.draft }, set: { chat.draft = $0 }),
-            sends: SendContents.liveChatPhrase(settings),
+            sends: SendContents.liveChatPhrase(env.settings.settings),
             send: { chat.send() }, stop: { chat.stop() }, close: close,
             consent: { env.settings.settings.liveChatConsent = true },
             openSettings: {
