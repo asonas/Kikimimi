@@ -20,6 +20,8 @@ final class AppEnvironment {
     let transcription: TranscriptionService
     let live: LiveTranscription
     let liveSummary: LiveSummary
+    /// One for the app, begun by each recording. Whether it may send is asked each time it makes an agent.
+    let liveChat: LiveChat
     let modelVariant: String
     let modelVariantOverridden: Bool
     let termination = TerminationCoordinator()
@@ -189,10 +191,13 @@ final class AppEnvironment {
         let live = LiveTranscription(store: store, language: { settings.settings.language })
         let bridge = LiveSummaryBridge()
         let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
+        let chatBridge = LiveChatBridge()
+        let liveChat = LiveChat(store: store, agent: { chatBridge.makeAgent() }, keep: { await chatBridge.keep($0, to: $1) })
         let hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
             transcriber: { transcription.liveTranscriber(for: settings.settings.liveModel) })
             .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() },
                              includeEarlier: { settings.settings.includeEarlierSummary })
+            .chattingLive(with: liveChat, snapshot: { recording in { await chatBridge.snapshot(of: recording) } })
         let app = AppInfo(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0",
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
             os: ProcessInfo.processInfo.operatingSystemVersionString)
@@ -211,19 +216,23 @@ final class AppEnvironment {
         }
         return AppEnvironment(settings: settings, store: store, vocabulary: vocabulary, readiness: readiness,
             recorder: recorder, transcription: transcription, live: live, liveSummary: liveSummary, bridge: bridge,
+            liveChat: liveChat, chatBridge: chatBridge,
             launched: launched, modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
     }
 
     private init(settings: SettingsStore, store: SessionStore, vocabulary: VocabularyStore, readiness: ReadinessModel,
                  recorder: RecordingController, transcription: TranscriptionService, live: LiveTranscription,
-                 liveSummary: LiveSummary, bridge: LiveSummaryBridge, launched: Task<Void, Never>,
+                 liveSummary: LiveSummary, bridge: LiveSummaryBridge, liveChat: LiveChat,
+                 chatBridge: LiveChatBridge, launched: Task<Void, Never>,
                  modelVariant: String, modelVariantOverridden: Bool, recovery: RecoveredSessions) {
         self.settings = settings; self.store = store; self.vocabulary = vocabulary; self.readiness = readiness
         self.recorder = recorder; self.transcription = transcription; self.live = live; self.launched = launched
         self.liveSummary = liveSummary
+        self.liveChat = liveChat
         self.modelVariant = modelVariant; self.modelVariantOverridden = modelVariantOverridden
         self.recovery = recovery
         bridge.environment = self
+        chatBridge.environment = self
         // The live summary decides at the start of a recording; a saved ChatGPT sign-in must be known by then
         Task { [chatGPT] in await chatGPT.refresh() }
         transcription.onTranscribed = { [weak self] ref, origin in self?.autoFollowUp.transcribed(ref, origin: origin) }
