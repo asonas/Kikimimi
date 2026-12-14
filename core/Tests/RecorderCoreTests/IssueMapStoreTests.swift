@@ -13,17 +13,37 @@ private final class TrashRecorder: @unchecked Sendable {
     func move(_ url: URL) { lock.withLock { urls.append(url) } }
 }
 
+/// Fails one coming write into the export folder, as a full disk would.
+private final class WriteFailure: @unchecked Sendable {
+    private let lock = NSLock()
+    private var armed: (suffix: String, skip: Int)?
+    /// Fails the write after `skip` more writes to a file whose name ends with `suffix`.
+    func arm(_ suffix: String, skip: Int = 0) { lock.withLock { armed = (suffix, skip) } }
+    func fails(_ url: URL) -> Bool {
+        lock.withLock {
+            guard let current = armed, url.lastPathComponent.hasSuffix(current.suffix) else { return false }
+            if current.skip > 0 { armed = (current.suffix, current.skip - 1); return false }
+            armed = nil
+            return true
+        }
+    }
+}
+
 /// A session folder and an export folder, both removed when the test ends.
 private struct Fixture {
-    let root: URL, destination: URL, trash = TrashRecorder()
+    let root: URL, destination: URL, trash = TrashRecorder(), failure = WriteFailure()
     let store: SessionStore
 
     init() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         for url in [root, destination] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
-        let trash = self.trash
-        store = SessionStore(root: root, now: { start }, timeZone: { tokyo }, atomicWrite: { try $0.write(to: $1, options: .atomic) },
+        let trash = self.trash, failure = self.failure
+        store = SessionStore(root: root, now: { start }, timeZone: { tokyo },
+                             atomicWrite: { data, url in
+                                 if failure.fails(url) { throw CocoaError(.fileWriteOutOfSpace) }
+                                 try data.write(to: url, options: .atomic)
+                             },
                              moveToTrash: { trash.move($0) })
     }
 
@@ -166,4 +186,87 @@ private struct Fixture {
 
     try await fixture.store.trash(ref, confirmedNote: note, confirmedCanvas: canvas)
     #expect(fixture.trash.moved == [canvas, note, ref.folder.url].map(\.standardizedFileURL))
+}
+
+@Test func aCanvasEditedAfterTheMapIsGoneStaysAndTheNoteNoLongerEmbedsIt() async throws {
+    let fixture = try Fixture(); defer { fixture.remove() }
+    let ref = try await fixture.summarized()
+    let stem = ref.folder.url.lastPathComponent
+    try await fixture.store.exportNote(ref, to: fixture.destination)
+    let edited = try fixture.data(stem + ".canvas") + Data(" ".utf8)
+    try edited.write(to: fixture.destination.appendingPathComponent(stem + ".canvas"))
+
+    try await fixture.store.saveSummary(ref, markdown: "## 概要\n二回目")
+    try await fixture.store.exportNote(ref, to: fixture.destination)
+    #expect(fixture.trash.moved.isEmpty)
+    #expect(try fixture.data(stem + ".canvas") == edited)
+    #expect(try !fixture.text(stem + ".md").contains("論点マップ"))
+}
+
+/// The canvas is written before the note. When the note then fails, the canvas holds this app's bytes, which are no
+/// one's edit, so the next export goes through.
+@Test func aNoteThatFailedAfterItsCanvasDoesNotBlockTheNextExport() async throws {
+    let fixture = try Fixture(); defer { fixture.remove() }
+    let ref = try await fixture.summarized()
+    let stem = ref.folder.url.lastPathComponent
+    try await fixture.store.exportNote(ref, to: fixture.destination)
+    let smaller = try IssueGraph.parse(Data(#"{"nodes":[{"id":"t1","kind":"topic","text":"告知"},{"id":"q1","kind":"open","topic":"t1","text":"事前に告知するか"}]}"#.utf8))
+    try await fixture.store.saveSummary(ref, markdown: "## 概要\n二回目")
+    try await fixture.store.saveIssueMap(ref, smaller)
+
+    fixture.failure.arm(stem + ".md")
+    await #expect(throws: CocoaError.self) { try await fixture.store.exportNote(ref, to: fixture.destination) }
+    #expect(try fixture.data(stem + ".canvas") == IssueCanvas.render(smaller))
+
+    try await fixture.store.exportNote(ref, to: fixture.destination)
+    #expect(try fixture.text(stem + ".md").contains("二回目"))
+    #expect(try fixture.files() == [stem + ".canvas", stem + ".md"])
+}
+
+@Test func aNewNoteThatFailsTakesItsCanvasBackOut() async throws {
+    let fixture = try Fixture(); defer { fixture.remove() }
+    let ref = try await fixture.summarized()
+    // The canvas is staged first, then the note
+    fixture.failure.arm(".tmp", skip: 1)
+    await #expect(throws: CocoaError.self) { try await fixture.store.exportNote(ref, to: fixture.destination) }
+    #expect(try fixture.files().isEmpty)
+}
+
+@Test func aNoteWithoutAMapStillLeavesAnotherWritersCanvasAlone() async throws {
+    let fixture = try Fixture(); defer { fixture.remove() }
+    let ref = try await fixture.summarized(map: false)
+    let stem = ref.folder.url.lastPathComponent
+    try Data("利用者のキャンバス".utf8).write(to: fixture.destination.appendingPathComponent(stem + ".canvas"))
+    let exported = try await fixture.store.exportNote(ref, to: fixture.destination)
+    #expect(exported.path == fixture.destination.appendingPathComponent(stem + "-2.md").path)
+}
+
+/// 定例 #12 and 定例 -12 at the same minute: the first one's canvas name is the second one's own.
+@Test func aCanvasNameTwoNotesShareStaysWithTheNoteNamedAsItIs() async throws {
+    let fixture = try Fixture(); defer { fixture.remove() }
+    let hash = try await fixture.summarized(company: "定例 #12")
+    let dash = try await fixture.summarized(company: "定例 -12")
+    let shared = "2026-11-09_2330_定例_-12.canvas"
+
+    // The note named as the canvas came first: the other one takes the next name
+    try await fixture.store.exportNote(dash, to: fixture.destination)
+    try await fixture.store.exportNote(hash, to: fixture.destination)
+    #expect(try fixture.files() == ["2026-11-09_2330_定例_#12-2.md", "2026-11-09_2330_定例_-12-2.canvas",
+                                    "2026-11-09_2330_定例_-12.md", shared].sorted())
+
+    // The other way round, after the canvas was deleted in Obsidian and the note named as it took the name
+    let other = try Fixture(); defer { other.remove() }
+    let first = try await other.summarized(company: "定例 #12")
+    let second = try await other.summarized(company: "定例 -12")
+    let note = URL(fileURLWithPath: try await other.store.exportNote(first, to: other.destination).path)
+    try FileManager.default.removeItem(at: other.destination.appendingPathComponent(shared))
+    try await other.store.exportNote(second, to: other.destination)
+    let owned = try other.data(shared)
+
+    #expect(try await other.store.exportedCanvas(of: first) == nil)
+    try await other.store.exportNote(first, to: other.destination)
+    #expect(try other.data(shared) == owned)
+    #expect(try !other.text("2026-11-09_2330_定例_#12.md").contains("論点マップ"))
+    try await other.store.trash(first, confirmedNote: note, confirmedCanvas: nil)
+    #expect(other.trash.moved == [note, first.folder.url].map(\.standardizedFileURL))
 }

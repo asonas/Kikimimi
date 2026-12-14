@@ -783,17 +783,23 @@ public actor SessionStore {
                 throw SessionExportError.noteChanged(path: previous.path)
             }
             let canvasURL = Self.canvas(besideNote: previous)
+            // Another note owns the name: this note goes without a map rather than touch that note's canvas
+            let usable = !Self.belongsToAnotherNote(canvasURL, beside: previous)
             let present = FileManager.default.fileExists(atPath: canvasURL.path)
-            let unchanged = present && Self.isUnchanged(canvasURL, as: meta.export?.canvas)
-            // Checked before anything is written, so a refusal leaves the note and the canvas as they were
-            if canvas != nil, present, !unchanged { throw SessionExportError.noteChanged(path: canvasURL.path) }
-            if let canvas { try atomicWrite(canvas, canvasURL) }
+            let unchanged = usable && present && Self.isUnchanged(canvasURL, as: meta.export?.canvas)
+            let mapCanvas = usable ? canvas : nil
+            // Checked before anything is written, so a refusal leaves the note and the canvas as they were. The bytes
+            // about to be written are no one's edit: a note write that failed after the canvas leaves exactly those.
+            if let mapCanvas, present, !unchanged, (try? Data(contentsOf: canvasURL)) != mapCanvas {
+                throw SessionExportError.noteChanged(path: canvasURL.path)
+            }
+            if let mapCanvas { try atomicWrite(mapCanvas, canvasURL) }
             // The summary now has no map. The canvas of the last one is this app's own bytes, untouched, so it goes to
             // the Trash rather than stay beside a note that no longer shows it.
             else if unchanged { try? moveToTrash(canvasURL) }
-            let data = render(canvas == nil ? nil : canvasURL.lastPathComponent)
+            let data = render(mapCanvas == nil ? nil : canvasURL.lastPathComponent)
             try atomicWrite(data, previous)
-            written = (previous, data, canvas == nil ? nil : canvasURL)
+            written = (previous, data, mapCanvas == nil ? nil : canvasURL)
         } else {
             written = try writeNewNote(base: base, to: destination, canvas: canvas, render: render)
         }
@@ -871,17 +877,24 @@ public actor SessionStore {
             try Task.checkCancellation()
             let name = number == 1 ? base : "\(base)-\(number)"
             number += 1
+            let note = destination.appendingPathComponent(name + ".md")
+            let canvasURL = destination.appendingPathComponent(IssueCanvas.fileName(forNoteStem: name))
+            // Also without a map: a later export that has one must not find another writer's canvas at its name
+            if FileManager.default.fileExists(atPath: canvasURL.path) || Self.belongsToAnotherNote(canvasURL, beside: note) { continue }
             var claimed: URL?
             if let canvas {
-                let url = destination.appendingPathComponent(IssueCanvas.fileName(forNoteStem: name))
                 try atomicWrite(canvas, canvasTemporary)
-                guard try publish(canvasTemporary, at: url) else { continue }
-                claimed = url
+                guard try publish(canvasTemporary, at: canvasURL) else { continue }
+                claimed = canvasURL
             }
-            let data = render(claimed?.lastPathComponent)
-            try atomicWrite(data, temporary)
-            let note = destination.appendingPathComponent(name + ".md")
-            if try publish(temporary, at: note) { return (note, data, claimed) }
+            do {
+                let data = render(claimed?.lastPathComponent)
+                try atomicWrite(data, temporary)
+                if try publish(temporary, at: note) { return (note, data, claimed) }
+            } catch {
+                if let claimed { try? FileManager.default.removeItem(at: claimed) }
+                throw error
+            }
             if let claimed { try? FileManager.default.removeItem(at: claimed) }
         }
     }
@@ -896,6 +909,13 @@ public actor SessionStore {
 
     private static func canvas(besideNote note: URL) -> URL {
         note.deletingLastPathComponent().appendingPathComponent(IssueCanvas.fileName(forNoteStem: note.deletingPathExtension().lastPathComponent))
+    }
+
+    /// A note whose name has `[ ] # ^ |` shares its canvas name with the note named as the canvas is. That note owns it.
+    private static func belongsToAnotherNote(_ canvas: URL, beside note: URL) -> Bool {
+        let stem = canvas.deletingPathExtension().lastPathComponent
+        return stem != note.deletingPathExtension().lastPathComponent
+            && FileManager.default.fileExists(atPath: canvas.deletingLastPathComponent().appendingPathComponent(stem + ".md").path)
     }
 
     /// The file is still the bytes the last export wrote there.
@@ -915,6 +935,7 @@ public actor SessionStore {
         guard let note = exportedNote(of: ref, meta: meta), let path = meta.export?.canvas?.path else { return nil }
         let canvas = Self.canvas(besideNote: note)
         guard URL(fileURLWithPath: path).standardizedFileURL == canvas.standardizedFileURL,
+              !Self.belongsToAnotherNote(canvas, beside: note),
               let values = try? canvas.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               values.isRegularFile == true, values.isSymbolicLink != true else { return nil }
         return canvas
