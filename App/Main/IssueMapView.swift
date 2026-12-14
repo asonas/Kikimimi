@@ -1,0 +1,364 @@
+import RecorderCore
+import SwiftUI
+
+/// How the map is scaled: to the viewport's width, or by a fixed factor of the layout's own size.
+enum IssueMapZoom: Equatable {
+    case fit
+    case scale(CGFloat)
+}
+
+/// The 論点マップ of a graph, in a scroll view that zooms by pinch and by buttons.
+struct IssueMapView: View {
+    let graph: IssueGraph
+    @State private var zoom: IssueMapZoom
+    @State private var pinch: CGFloat = 1
+
+    private static let margin: CGFloat = 8
+    private static let zoomRange: ClosedRange<CGFloat> = 0.3...2
+    private static let zoomStep: CGFloat = 1.25
+    /// A wide window fits the map at a size where a card is no larger than it needs to be.
+    private static let fitCap: CGFloat = 1.5
+
+    init(graph: IssueGraph, initialZoom: IssueMapZoom = .fit) {
+        self.graph = graph
+        _zoom = State(initialValue: initialZoom)
+    }
+
+    var body: some View {
+        let layout = IssueCanvas.layout(graph, metrics: .app)
+        GeometryReader { geometry in
+            let fit = min(Self.clamp((geometry.size.width - 2 * Self.margin) / IssueMapContent.width(of: layout)), Self.fitCap)
+            let base = zoom.factor ?? fit
+            ScrollView([.horizontal, .vertical]) {
+                if layout.cards.isEmpty {
+                    Text("まだ論点がありません").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        .padding(Self.margin)
+                } else {
+                    IssueMapContent(layout: layout, scale: Self.clamp(base * pinch)).padding(Self.margin)
+                }
+            }
+            .gesture(
+                MagnifyGesture()
+                    .onChanged { pinch = $0.magnification }
+                    .onEnded { value in
+                        zoom = .scale(Self.clamp(base * value.magnification))
+                        pinch = 1
+                    }
+            )
+            .overlay(alignment: .bottomTrailing) { controls(base: base) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("論点マップ")
+    }
+
+    private func controls(base: CGFloat) -> some View {
+        HStack(spacing: 2) {
+            zoomButton("縮小", "minus.magnifyingglass") { zoom = .scale(Self.clamp(base / Self.zoomStep)) }
+            zoomButton("拡大", "plus.magnifyingglass") { zoom = .scale(Self.clamp(base * Self.zoomStep)) }
+            zoomButton("幅に合わせる", "arrow.left.and.right") { zoom = .fit }
+        }
+        .padding(2)
+        .background(KikimimiColor.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(KikimimiColor.line) }
+        .padding(6)
+    }
+
+    private func zoomButton(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 22, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(label)
+        .accessibilityLabel(label)
+    }
+
+    private static func clamp(_ scale: CGFloat) -> CGFloat {
+        scale.isFinite ? min(max(scale, zoomRange.lowerBound), zoomRange.upperBound) : 1
+    }
+}
+
+private extension IssueMapZoom {
+    var factor: CGFloat? {
+        if case .scale(let factor) = self { factor } else { nil }
+    }
+}
+
+/// The map as shapes and text only, so `ImageRenderer` can draw it. Takes its place in the layout's own units and
+/// scales them by `scale`, so a scroll view around it scrolls over the scaled size.
+struct IssueMapContent: View {
+    let layout: IssueCanvas.Layout
+    var scale: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let metrics = IssueCanvas.Metrics.app
+
+    /// A line inside the last column and its label bend out past the blocks' right edge.
+    static func width(of layout: IssueCanvas.Layout) -> CGFloat { CGFloat(layout.width + metrics.columnGap / 2 + 4) }
+    static func height(of layout: IssueCanvas.Layout) -> CGFloat { CGFloat(layout.height) }
+
+    var body: some View {
+        let cards = Dictionary(uniqueKeysWithValues: layout.cards.map { ($0.id, $0) })
+        let width = Self.width(of: layout), height = Self.height(of: layout)
+        let edges: [IssueRoutedLink] = layout.links.compactMap { link in
+            guard let from = cards[link.from], let to = cards[link.to] else { return nil }
+            return IssueRoutedLink(link: link, route: IssueEdgeRoute(link: link, from: from, to: to, metrics: Self.metrics))
+        }
+        let labels = IssueEdgeLabel.positions(of: edges)
+        ZStack(alignment: .topLeading) {
+            ForEach(layout.blocks) { block in IssueBlockView(block: block).transition(.opacity) }
+            ForEach(edges) { edge in
+                IssueEdgeView(route: edge.route, size: CGSize(width: width, height: height)).transition(.opacity)
+            }
+            ForEach(layout.cards) { card in IssueCardView(card: card).transition(.opacity) }
+            ForEach(edges) { edge in
+                if let text = edge.link.label, let position = labels[edge.id] {
+                    IssueEdgeLabel(text: text, position: position).transition(.opacity)
+                }
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: layout)
+        .scaleEffect(scale, anchor: .topLeading)
+        .frame(width: width * scale, height: height * scale, alignment: .topLeading)
+    }
+}
+
+// MARK: - Blocks and cards
+
+private enum IssueMapPalette {
+    static let action = Color("Kikimimi/action")
+    static let actionBg = Color("Kikimimi/actionBg")
+}
+
+private extension IssueCanvas.Tint {
+    var border: Color {
+        switch self {
+        case .none: KikimimiColor.line
+        case .red: KikimimiColor.danger
+        case .green: KikimimiColor.success
+        case .cyan: IssueMapPalette.action
+        }
+    }
+
+    var fill: Color {
+        switch self {
+        case .none: KikimimiColor.surface
+        case .red: KikimimiColor.dangerBg
+        case .green: KikimimiColor.successBg
+        case .cyan: IssueMapPalette.actionBg
+        }
+    }
+
+    /// The badge reads in the card's own colour; a plain card has no colour to read in.
+    var badge: Color { self == .none ? KikimimiColor.secondary : border }
+}
+
+private struct IssueBlockView: View {
+    let block: IssueCanvas.Block
+    private static let metrics = IssueCanvas.Metrics.app
+
+    var body: some View {
+        let frame = block.frame
+        RoundedRectangle(cornerRadius: 10)
+            .fill(KikimimiColor.line.opacity(0.3))
+            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(KikimimiColor.line, lineWidth: 1) }
+            .overlay(alignment: .topLeading) {
+                Text(block.label)
+                    .font(.system(size: CGFloat(Self.metrics.textSize + 1), weight: .semibold))
+                    .foregroundStyle(block.topic == nil ? KikimimiColor.secondary : KikimimiColor.ink)
+                    .lineLimit(1)
+                    .padding(.horizontal, CGFloat(Self.metrics.groupPadding))
+                    .frame(height: CGFloat(Self.metrics.groupHeader), alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(width: CGFloat(frame.width), height: CGFloat(frame.height))
+            .offset(x: CGFloat(frame.x), y: CGFloat(frame.y))
+    }
+}
+
+/// The text of a card: the badge in bold, then the words. A view of its own so the card and the harness that checks
+/// the layout's heights draw the same text.
+struct IssueCardText: View {
+    let card: IssueCanvas.Card
+    private static let metrics = IssueCanvas.Metrics.app
+
+    var body: some View {
+        Text(attributed)
+            .font(.system(size: CGFloat(Self.metrics.textSize)))
+            .lineSpacing(CGFloat(Self.metrics.lineHeight) - CGFloat(Self.metrics.textSize) * 1.25)
+            .foregroundStyle(KikimimiColor.ink)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var attributed: AttributedString {
+        var text = AttributedString(card.afterBadge)
+        if let badge = card.badge {
+            var lead = AttributedString(badge)
+            lead.font = .system(size: CGFloat(Self.metrics.textSize), weight: .bold)
+            lead.foregroundColor = card.tint.badge
+            text = lead + text
+        }
+        return text
+    }
+}
+
+private struct IssueCardView: View {
+    let card: IssueCanvas.Card
+    private static let metrics = IssueCanvas.Metrics.app
+
+    var body: some View {
+        let frame = card.frame
+        let shape = RoundedRectangle(cornerRadius: 6)
+        IssueCardText(card: card)
+            .padding(.horizontal, CGFloat(Self.metrics.horizontalPadding))
+            .padding(.top, CGFloat(Self.metrics.verticalPadding / 2))
+            .frame(width: CGFloat(frame.width), height: CGFloat(frame.height), alignment: .topLeading)
+            .background(card.tint.fill, in: shape)
+            .overlay { shape.strokeBorder(card.tint.border, lineWidth: 1) }
+            .offset(x: CGFloat(frame.x), y: CGFloat(frame.y))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel((card.badge.map { $0 + "、" } ?? "") + card.text)
+    }
+}
+
+// MARK: - Edges
+
+/// The curve of one link, from the side of its first card to the side of its second. Across columns the curve leaves
+/// and enters horizontally. Inside a column both ends are on the right side, so the curve loops out into the gap.
+struct IssueEdgeRoute: Equatable {
+    var start: CGPoint
+    var end: CGPoint
+    var control1: CGPoint
+    var control2: CGPoint
+    /// Where the relation's label sits: in the gap before the second card, where no card is.
+    var label: CGPoint
+
+    init(link: IssueCanvas.Link, from: IssueCanvas.Card, to: IssueCanvas.Card, metrics: IssueCanvas.Metrics) {
+        func anchor(_ card: IssueCanvas.Card, _ side: IssueCanvas.Side) -> CGPoint {
+            CGPoint(x: CGFloat(side == .right ? card.frame.maxX : card.frame.x), y: CGFloat(card.frame.y) + CGFloat(card.frame.height) / 2)
+        }
+        let (start, end) = (anchor(from, link.fromSide), anchor(to, link.toSide))
+        let gap = CGFloat(metrics.columnGap)
+        let reach = link.fromSide == link.toSide ? gap * 2 / 3 : min(max(abs(end.x - start.x) / 2, gap / 2), 120)
+        let out = { (side: IssueCanvas.Side) in side == .right ? reach : -reach }
+        self.start = start
+        self.end = end
+        control1 = CGPoint(x: start.x + out(link.fromSide), y: start.y)
+        control2 = CGPoint(x: end.x + out(link.toSide), y: end.y)
+        label = .zero
+        let wanted = link.fromSide == link.toSide ? nil : end.x + (link.toSide == .left ? -gap / 2 : gap / 2)
+        label = wanted.map { point(whereXIs: $0) } ?? point(at: 0.5)
+    }
+
+    func point(at t: CGFloat) -> CGPoint {
+        let u = 1 - t
+        let x = u * u * u * start.x + 3 * u * u * t * control1.x + 3 * u * t * t * control2.x + t * t * t * end.x
+        let y = u * u * u * start.y + 3 * u * u * t * control1.y + 3 * u * t * t * control2.y + t * t * t * end.y
+        return CGPoint(x: x, y: y)
+    }
+
+    /// The curve is monotonic in x across columns, so a bisection finds the point above the gap.
+    private func point(whereXIs x: CGFloat) -> CGPoint {
+        var (low, high): (CGFloat, CGFloat) = (0, 1)
+        let rising = end.x > start.x
+        for _ in 0..<24 {
+            let middle = (low + high) / 2
+            if (point(at: middle).x < x) == rising { low = middle } else { high = middle }
+        }
+        return point(at: (low + high) / 2)
+    }
+}
+
+private struct IssueEdgeShape: Shape {
+    var route: IssueEdgeRoute
+
+    typealias Pair = AnimatablePair<CGFloat, CGFloat>
+    var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, AnimatablePair<Pair, Pair>> {
+        get {
+            .init(.init(.init(route.start.x, route.start.y), .init(route.end.x, route.end.y)),
+                  .init(.init(route.control1.x, route.control1.y), .init(route.control2.x, route.control2.y)))
+        }
+        set {
+            route.start = CGPoint(x: newValue.first.first.first, y: newValue.first.first.second)
+            route.end = CGPoint(x: newValue.first.second.first, y: newValue.first.second.second)
+            route.control1 = CGPoint(x: newValue.second.first.first, y: newValue.second.first.second)
+            route.control2 = CGPoint(x: newValue.second.second.first, y: newValue.second.second.second)
+        }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: route.start)
+        path.addCurve(to: route.end, control1: route.control1, control2: route.control2)
+        let (dx, dy) = (route.end.x - route.control2.x, route.end.y - route.control2.y)
+        let length = max(hypot(dx, dy), 0.001)
+        let (ux, uy) = (dx / length, dy / length)
+        let back = CGPoint(x: route.end.x - ux * 6, y: route.end.y - uy * 6)
+        path.move(to: CGPoint(x: back.x - uy * 3.5, y: back.y + ux * 3.5))
+        path.addLine(to: route.end)
+        path.addLine(to: CGPoint(x: back.x + uy * 3.5, y: back.y - ux * 3.5))
+        return path
+    }
+}
+
+private struct IssueRoutedLink: Identifiable {
+    let link: IssueCanvas.Link
+    let route: IssueEdgeRoute
+    var id: String { link.id }
+}
+
+private struct IssueEdgeView: View {
+    let route: IssueEdgeRoute
+    let size: CGSize
+
+    var body: some View {
+        IssueEdgeShape(route: route)
+            .stroke(KikimimiColor.control, style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
+            .frame(width: size.width, height: size.height)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The relation's word on a small chip, so the line does not strike through it. The gap beside a column holds one of
+/// four characters at this size.
+private struct IssueEdgeLabel: View {
+    let text: String
+    let position: CGPoint
+
+    private static let size: CGFloat = 10
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: Self.size))
+            .foregroundStyle(KikimimiColor.secondary)
+            .padding(.horizontal, 3).padding(.vertical, 1)
+            .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 3))
+            .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(KikimimiColor.line, lineWidth: 0.5) }
+            .fixedSize()
+            .position(position)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// Edges that meet at one card, or loop beside one column, put their labels in the same gap at about the same
+    /// height. From the top down, a label that would cover one already placed moves down past it.
+    static func positions(of edges: [IssueRoutedLink]) -> [String: CGPoint] {
+        let labelled = edges.filter { $0.link.label != nil }
+            .sorted { ($0.route.label.y, $0.route.label.x, $0.id) < ($1.route.label.y, $1.route.label.x, $1.id) }
+        var placed: [CGRect] = [], positions: [String: CGPoint] = [:]
+        for edge in labelled {
+            let chip = CGSize(width: CGFloat(edge.link.label!.count) * size + 7, height: size + 5)
+            var center = edge.route.label
+            for _ in 0..<8 {
+                let rect = CGRect(x: center.x - chip.width / 2, y: center.y - chip.height / 2, width: chip.width, height: chip.height)
+                guard let covered = placed.first(where: { $0.intersects(rect) }) else { break }
+                center.y = covered.maxY + chip.height / 2
+            }
+            placed.append(CGRect(x: center.x - chip.width / 2, y: center.y - chip.height / 2, width: chip.width, height: chip.height))
+            positions[edge.id] = center
+        }
+        return positions
+    }
+}
