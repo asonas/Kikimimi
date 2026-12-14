@@ -96,3 +96,144 @@ func aGraphWithABrokenNodeIsRejectedWhole(data: Data, error: IssueGraphError) {
                                          .action(topic: .init(rawValue: "t1"), owner: nil, due: nil)])
     #expect(parsed.nodes.first?.text == "リリース 日")
 }
+
+// MARK: growing a graph (the live summary)
+
+private func ids(_ graph: IssueGraph) -> [String] { graph.nodes.map(\.id.rawValue) }
+private func edgeLines(_ graph: IssueGraph) -> [String] {
+    graph.edges.map { "\($0.from.rawValue) \($0.relation.rawValue) \($0.to.rawValue)" }
+}
+
+/// A topic with a question and a point on it, as the first live update leaves it.
+private func earlierGraph() throws -> IssueGraph {
+    try IssueGraph.parse(graph([topic, open, point], [#"{"from":"p1","rel":"関連","to":"q1"}"#]))
+}
+
+@Test func aReplyThatForgetsEarlierNodesStillKeepsThemInOrderWithNewOnesAfter() throws {
+    let before = try earlierGraph()
+    let after = try IssueGraph.parse(graph([decision, action]), extending: before)
+    #expect(ids(after) == ["t1", "q1", "p1", "d1", "a1"])
+    #expect(Array(after.nodes.prefix(3)) == before.nodes)
+    #expect(edgeLines(after) == ["p1 関連 q1"])
+}
+
+@Test func aRestatedNodeChangesItsTextInPlaceAndKeepsItsPlace() throws {
+    let before = try earlierGraph()
+    let reply = graph([#"{"id":"q1","kind":"open","topic":"t1","text":"2/17 に間に合うか"}"#, decision])
+    let after = try IssueGraph.parse(reply, extending: before)
+    #expect(ids(after) == ["t1", "q1", "p1", "d1"])
+    #expect(after.nodes[1].text == "2/17 に間に合うか")
+    #expect(after.nodes[1].item == .open(topic: .init(rawValue: "t1")))
+}
+
+@Test func aRestatedNodeMayMoveToAnotherTopicOfTheMap() throws {
+    let before = try IssueGraph.parse(graph([topic, #"{"id":"t2","kind":"topic","text":"体制"}"#, point]))
+    let after = try IssueGraph.parse(graph([#"{"id":"p1","kind":"point","topic":"t2","speaker":"相手","text":"テストが終わっていない"}"#]),
+                                    extending: before)
+    #expect(after.nodes[2].item == .point(topic: .init(rawValue: "t2"), speaker: .them))
+}
+
+@Test func aQuestionSettledByALaterReplyKeepsItsIdAndIsResolved() throws {
+    let before = try earlierGraph()
+    #expect(before.resolved.isEmpty)
+    let after = try IssueGraph.parse(graph([decision], [#"{"from":"q1","rel":"決着","to":"d1"}"#]), extending: before)
+    #expect(ids(after) == ["t1", "q1", "p1", "d1"])
+    #expect(after.resolved == [.init(rawValue: "q1")])
+    #expect(edgeLines(after) == ["p1 関連 q1", "q1 決着 d1"])
+}
+
+@Test func aReplyMayPutNewItemsOnAnEarlierTopicAndLinkThemToEarlierNodes() throws {
+    let before = try earlierGraph()
+    let after = try IssueGraph.parse(graph([decision, #"{"id":"p2","kind":"point","topic":"t1","text":"追加の発言"}"#], [
+        #"{"from":"q1","rel":"決着","to":"d1"}"#,
+        #"{"from":"p2","rel":"理由","to":"p1"}"#,
+    ]), extending: before)
+    #expect(after.nodes.last?.item == .point(topic: .init(rawValue: "t1"), speaker: nil))
+    #expect(edgeLines(after) == ["p1 関連 q1", "q1 決着 d1", "p2 理由 p1"])
+}
+
+@Test func earlierEdgesComeFirstAndARepeatedOneIsNotAddedAgain() throws {
+    let before = try earlierGraph()
+    let after = try IssueGraph.parse(graph([decision], [
+        #"{"from":"p1","rel":"関連","to":"q1"}"#,
+        #"{"from":"q1","rel":"決着","to":"d1"}"#,
+    ]), extending: before)
+    #expect(edgeLines(after) == ["p1 関連 q1", "q1 決着 d1"])
+}
+
+@Test func anEdgeBetweenEarlierNodesIsStillCheckedAgainstTheirKinds() throws {
+    let before = try IssueGraph.parse(graph([topic, open, decision]))
+    let after = try IssueGraph.parse(graph([], [
+        #"{"from":"d1","rel":"決着","to":"q1"}"#,
+        #"{"from":"q1","rel":"決着","to":"d1"}"#,
+    ]), extending: before)
+    #expect(edgeLines(after) == ["q1 決着 d1"])
+}
+
+@Test(arguments: [
+    ("q1", #"{"id":"q1","kind":"decision","topic":"t1","text":"問いを決定にしている"}"#),
+    ("t1", #"{"id":"t1","kind":"open","topic":"t1","text":"話題を問いにしている"}"#),
+    ("p1", #"{"id":"p1","kind":"action","topic":"t1","text":"発言を作業にしている"}"#),
+])
+func aReplyThatChangesWhatAnEarlierNodeIsRejectedWhole(id: String, node: String) throws {
+    let before = try earlierGraph()
+    #expect(throws: IssueGraphError.changedKind(id)) { try IssueGraph.parse(graph([decision, node]), extending: before) }
+}
+
+@Test func aReplyStillNeedsAnExistingTopicForEveryNewItem() throws {
+    let before = try earlierGraph()
+    #expect(throws: IssueGraphError.invalidTopic("q2")) {
+        try IssueGraph.parse(graph([#"{"id":"q2","kind":"open","topic":"t9","text":"どの話題にも属さない"}"#]), extending: before)
+    }
+    // An earlier question is not a topic
+    #expect(throws: IssueGraphError.invalidTopic("q2")) {
+        try IssueGraph.parse(graph([#"{"id":"q2","kind":"open","topic":"q1","text":"問いの下に問い"}"#]), extending: before)
+    }
+}
+
+@Test func theOtherNodeRulesStillApplyToAReplyThatExtends() throws {
+    let before = try earlierGraph()
+    #expect(throws: IssueGraphError.duplicateID("d1")) { try IssueGraph.parse(graph([decision, decision]), extending: before) }
+    #expect(throws: IssueGraphError.invalidID("d-1")) {
+        try IssueGraph.parse(graph([#"{"id":"d-1","kind":"decision","topic":"t1","text":"x"}"#]), extending: before)
+    }
+    #expect(throws: IssueGraphError.unknownKind("question")) {
+        try IssueGraph.parse(graph([#"{"id":"x1","kind":"question","text":"x"}"#]), extending: before)
+    }
+    #expect(throws: IssueGraphError.malformed) { try IssueGraph.parse(Data("not json".utf8), extending: before) }
+}
+
+@Test func aReplyWithNothingNewIsTheEarlierGraphAndOnlyWhenThereIsOne() throws {
+    let before = try earlierGraph()
+    #expect(try IssueGraph.parse(graph([]), extending: before) == before)
+    #expect(try IssueGraph.parse(Data(#"{"nodes":[]}"#.utf8), extending: before) == before)
+    #expect(throws: IssueGraphError.empty) { try IssueGraph.parse(graph([]), extending: nil) }
+}
+
+@Test func extendingNothingReadsAReplyExactlyAsAReplyAlone() throws {
+    let data = try issueGraphFixture()
+    #expect(try IssueGraph.parse(data, extending: nil) == IssueGraph.parse(data))
+    #expect(try IssueGraph.parse(data, extending: .blank) == IssueGraph.parse(data))
+}
+
+/// No item limit: a cap makes the live summary stop changing in a long meeting.
+@Test func aReplyOverAMapOfHundredsOfNodesKeepsEveryNode() throws {
+    let before = try largeIssueGraph()
+    #expect(before.nodes.count == 300)
+    let reply = graph([
+        #"{"id":"d30_3","kind":"decision","topic":"t30","text":"最後に決まったこと"}"#,
+        #"{"id":"q1_1","kind":"open","topic":"t1","text":"言い直した問い"}"#,
+    ], [#"{"from":"q30_3","rel":"決着","to":"d30_3"}"#])
+    let after = try IssueGraph.parse(reply, extending: before)
+    #expect(ids(after).prefix(300) == ids(before)[...])
+    #expect(ids(after).last == "d30_3")
+    #expect(after.nodes.count == 301)
+    #expect(after.edges.count == before.edges.count + 1)
+    #expect(after.nodes.first { $0.id.rawValue == "q1_1" }?.text == "言い直した問い")
+}
+
+@Test func theErrorsSayInPlainJapaneseThatTheReplyCouldNotBeRead() {
+    for error in [IssueGraphError.malformed, .empty, .changedKind("q1"), .invalidTopic("p1")] {
+        #expect(error.localizedDescription == "論点マップの返事を読み取れませんでした")
+    }
+}
