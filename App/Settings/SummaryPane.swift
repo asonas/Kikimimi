@@ -18,7 +18,7 @@ struct SummaryPane: View {
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {
-        SettingsPage("要約とチャット", description: "OpenAIへの接続、モデル、録音内容の送信を設定します。") {
+        SettingsPage("要約とチャット", description: "OpenAIへの接続、モデル、録音内容の送信と、録音中のClaude Codeとのチャットを設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""
@@ -36,6 +36,7 @@ struct SummaryPane: View {
             }
             consentSection
             liveSummarySection
+            liveChatSection
             SettingsSection("前回の要約") {
                 SettingsRow("同じ予定の前回の要約も送る", description: earlierDescription) {
                     Toggle("同じ予定の前回の要約も送る", isOn: Binding(
@@ -230,6 +231,62 @@ struct SummaryPane: View {
                 Text("録音中は変更できません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
             if env.settings.settings.liveSummaryJudge == .jev { jevKeySection } else { decisionsKeySection }
+        }
+    }
+
+    private var liveChatSection: some View {
+        let settings = env.settings.settings
+        return SettingsSection("録音中のチャット", accessory: {
+            HelpPopover(label: "録音中のチャットの仕組み", lines: [
+                "録音のウィンドウの「チャット」で開きます。メモ、URL、質問を1つの欄に書きます。",
+                "録音ごとにClaude Code（claudeコマンド）を1つ起動し、入力のたびに、前の入力から増えた会話、要点、メモを送ります。",
+                "Claude Codeには道具を渡しません。入力に貼ったURLのページは、「ページの読み方」の設定で読んでから渡します。",
+                "Claude Codeが残すと答えた入力と、答えられなかった入力は、書いた通りの文でメモに残します。URLはすぐにメモに残します。",
+                "Claude Codeの利用上限を使います。",
+            ])
+        }) {
+            SettingsRow("録音のウィンドウにチャットを出す", description: "オフにすると、録音のウィンドウは「URLかメモ」の入力欄だけになります。") {
+                Toggle("録音のウィンドウにチャットを出す", isOn: Binding(
+                    get: { env.settings.settings.liveChat },
+                    set: { on in
+                        env.settings.settings.liveChat = on
+                        if !on { Task { await env.liveChat.disconnect() } }
+                    }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            SettingsDivider()
+            SettingsRow("Claude Codeのモデル", description: "次にClaude Codeを起動した時から使います。Haiku、Sonnet、Opusの順に、答えは確かになり、遅く、費用は増えます。") {
+                Picker("Claude Codeのモデル", selection: Binding(
+                    get: { env.settings.settings.liveChatModel }, set: { env.settings.settings.liveChatModel = $0 })) {
+                    ForEach(ClaudeCodeModel.allCases, id: \.self) { Text(Self.name(of: $0)).tag($0) }
+                }
+                .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
+            }
+            SettingsDivider()
+            SettingsRow(settings.liveChatConsent ? "録音の内容をAnthropicへ送ることに同意済み" : "初めて使う前に確認します",
+                        description: settings.liveChatConsent
+                            ? "同意を取り消すと、答えている入力を止めてメモに残し、Claude Codeを終了します。"
+                            : "録音中のチャットの欄で、送る内容を確かめてから同意します。要約とチャットの同意とは別です。") {
+                if settings.liveChatConsent {
+                    Button("同意を取り消す") { env.revokeLiveChatConsent() }.fixedSize()
+                }
+            }
+            if claudeCode == nil {
+                HStack(spacing: 12) {
+                    Text("claudeコマンドが見つからないため、録音中のチャットは使えません。~/.local/bin、miseのインストール先、Homebrewを探しました。")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).textSelection(.enabled)
+                    Button("もう一度探す") { claudeCode = ClaudeCodeLocator.find() }.buttonStyle(KikimimiButtonStyle.text).fixedSize()
+                }
+                .padding(.horizontal, 16).padding(.bottom, 16)
+            }
+        }
+    }
+
+    static func name(of model: ClaudeCodeModel) -> String {
+        switch model {
+        case .haiku: "Haiku"
+        case .sonnet: "Sonnet"
+        case .opus: "Opus"
         }
     }
 
