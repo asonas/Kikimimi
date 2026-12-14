@@ -52,6 +52,23 @@ extension AppStatus {
     }
 }
 
+extension Readiness {
+    var setupMessage: String {
+        let items: [String] = blockers.map { blocker in
+            switch blocker {
+            case .screenCapture(.grantedNeedsRelaunch): "Kikimimiの再起動"
+            case .screenCapture(.grantedButFailing): "画面収録の許可の確認"
+            case .screenCapture: "画面収録の許可"
+            case .microphonePermission: "マイクの許可"
+            case .micNotChosen: "マイクの選択"
+            case .micMissing: "マイクの再接続"
+            case .micChannelOutOfRange: "入力チャンネルの選択"
+            }
+        }
+        return items.isEmpty ? "録音できます" : items.joined(separator: "、") + "が必要です。"
+    }
+}
+
 extension TrackHealth {
     var isProblem: Bool {
         switch self { case .silent, .digitallySilent, .failed: true; default: false }
