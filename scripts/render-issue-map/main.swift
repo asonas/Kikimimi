@@ -70,7 +70,9 @@ for fixture in fixtures {
         try write(IssueMapContent(layout: layout).padding(margin).background(KikimimiColor.paper), scheme: scheme,
                   to: "full-\(fixture.name)-\(schemeName)")
         for viewport in viewports {
-            let fit = (viewport.width - 2 * margin) / contentWidth
+            let fit = IssueMapFit.scale(of: CGSize(width: contentWidth, height: IssueMapContent.height(of: layout)),
+                                        in: CGSize(width: viewport.width, height: viewport.height),
+                                        margin: IssueMapView.margin, clearance: IssueMapView.controlsClearance)
             let zooms: [(String, CGFloat)] = (viewport.name == "mini" ? [0.6, 0.8, 1.0] : [0.8, 1.0]).map { (label($0), $0) }
                 + [("fit", fit)]
             for (zoomName, scale) in zooms {
@@ -234,14 +236,19 @@ for fixture in fixtures {
     for (schemeName, scheme) in schemes {
         let (hosting, window) = hosted(WindowHarness(graph: fixture.graph), size: CGSize(width: 968, height: 700), scheme: scheme)
         try snapshot(hosting, after: 0.4, to: "livewindow-\(fixture.name)-\(schemeName)")
-        // The window opens at the newest card: the map starts scrolled to it
-        if fixture.name == "large", let scroll = scrollView(in: hosting) {
+        // The window draws the map at the scale that shows all of it, and opens at the newest card
+        if let scroll = scrollView(in: hosting) {
             let layout = IssueCanvas.layout(fixture.graph, metrics: .app)
-            let scale = min((968 - 32 - 2 * IssueMapView.margin) / IssueMapContent.width(of: layout), 1.5)
-            let content = CGSize(width: IssueMapContent.width(of: layout) * scale + 2 * IssueMapView.margin,
-                                 height: IssueMapContent.height(of: layout) * scale + 2 * IssueMapView.margin + IssueMapView.controlsClearance)
             // The panel's header and failure line sit above the map, so the map's own viewport is shorter than the window
             let viewport = scroll.contentView.bounds.size
+            let scale = fitScale(layout, in: viewport)
+            let content = scrolledSize(layout, scale: scale)
+            check(nearSize(drawnSize(scroll), content, in: viewport),
+                  "window fits the map of \(fixture.name) at \(scale): want \(content), got \(drawnSize(scroll)) in \(viewport)")
+            if fixture.name == "18" {
+                check(content.width <= viewport.width + 1 && content.height <= viewport.height + 1,
+                      "window shows all of the map of 18: \(content) in \(viewport)")
+            }
             if let newest = IssueMapFollow.newestCard(of: fixture.graph, in: layout) {
                 let want = IssueMapFollow.offset(centering: newest.frame, scale: scale, margin: IssueMapView.margin,
                                                  content: content, viewport: viewport)
@@ -264,6 +271,72 @@ do {
         try snapshot(hosting, after: 0.3, to: "livewindow-\(name)-light")
         withExtendedLifetime(window) {}
     }
+}
+
+// MARK: - Fitting the window
+
+/// The scale `.fit` draws a map at in a viewport, and the size the scroll view then scrolls over.
+@MainActor func fitScale(_ layout: IssueCanvas.Layout, in viewport: CGSize) -> CGFloat {
+    IssueMapFit.scale(of: CGSize(width: IssueMapContent.width(of: layout), height: IssueMapContent.height(of: layout)),
+                      in: viewport, margin: IssueMapView.margin, clearance: IssueMapView.controlsClearance)
+}
+@MainActor func scrolledSize(_ layout: IssueCanvas.Layout, scale: CGFloat) -> CGSize {
+    CGSize(width: IssueMapContent.width(of: layout) * scale + 2 * IssueMapView.margin,
+           height: IssueMapContent.height(of: layout) * scale + 2 * IssueMapView.margin + IssueMapView.controlsClearance)
+}
+@MainActor func drawnSize(_ scroll: NSScrollView) -> CGSize { scroll.documentView?.frame.size ?? .zero }
+/// A map narrower than its viewport is centred in a document as wide as the viewport.
+func nearSize(_ got: CGSize, _ want: CGSize, in viewport: CGSize) -> Bool {
+    abs(got.width - max(want.width, viewport.width)) < 2 && abs(got.height - want.height) < 2
+}
+
+struct FittedMap: View {
+    let stage: Stage
+    var body: some View { IssueMapView(graph: stage.graph).background(KikimimiColor.paper) }
+}
+
+// A map that fits is redrawn smaller when it gains cards and larger when it loses them, and at a new size when the
+// window changes. Two of the small meeting's topics make a map short enough to gain and lose on both sides of the limits.
+do {
+    let data = try Data(contentsOf: fixturesDirectory.appendingPathComponent("issue-graph.json"))
+    let whole = try IssueGraph.parse(data)
+    let topics = whole.nodes.filter { $0.item.kind == .topic }.map(\.id.rawValue)
+    let few = try earlierGraph(of: data, without: Set(topics.dropFirst(1)))
+    let stage = Stage(few)
+    let size = CGSize(width: 968, height: 700)
+    let (hosting, window) = hosted(FittedMap(stage: stage), size: size, scheme: .light)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    hosting.layoutSubtreeIfNeeded()
+    let scale = { (graph: IssueGraph, viewport: CGSize) in fitScale(IssueCanvas.layout(graph, metrics: .app), in: viewport) }
+    let wholeFits = { (graph: IssueGraph, viewport: CGSize, what: String) in
+        guard let scroll = scrollView(in: hosting) else { return check(false, "\(what): no scroll view") }
+        let layout = IssueCanvas.layout(graph, metrics: .app)
+        let want = scrolledSize(layout, scale: scale(graph, viewport))
+        check(nearSize(drawnSize(scroll), want, in: viewport) && near(scroll.contentView.bounds.origin, .zero)
+                && want.width <= viewport.width + 1 && want.height <= viewport.height + 1,
+              "\(what): scale \(scale(graph, viewport)), want \(want), got \(drawnSize(scroll)) at \(scroll.contentView.bounds.origin)")
+    }
+    check(scale(few, size) > scale(whole, size), "fewer cards fit larger: \(scale(few, size)) > \(scale(whole, size))")
+    wholeFits(few, size, "a map of one topic fills the window")
+    try snapshot(hosting, after: 0, to: "fit-few")
+    stage.graph = whole
+    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+    hosting.layoutSubtreeIfNeeded()
+    wholeFits(whole, size, "the map shrinks as it gains cards")
+    try snapshot(hosting, after: 0, to: "fit-grown")
+    stage.graph = few
+    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+    hosting.layoutSubtreeIfNeeded()
+    wholeFits(few, size, "the map grows back as it loses cards")
+    let smaller = CGSize(width: 640, height: 480)
+    window.setContentSize(smaller)
+    stage.graph = whole
+    RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+    hosting.layoutSubtreeIfNeeded()
+    check(scale(whole, smaller) < scale(whole, size), "a smaller window fits smaller: \(scale(whole, smaller)) < \(scale(whole, size))")
+    wholeFits(whole, smaller, "the map follows the window's size")
+    try snapshot(hosting, after: 0, to: "fit-resized")
+    withExtendedLifetime(window) {}
 }
 
 // MARK: - Following the newest card
@@ -411,22 +484,26 @@ if fixtures.count > 1, canScroll {
 }
 
 // The card's own text, at the width the card gives it, against the height the layout estimated. A card whose text is
-// taller than its frame clips it; one much shorter wastes a viewport's few lines.
+// taller than its frame clips it; one much shorter wastes a viewport's few lines. The map draws its text at the size
+// of its scale, and a font does not wrap alike at every size, so scales from the smallest it draws at to the largest are measured. The
+// spare height is reported at the layout's own size.
 var overflowing = 0
 var slack: [Int] = []
 for fixture in fixtures {
     let metrics = IssueCanvas.Metrics.app
     for card in IssueCanvas.layout(fixture.graph, metrics: .app).cards {
-        let width = CGFloat(card.frame.width - 2 * metrics.horizontalPadding)
-        let renderer = ImageRenderer(content: IssueCardText(card: card).frame(width: width, alignment: .topLeading)
-            .environment(\.colorScheme, .light))
-        renderer.scale = 1
-        guard let natural = renderer.cgImage?.height else { continue }
-        let available = card.frame.height - metrics.verticalPadding
-        slack.append(available - natural)
-        if natural > available {
-            overflowing += 1
-            print("OVERFLOW \(fixture.name) \(card.id.rawValue): text \(natural) pt, room \(available) pt, \(card.badge ?? "") \(card.text)")
+        for scale: CGFloat in [IssueMapScaled.smallestDrawn, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2] {
+            let width = CGFloat(card.frame.width - 2 * metrics.horizontalPadding) * scale
+            let renderer = ImageRenderer(content: IssueCardText(card: card, scale: scale).frame(width: width, alignment: .topLeading)
+                .environment(\.colorScheme, .light))
+            renderer.scale = 1
+            guard let natural = renderer.cgImage?.height else { continue }
+            let available = Int((CGFloat(card.frame.height - metrics.verticalPadding) * scale).rounded(.up))
+            if scale == 1 { slack.append(available - natural) }
+            if natural > available {
+                overflowing += 1
+                print("OVERFLOW \(fixture.name) \(card.id.rawValue) at \(scale): text \(natural) pt, room \(available) pt, \(card.badge ?? "") \(card.text)")
+            }
         }
     }
 }

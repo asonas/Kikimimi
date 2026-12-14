@@ -2,7 +2,8 @@
 # Renders the in-app 論点マップ (App/Main/IssueMapView.swift) to PNGs so it can be looked at without building the app:
 # whole maps of the 18-node and the ~60-node fixture, and the viewports a user sees first (the mini window's summary card,
 # a larger window), in light and dark, at a few zoom levels, and the card's content and the larger window's content as
-# the app draws them. Exits 1 if a card's text is taller than the card, or if the map does not scroll to the newest card
+# the app draws them. Exits 1 if a card's text is taller than the card, if a fitted map is not drawn at the scale
+# that shows all of it as its cards and its window change, or if the map does not scroll to the newest card
 # as it should: on opening, as it grows, until the user scrolls, and on 新しい論点へ.
 #
 #   scripts/render-issue-map.sh <output-dir>

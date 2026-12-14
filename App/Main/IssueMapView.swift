@@ -1,16 +1,19 @@
 import RecorderCore
 import SwiftUI
 
-/// How the map is scaled: to the viewport's width, or by a fixed factor of the layout's own size.
+/// How the map is scaled: so the viewport shows all of it, or by a fixed factor of the layout's own size.
 enum IssueMapZoom: Equatable {
     case fit
     case scale(CGFloat)
 }
 
-/// The 論点マップ of a graph, in a scroll view that zooms by pinch and by buttons. While the map grows it keeps the
-/// newest card in view, until the user scrolls, pinches or zooms; 新しい論点へ follows again.
+/// The 論点マップ of a graph, in a scroll view that zooms by pinch and by buttons. At `.fit` the whole map is in
+/// view, at a scale that follows the viewport and the map as either changes. While the map grows it keeps the newest
+/// card in view, until the user scrolls, pinches or zooms; 新しい論点へ and 全体を表示 follow again.
 struct IssueMapView: View {
     let graph: IssueGraph
+    /// The smallest scale `.fit` draws at; a map that does not fit at it is scrolled.
+    let smallestFit: CGFloat
     @State private var zoom: IssueMapZoom
     @State private var pinch: CGFloat = 1
     @State private var position = ScrollPosition()
@@ -23,18 +26,19 @@ struct IssueMapView: View {
     static let controlsClearance: CGFloat = 36
     private static let zoomRange: ClosedRange<CGFloat> = 0.3...2
     private static let zoomStep: CGFloat = 1.25
-    /// A wide window fits the map at a size where a card is no larger than it needs to be.
-    private static let fitCap: CGFloat = 1.5
 
-    init(graph: IssueGraph, initialZoom: IssueMapZoom = .fit) {
+    init(graph: IssueGraph, initialZoom: IssueMapZoom = .fit, smallestFit: CGFloat = IssueMapFit.smallest) {
         self.graph = graph
+        self.smallestFit = smallestFit
         _zoom = State(initialValue: initialZoom)
     }
 
     var body: some View {
         let layout = layouts.layout(for: graph)
         GeometryReader { geometry in
-            let fit = min(Self.clamp((geometry.size.width - 2 * Self.margin) / IssueMapContent.width(of: layout)), Self.fitCap)
+            let fit = IssueMapFit.scale(of: CGSize(width: IssueMapContent.width(of: layout), height: IssueMapContent.height(of: layout)),
+                                        in: geometry.size, margin: Self.margin, clearance: Self.controlsClearance,
+                                        smallest: smallestFit)
             let base = zoom.factor ?? fit
             let follow = { (animated: Bool) in
                 Self.follow(graph, in: layout, scale: Self.clamp(base * pinch), viewport: geometry.size,
@@ -45,9 +49,14 @@ struct IssueMapView: View {
                     Text("まだ論点がありません").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         .padding(Self.margin)
                 } else {
-                    IssueMapScaled(layout: layout, scale: Self.clamp(base * pinch))
+                    IssueMapScaled(layout: layout, scale: base, pinch: Self.clamp(base * pinch) / base)
+                        // A map that grows or shrinks is rescaled in the same move as its cards; a resized window
+                        // and a pinch are not eased.
+                        .animation(reduceMotion ? nil : .smooth(duration: 0.35), value: layout)
                         .padding(EdgeInsets(top: Self.margin, leading: Self.margin, bottom: Self.margin + Self.controlsClearance,
                                             trailing: Self.margin))
+                        // A map narrower than the viewport sits in its middle
+                        .frame(minWidth: geometry.size.width)
                 }
             }
             .scrollPosition($position)
@@ -98,7 +107,16 @@ struct IssueMapView: View {
             }
             zoomButton("縮小", "minus.magnifyingglass") { zoom = .scale(Self.clamp(base / Self.zoomStep)) }
             zoomButton("拡大", "plus.magnifyingglass") { zoom = .scale(Self.clamp(base * Self.zoomStep)) }
-            zoomButton("幅に合わせる", "arrow.left.and.right") { zoom = .fit }
+            // The fitted map is the one that looks after itself, so it follows again as well
+            Button {
+                zoom = .fit
+                jump()
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 22, height: 20).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help("全体を表示")
+            .accessibilityLabel("全体を表示")
         }
         .padding(2)
         .background(KikimimiColor.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 6))
@@ -152,6 +170,22 @@ struct IssueMapView: View {
     }
 }
 
+/// The scale at which a viewport shows all of a map. Pure, so the harness can check it against what a viewport shows.
+enum IssueMapFit {
+    /// A map with many cards stops shrinking where the shape of the map can still be made out, and scrolls from there.
+    static let smallest: CGFloat = 0.5
+    /// A map with few cards stops growing where a card is no larger than it needs to be.
+    static let largest: CGFloat = 1.5
+
+    /// `content` is the map in the layout's own units. `clearance` is kept free under the map, as `margin` is around it.
+    static func scale(of content: CGSize, in viewport: CGSize, margin: CGFloat, clearance: CGFloat,
+                      smallest: CGFloat = smallest) -> CGFloat {
+        guard content.width > 0, content.height > 0 else { return 1 }
+        let whole = min((viewport.width - 2 * margin) / content.width, (viewport.height - 2 * margin - clearance) / content.height)
+        return whole.isFinite ? min(max(whole, smallest), largest) : 1
+    }
+}
+
 /// Where a growing map is scrolled to. Pure, so the harness can check it against what a viewport shows.
 enum IssueMapFollow {
     /// The card of the graph's newest node: the last node that has one. A topic no question belongs to has none.
@@ -178,32 +212,42 @@ private extension IssueMapZoom {
     }
 }
 
-/// The map at a scale, in a frame of the scaled size, so a scroll view around it scrolls over that size. The scale
-/// is applied here, outside `IssueMapContent`, so a pinch changes a transform and not what the content draws.
+/// The map at a scale, in a frame of the scaled size, so a scroll view around it scrolls over that size. The content
+/// draws itself at `scale`, so its text and lines are sharp at any size: a transform would stretch what was drawn at
+/// the layout's own size. Only a pinch in progress is a transform, so each frame of it changes no more than that; when
+/// it ends the content is drawn again at the scale it reached.
 struct IssueMapScaled: View {
     let layout: IssueCanvas.Layout
     let scale: CGFloat
+    var pinch: CGFloat = 1
+
+    /// The smallest scale the content draws itself at. A font's line is a whole number of points high, so under
+    /// this a card's lines are taller than the card's share of the layout and its text is cut off. A smaller map is
+    /// drawn at this scale and shrunk, which loses nothing to see.
+    static let smallestDrawn: CGFloat = 0.75
 
     var body: some View {
-        IssueMapContent(layout: layout).equatable()
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: IssueMapContent.width(of: layout) * scale, height: IssueMapContent.height(of: layout) * scale,
-                   alignment: .topLeading)
+        let drawn = max(scale, Self.smallestDrawn)
+        IssueMapContent(layout: layout, scale: drawn).equatable()
+            .scaleEffect(scale * pinch / drawn, anchor: .topLeading)
+            .frame(width: IssueMapContent.width(of: layout) * scale * pinch,
+                   height: IssueMapContent.height(of: layout) * scale * pinch, alignment: .topLeading)
     }
 }
 
-/// The map as shapes and text only, so `ImageRenderer` can draw it, in the layout's own units. Its only input is the
-/// layout, so SwiftUI skips it for as long as the layout is the same: building the routes and the label stacking is
-/// the costly part of a frame.
+/// The map as shapes and text only, so `ImageRenderer` can draw it, with every length of the layout multiplied by
+/// `scale`. Its only inputs are the layout and the scale, so SwiftUI skips it for as long as both are the same:
+/// building the routes and the label stacking is the costly part of a frame.
 struct IssueMapContent: View, Equatable {
     let layout: IssueCanvas.Layout
+    var scale: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.layout == b.layout }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.layout == b.layout && a.scale == b.scale }
 
     private static let metrics = IssueCanvas.Metrics.app
 
-    /// A line inside the last column and its label bend out past the blocks' right edge.
+    /// The size in the layout's own units. A line inside the last column and its label bend out past the blocks' right edge.
     static func width(of layout: IssueCanvas.Layout) -> CGFloat { CGFloat(layout.width + metrics.columnGap / 2 + 4) }
     static func height(of layout: IssueCanvas.Layout) -> CGFloat { CGFloat(layout.height) }
 
@@ -225,7 +269,7 @@ struct IssueMapContent: View, Equatable {
 
     var body: some View {
         let cards = Dictionary(uniqueKeysWithValues: layout.cards.map { ($0.id, $0) })
-        let width = Self.width(of: layout), height = Self.height(of: layout)
+        let width = Self.width(of: layout) * scale, height = Self.height(of: layout) * scale
         let edges: [IssueRoutedLink] = layout.links.compactMap { link in
             guard let from = cards[link.from], let to = cards[link.to] else { return nil }
             return IssueRoutedLink(link: link, route: IssueEdgeRoute(link: link, from: from, to: to, metrics: Self.metrics))
@@ -233,14 +277,20 @@ struct IssueMapContent: View, Equatable {
         let labels = IssueEdgeLabel.positions(of: edges)
         let order = readingOrder
         ZStack(alignment: .topLeading) {
-            ForEach(layout.blocks) { block in IssueBlockView(block: block, order: order["block-" + block.id] ?? 0).transition(.opacity) }
-            ForEach(edges) { edge in
-                IssueEdgeView(route: edge.route, size: CGSize(width: width, height: height)).transition(.opacity)
+            ForEach(layout.blocks) { block in
+                IssueBlockView(block: block, order: order["block-" + block.id] ?? 0, scale: scale).transition(.opacity)
             }
-            ForEach(layout.cards) { card in IssueCardView(card: card, order: order["card-" + card.id.rawValue] ?? 0).transition(.opacity) }
+            ForEach(edges) { edge in
+                IssueEdgeView(route: edge.route.scaled(by: scale), scale: scale, size: CGSize(width: width, height: height))
+                    .transition(.opacity)
+            }
+            ForEach(layout.cards) { card in
+                IssueCardView(card: card, order: order["card-" + card.id.rawValue] ?? 0, scale: scale).transition(.opacity)
+            }
             ForEach(edges) { edge in
                 if let text = edge.link.label, let position = labels[edge.id] {
-                    IssueEdgeLabel(text: text, position: position).transition(.opacity)
+                    IssueEdgeLabel(text: text, position: CGPoint(x: position.x * scale, y: position.y * scale), scale: scale)
+                        .transition(.opacity)
                 }
             }
         }
@@ -282,25 +332,26 @@ private extension IssueCanvas.Tint {
 private struct IssueBlockView: View {
     let block: IssueCanvas.Block
     let order: Double
+    let scale: CGFloat
     private static let metrics = IssueCanvas.Metrics.app
 
     var body: some View {
         let frame = block.frame
-        RoundedRectangle(cornerRadius: 10)
+        RoundedRectangle(cornerRadius: 10 * scale)
             .fill(KikimimiColor.line.opacity(0.3))
-            .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(KikimimiColor.line, lineWidth: 1) }
+            .overlay { RoundedRectangle(cornerRadius: 10 * scale).strokeBorder(KikimimiColor.line, lineWidth: 1) }
             .overlay(alignment: .topLeading) {
                 Text(block.label)
-                    .font(.system(size: CGFloat(Self.metrics.textSize + 1), weight: .semibold))
+                    .font(.system(size: CGFloat(Self.metrics.textSize + 1) * scale, weight: .semibold))
                     .foregroundStyle(block.topic == nil ? KikimimiColor.secondary : KikimimiColor.ink)
                     .lineLimit(1)
-                    .padding(.horizontal, CGFloat(Self.metrics.groupPadding))
-                    .frame(height: CGFloat(Self.metrics.groupHeader), alignment: .leading)
+                    .padding(.horizontal, CGFloat(Self.metrics.groupPadding) * scale)
+                    .frame(height: CGFloat(Self.metrics.groupHeader) * scale, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilitySortPriority(order)
             }
-            .frame(width: CGFloat(frame.width), height: CGFloat(frame.height))
-            .offset(x: CGFloat(frame.x), y: CGFloat(frame.y))
+            .frame(width: CGFloat(frame.width) * scale, height: CGFloat(frame.height) * scale)
+            .offset(x: CGFloat(frame.x) * scale, y: CGFloat(frame.y) * scale)
     }
 }
 
@@ -308,12 +359,13 @@ private struct IssueBlockView: View {
 /// the layout's heights draw the same text.
 struct IssueCardText: View {
     let card: IssueCanvas.Card
+    var scale: CGFloat = 1
     private static let metrics = IssueCanvas.Metrics.app
 
     var body: some View {
         Text(attributed)
-            .font(.system(size: CGFloat(Self.metrics.textSize)))
-            .lineSpacing(CGFloat(Self.metrics.lineHeight) - CGFloat(Self.metrics.textSize) * 1.25)
+            .font(.system(size: CGFloat(Self.metrics.textSize) * scale))
+            .lineSpacing((CGFloat(Self.metrics.lineHeight) - CGFloat(Self.metrics.textSize) * 1.25) * scale)
             .foregroundStyle(KikimimiColor.ink)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -323,7 +375,7 @@ struct IssueCardText: View {
         var text = AttributedString(card.afterBadge)
         if let badge = card.badge {
             var lead = AttributedString(badge)
-            lead.font = .system(size: CGFloat(Self.metrics.textSize), weight: .bold)
+            lead.font = .system(size: CGFloat(Self.metrics.textSize) * scale, weight: .bold)
             lead.foregroundColor = card.tint.badge
             text = lead + text
         }
@@ -334,18 +386,19 @@ struct IssueCardText: View {
 private struct IssueCardView: View {
     let card: IssueCanvas.Card
     let order: Double
+    let scale: CGFloat
     private static let metrics = IssueCanvas.Metrics.app
 
     var body: some View {
         let frame = card.frame
-        let shape = RoundedRectangle(cornerRadius: 6)
-        IssueCardText(card: card)
-            .padding(.horizontal, CGFloat(Self.metrics.horizontalPadding))
-            .padding(.top, CGFloat(Self.metrics.verticalPadding / 2))
-            .frame(width: CGFloat(frame.width), height: CGFloat(frame.height), alignment: .topLeading)
+        let shape = RoundedRectangle(cornerRadius: 6 * scale)
+        IssueCardText(card: card, scale: scale)
+            .padding(.horizontal, CGFloat(Self.metrics.horizontalPadding) * scale)
+            .padding(.top, CGFloat(Self.metrics.verticalPadding / 2) * scale)
+            .frame(width: CGFloat(frame.width) * scale, height: CGFloat(frame.height) * scale, alignment: .topLeading)
             .background(card.tint.fill, in: shape)
             .overlay { shape.strokeBorder(card.tint.border, lineWidth: 1) }
-            .offset(x: CGFloat(frame.x), y: CGFloat(frame.y))
+            .offset(x: CGFloat(frame.x) * scale, y: CGFloat(frame.y) * scale)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((card.badge.map { $0 + "、" } ?? "") + card.text)
             .accessibilitySortPriority(order)
@@ -384,10 +437,20 @@ struct IssueEdgeRoute: Equatable {
 
     /// How far above or below the arrowhead the label sits, when the line is longer than twice that.
     private static let labelDistance: CGFloat = 20
+
+    /// The same curve where the map is drawn at `scale`.
+    func scaled(by scale: CGFloat) -> IssueEdgeRoute {
+        var route = self
+        let at = { (point: CGPoint) in CGPoint(x: point.x * scale, y: point.y * scale) }
+        (route.start, route.end, route.control1, route.control2, route.label) = (at(start), at(end), at(control1), at(control2), at(label))
+        return route
+    }
 }
 
 private struct IssueEdgeShape: Shape {
     var route: IssueEdgeRoute
+    /// The arrowhead's size follows the map's; the line's width does not.
+    var scale: CGFloat
 
     typealias Pair = AnimatablePair<CGFloat, CGFloat>
     var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, AnimatablePair<Pair, Pair>> {
@@ -410,10 +473,11 @@ private struct IssueEdgeShape: Shape {
         let (dx, dy) = (route.end.x - route.control2.x, route.end.y - route.control2.y)
         let length = max(hypot(dx, dy), 0.001)
         let (ux, uy) = (dx / length, dy / length)
-        let back = CGPoint(x: route.end.x - ux * 6, y: route.end.y - uy * 6)
-        path.move(to: CGPoint(x: back.x - uy * 3.5, y: back.y + ux * 3.5))
+        let (long, half) = (6 * scale, 3.5 * scale)
+        let back = CGPoint(x: route.end.x - ux * long, y: route.end.y - uy * long)
+        path.move(to: CGPoint(x: back.x - uy * half, y: back.y + ux * half))
         path.addLine(to: route.end)
-        path.addLine(to: CGPoint(x: back.x + uy * 3.5, y: back.y - ux * 3.5))
+        path.addLine(to: CGPoint(x: back.x + uy * half, y: back.y - ux * half))
         return path
     }
 }
@@ -426,10 +490,11 @@ private struct IssueRoutedLink: Identifiable {
 
 private struct IssueEdgeView: View {
     let route: IssueEdgeRoute
+    let scale: CGFloat
     let size: CGSize
 
     var body: some View {
-        IssueEdgeShape(route: route)
+        IssueEdgeShape(route: route, scale: scale)
             .stroke(KikimimiColor.control, style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))
             .frame(width: size.width, height: size.height)
             .allowsHitTesting(false)
@@ -442,16 +507,17 @@ private struct IssueEdgeView: View {
 private struct IssueEdgeLabel: View {
     let text: String
     let position: CGPoint
+    let scale: CGFloat
 
     private static let size: CGFloat = 10
 
     var body: some View {
         Text(text)
-            .font(.system(size: Self.size))
+            .font(.system(size: Self.size * scale))
             .foregroundStyle(KikimimiColor.secondary)
-            .padding(.horizontal, 3).padding(.vertical, 1)
-            .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 3))
-            .overlay { RoundedRectangle(cornerRadius: 3).strokeBorder(KikimimiColor.line, lineWidth: 0.5) }
+            .padding(.horizontal, 3 * scale).padding(.vertical, scale)
+            .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 3 * scale))
+            .overlay { RoundedRectangle(cornerRadius: 3 * scale).strokeBorder(KikimimiColor.line, lineWidth: 0.5) }
             .fixedSize()
             .position(position)
             .allowsHitTesting(false)
@@ -459,7 +525,8 @@ private struct IssueEdgeLabel: View {
     }
 
     /// Edges that meet at one card, or loop beside one column, put their labels in the same gap at about the same
-    /// height. From the top down, a label that would cover one already placed moves down past it.
+    /// height. From the top down, a label that would cover one already placed moves down past it. In the layout's
+    /// own units.
     static func positions(of edges: [IssueRoutedLink]) -> [String: CGPoint] {
         let labelled = edges.filter { $0.link.label != nil }
             .sorted { ($0.route.label.y, $0.route.label.x, $0.id) < ($1.route.label.y, $1.route.label.x, $1.id) }
