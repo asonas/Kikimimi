@@ -273,7 +273,7 @@ public enum IssueCanvas {
             }
             if members[.unlinked] != nil { blocks.append(.unlinked) }
             self.node = node; self.blocks = blocks; self.members = members
-            self.resolved = Set(graph.edges.filter { $0.relation == .settles }.map(\.from))
+            self.resolved = graph.resolved
         }
     }
 
