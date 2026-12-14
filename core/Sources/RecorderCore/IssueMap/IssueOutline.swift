@@ -33,7 +33,8 @@ public struct IssueOutline: Sendable, Equatable {
     public var markdown: String { markdown(newest: nil) }
 
     /// The markdown in at most `limit` characters, for a request that has a size limit: every heading stays, each section
-    /// keeps the same number of its newest items, and a line says how many older ones were left out.
+    /// keeps the same number of its newest items, and a line says how many older ones were left out. A limit shorter than
+    /// the headings and those lines alone is not met: they are what is left.
     public func markdown(limit: Int) -> String {
         guard markdown.count > limit else { return markdown }
         // Keeping every item is too long, and keeping none is taken to fit: four headings and four short lines
