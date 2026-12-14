@@ -11,13 +11,16 @@ private final class Sent: @unchecked Sendable {
     private let lock = NSLock()
     private var bodies: [[String: Any]] = []
     private var saved: [String] = []
+    private var log: [String] = []
     func append(_ request: URLRequest) {
         let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any] ?? [:]
         lock.withLock { bodies.append(body) }
     }
     func save(_ summary: String) { lock.withLock { saved.append(summary) } }
+    func record(_ event: String) { lock.withLock { log.append(event) } }
     var requests: [[String: Any]] { lock.withLock { bodies } }
     var summaries: [String] { lock.withLock { saved } }
+    var events: [String] { lock.withLock { log } }
 }
 
 private func sse(_ text: String) -> Data {
@@ -31,13 +34,21 @@ private let graphJSON = #"{"nodes":[{"id":"t1","kind":"topic","text":"リリー�
 
 /// Answers the summary request and the issue map request, told apart by their instructions as the provider would see them.
 private func client(_ sent: Sent, summary: (status: Int, body: Data) = (200, sse("## 概要\n延期した")),
-                    issueMap: (status: Int, body: Data) = (200, sse(graphJSON))) -> ResponsesClient {
+                    issueMap: (status: Int, body: Data) = (200, sse(graphJSON)), summaryDelay: Duration = .zero) -> ResponsesClient {
     ResponsesClient { request in
         sent.append(request)
         let body = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())) as? [String: Any]
         let isMap = (body?["instructions"] as? String)?.hasPrefix(IssueMapPrompt.instructions) == true
         let (status, data) = isMap ? issueMap : summary
-        return SummaryHTTPResponse(status: status, body: AsyncThrowingStream { $0.yield(data); $0.finish() })
+        sent.record(isMap ? "map sent" : "summary sent")
+        guard !isMap else { return SummaryHTTPResponse(status: status, body: AsyncThrowingStream { $0.yield(data); $0.finish() }) }
+        return SummaryHTTPResponse(status: status, body: AsyncThrowingStream { continuation in
+            Task {
+                try? await Task.sleep(for: summaryDelay)
+                sent.record("summary streams")
+                continuation.yield(data); continuation.finish()
+            }
+        })
     }
 }
 
@@ -78,13 +89,24 @@ func aFailedMapNeverFailsTheSummary(status: Int, body: Data) async throws {
     #expect(throws: (any Error).self) { try result.get() }
 }
 
-@Test func aFailedSummaryFailsTheCallAndSavesNothing() async throws {
+@Test func aFailedSummaryFailsTheCallSavesNothingAndSendsNoMap() async throws {
     let sent = Sent()
     await #expect(throws: SummaryError.self) {
-        _ = try await client(sent, summary: (500, failure))
+        _ = try await client(sent, summary: (429, failure))
             .summarizeWithIssueMap(input: input, model: "gpt-test", tokenSource: Token()) { sent.save($0) }
     }
     #expect(sent.summaries.isEmpty)
+    #expect(sent.events == ["summary sent", "summary streams"])
+}
+
+/// Sent at once, two copies of a long transcript can pass a per-minute token limit, and the one refused could be the
+/// summary's. The map waits for the summary's text, however long the summary takes to begin.
+@Test func theMapIsAskedForOnlyOnceTheSummaryHasBegun() async throws {
+    let sent = Sent()
+    _ = try await client(sent, summaryDelay: .milliseconds(200))
+        .summarizeWithIssueMap(input: input, model: "gpt-test", tokenSource: Token()) { sent.save($0) }
+    #expect(sent.events == ["summary sent", "summary streams", "map sent"])
+    #expect(sent.summaries == ["## 概要\n延期した"])
 }
 
 @Test func aMapWrappedInACodeFenceStillParses() throws {
