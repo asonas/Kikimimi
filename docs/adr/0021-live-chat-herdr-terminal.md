@@ -11,7 +11,7 @@ Accepted — 2026-12-15。[ADR-0020](0020-live-chat-claude-code.md) の方式は
 Herdr の端末は herdr-core の命令 `hc` で操作できる。2026-12-15 に、この Mac で、架空の会話を使って確かめた。
 
 - Herdr の外のプロセスから、環境変数を `HOME` と `PATH=/usr/bin:/bin` だけにして `hc run --bg` を実行し、Claude Code を端末として起動できた。`claude` は絶対パスで渡す必要がある。`hc` は呼び出した側の `PATH` で探すからである。
-- 初めてのフォルダでは、Claude Code はフォルダを信頼するかを尋ねて止まる。`hc get` の状態は `blocked`、理由は `trust this folder` になる。`hc keys <端末> down enter` で進む。答えた直後の `hc get` は、まだ同じ状態を返すことがあった。
+- 初めてのフォルダでは、Claude Code はフォルダを信頼するかを尋ねて止まる。`hc get` の状態は `blocked`、理由は `trust this folder` になる。Claude Code 2.1.347 では「No, exit」が先に選ばれていて、`hc keys <端末> down enter` で進む。答えた直後の `hc get` は、まだ同じ状態を返すことがあった。選択肢の並びは Claude Code の版で変わり得るので、アプリは `hc read` で画面を読み、「Yes」の行まで動かしてから決定する。端末が状態を報告しない時も、最初のターンが終わるまでは画面を読む。画面から選択肢を読み取れない時は、キーを押さずに、Herdr の端末で答えるよう伝える。
 - `hc read` が返すのは端末の画面で、枠線、道具の呼び出しの表示、状態の行が回答に混ざる。
 - 回答をファイルに書かせる方式で、1回目は起動とフォルダの確認を含めて6.2秒、2回目は9.2秒で回答を読めた（sonnet、各1回、`HerdrChat` を通した時間）。手で `hc send --wait` を1回試した時は4.1秒だった。
 
@@ -35,4 +35,4 @@ Herdr の端末は herdr-core の命令 `hc` で操作できる。2026-12-15 に
 - 録音の内容が、チャットの間、`HerdrChat` のフォルダに平文で置かれる。Claude Code 自身の会話の記録（`~/.claude/projects`）にも、読んだファイルの内容が残る。アプリはこれを消さない。
 - 録音が終わると端末も終わる。録音後に Herdr で続きを話す事はできない。
 - 端末の名前は1つなので、アプリが異常終了して残った端末は、次の起動の時に終わらせてから始める。
-- `hc` の出力の形（`hc get` の JSON、`trust this folder` の文字）に頼っている。herdr-core が変えれば、合わせて直す必要がある。
+- `hc` の出力の形（`hc get` の JSON）と、Claude Code の確認画面の文字（`trust`、`Yes`、`No`、選ばれた行の `❯`）に頼っている。herdr-core が変えれば、合わせて直す必要がある。

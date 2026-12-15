@@ -22,14 +22,17 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
     private var answers: [Answer]
     private var current: HerdrTerminal?
     private var asksTrust: Bool
+    private let trustScreen: String
+    private let reportsTrust: Bool
     /// What the terminal goes on to once it has been seen asking about the folder one more time after the answer.
     private var afterTrust: String?
     private(set) var calls: [String] = []
     private(set) var launches: [[String]] = []
     private(set) var sent: [String] = []
 
-    init(folder: URL, answers: [Answer], asksTrust: Bool = false) {
+    init(folder: URL, answers: [Answer], asksTrust: Bool = false, trustScreen: String = noFirstScreen, reportsTrust: Bool = true) {
         self.folder = folder; self.answers = answers; self.asksTrust = asksTrust
+        self.trustScreen = trustScreen; self.reportsTrust = reportsTrust
     }
 
     var log: [String] { lock.withLock { calls } }
@@ -60,7 +63,7 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
             calls.append("run")
             launches.append(argv)
             if asksTrust {
-                current = HerdrTerminal(status: "blocked", message: "trust this folder", turn: 0)
+                current = reportsTrust ? HerdrTerminal(status: "blocked", message: "trust this folder", turn: 0) : HerdrTerminal()
             } else {
                 current = HerdrTerminal()
                 take(argv.last ?? "")
@@ -100,6 +103,8 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
         }
     }
 
+    func screen(_ name: String) async -> String? { lock.withLock { asksTrust ? trustScreen : "> " } }
+
     func interrupt(_ name: String) async {
         lock.withLock {
             calls.append("interrupt")
@@ -109,6 +114,25 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
 
     func end(_ name: String) async { lock.withLock { calls.append("end"); current = nil } }
 }
+
+/// Claude Code 2.1.347, as `hc read` gave it.
+private let noFirstScreen = """
+ Accessing workspace:
+ /tmp/chat
+ Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source
+ project, or work from your team). If not, take a moment to review what's in this folder first.
+ Claude Code'll be able to read, edit, and execute files here.
+ ❯ No, exit
+   Yes, I trust this folder
+ enter to confirm · esc to cancel
+"""
+private let yesFirstScreen = """
+ Do you trust the files in this folder?
+ /tmp/chat
+ ❯ 1. Yes, proceed
+   2. No, exit
+ Enter to confirm · Esc to exit
+"""
 
 private let startedAt = Date(timeIntervalSince1970: 1_800_000_000)
 private let first = LiveLine(track: .remote, start: 10, end: 12, text: "金曜までにお願いします。")
@@ -130,9 +154,10 @@ private struct Setup {
     let herdr: FakeHerdr
     let chat: HerdrChat
 
-    init(_ answers: [FakeHerdr.Answer], asksTrust: Bool = false, turnTimeout: Duration = .seconds(5), model: String? = "sonnet") {
+    init(_ answers: [FakeHerdr.Answer], asksTrust: Bool = false, trustScreen: String = noFirstScreen, reportsTrust: Bool = true,
+         turnTimeout: Duration = .seconds(5), model: String? = "sonnet") {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("herdr-chat-\(UUID().uuidString)")
-        herdr = FakeHerdr(folder: folder, answers: answers, asksTrust: asksTrust)
+        herdr = FakeHerdr(folder: folder, answers: answers, asksTrust: asksTrust, trustScreen: trustScreen, reportsTrust: reportsTrust)
         chat = HerdrChat(model: model, claude: URL(fileURLWithPath: "/usr/local/bin/claude"), control: herdr, folder: folder,
                          pages: nil, turnTimeout: turnTimeout, poll: .milliseconds(5))
     }
@@ -179,6 +204,39 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         #expect(got.first == .text("金曜です。[00:00:10]"))
         #expect(setup.herdr.log == ["end", "run", "press down enter"])
         await setup.chat.shutdown()
+    }
+
+    @Test func theAnswerIsChosenWhereTheScreenShowsIt() async throws {
+        let setup = Setup([.writes(kept)], asksTrust: true, trustScreen: yesFirstScreen)
+        let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+        #expect(got.first == .text("金曜です。[00:00:10]"))
+        #expect(setup.herdr.log == ["end", "run", "press enter"])
+        await setup.chat.shutdown()
+    }
+
+    @Test func theQuestionIsAnsweredWhenTheTerminalReportsNothing() async throws {
+        let setup = Setup([.writes(kept)], asksTrust: true, reportsTrust: false)
+        let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+        #expect(got.first == .text("金曜です。[00:00:10]"))
+        #expect(setup.herdr.log == ["end", "run", "press down enter"])
+        await setup.chat.shutdown()
+    }
+
+    @Test func aQuestionTheScreenDoesNotShowIsLeftToThePerson() async throws {
+        let setup = Setup([.writes(kept)], asksTrust: true, trustScreen: "Is this a folder you trust?\n  (y/n)")
+        await #expect(throws: HerdrChatError.blocked("trust this folder")) {
+            _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+        }
+        #expect(!setup.herdr.log.contains { $0.hasPrefix("press") })
+        await setup.chat.shutdown()
+    }
+
+    @Test func trustQuestionKeysFollowTheChosenLine() {
+        #expect(HerdrTrustQuestion.keys(on: noFirstScreen) == ["down", "enter"])
+        #expect(HerdrTrustQuestion.keys(on: yesFirstScreen) == ["enter"])
+        #expect(HerdrTrustQuestion.keys(on: "   1. Yes, proceed\n ❯ 2. No, exit\n trust") == ["up", "enter"])
+        #expect(HerdrTrustQuestion.keys(on: "❯ Yes, allow Bash\n  No, and tell Claude what to do") == nil)
+        #expect(HerdrTrustQuestion.keys(on: "> ") == nil)
     }
 
     @Test func aTerminalThatWaitsOnThePersonFailsTheReplyAndSaysWhy() async throws {
