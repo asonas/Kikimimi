@@ -49,10 +49,38 @@ public protocol HerdrControl: Sendable {
     /// Returns when the terminal stops working, or after `seconds`, or when the task is cancelled.
     func wait(for name: String, seconds: Int) async
     func press(_ keys: [String], in name: String) async throws
+    /// What the terminal shows now. nil: it could not be read.
+    func screen(_ name: String) async -> String?
     /// Stops the agent's turn, not its program.
     func interrupt(_ name: String) async
     /// Ends the terminal's program and removes the terminal. Nothing to do when there is none.
     func end(_ name: String) async
+}
+
+/// Claude Code's question whether it may work in a folder it has not seen, as the terminal shows it. Which answer
+/// comes first has differed between versions, and so has whether the terminal reports the question at all, so the
+/// answer is found on the screen.
+public enum HerdrTrustQuestion {
+    /// The keys that choose "yes". nil: the screen does not show the question, or not in a shape this can read.
+    public static func keys(on screen: String) -> [String]? {
+        guard screen.range(of: "trust", options: .caseInsensitive) != nil else { return nil }
+        var options: [(isYes: Bool, isChosen: Bool)] = []
+        for line in screen.split(whereSeparator: \.isNewline) {
+            var text = line.trimmingCharacters(in: .whitespaces)
+            let isChosen = text.hasPrefix("❯") || text.hasPrefix(">")
+            if isChosen { text = String(text.dropFirst()).trimmingCharacters(in: .whitespaces) }
+            // "1. Yes, proceed" in some versions
+            if let dot = text.firstIndex(of: "."), text[..<dot].allSatisfy(\.isNumber), dot != text.startIndex {
+                text = text[text.index(after: dot)...].trimmingCharacters(in: .whitespaces)
+            }
+            let isYes = text.hasPrefix("Yes"), isNo = text.hasPrefix("No,") || text == "No"
+            guard isYes || isNo else { continue }
+            options.append((isYes, isChosen))
+        }
+        guard let yes = options.firstIndex(where: \.isYes), let chosen = options.firstIndex(where: \.isChosen),
+              options.filter(\.isYes).count == 1 else { return nil }
+        return Array(repeating: yes > chosen ? "down" : "up", count: abs(yes - chosen)) + ["enter"]
+    }
 }
 
 /// The chat beside a recording, answered by Claude Code in a terminal of Herdr (herdr-core, `hc`), where the user can
@@ -202,16 +230,19 @@ public actor HerdrChat: LiveChatAgent {
             guard !stop.isRaised else { throw CancellationError() }
             guard !isEnded else { throw HerdrChatError.ended }
             guard let terminal = try? await control.terminal(Self.terminalName), terminal.isLive else { throw HerdrChatError.ended }
+            // Claude Code asks whether it may work in a folder it has not seen. The folder is the app's own, so the
+            // app answers, once. A terminal that reports nothing of itself can be asked the same, so the screen is read
+            // then as well, until a turn has ended.
+            if trustedAt == nil, terminal.status == "blocked" || (terminal.status == nil && terminal.turn == startTurn),
+               let keys = await control.screen(Self.terminalName).flatMap(HerdrTrustQuestion.keys) {
+                trustedAt = .now
+                try? await control.press(keys, in: Self.terminalName)
+            }
             switch terminal.status {
             case "blocked":
-                // Claude Code asks whether it may work in a folder it has not seen. The folder is the app's own, so
-                // the app answers, once; the terminal goes on saying it is asked for a moment after the answer.
-                guard terminal.message?.contains("trust") == true, trustedAt.map({ ContinuousClock.now - $0 < trustWait }) ?? true
+                // The terminal goes on saying it is asked for a moment after the answer.
+                guard trustedAt.map({ ContinuousClock.now - $0 < trustWait }) == true
                 else { throw HerdrChatError.blocked(terminal.message ?? "不明") }
-                if trustedAt == nil {
-                    trustedAt = .now
-                    try? await control.press(["down", "enter"], in: Self.terminalName)
-                }
             case "working":
                 break
             default:
@@ -333,6 +364,11 @@ public struct HerdrCLI: HerdrControl {
     }
 
     public func press(_ keys: [String], in name: String) async throws { try await call(["keys", name] + keys) }
+
+    public func screen(_ name: String) async -> String? {
+        guard let (status, output) = try? await Self.execute(executable, ["read", name]), status == 0 else { return nil }
+        return String(decoding: output, as: UTF8.self)
+    }
 
     public func interrupt(_ name: String) async { _ = try? await Self.execute(executable, ["interrupt", name]) }
 
