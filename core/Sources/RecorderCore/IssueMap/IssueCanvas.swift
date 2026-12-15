@@ -188,7 +188,7 @@ public enum IssueCanvas {
         private static func badge(_ node: IssueGraph.Node, resolved: Bool) -> String? {
             switch node.item {
             case .topic: nil
-            case .point(_, let speaker): speaker?.rawValue
+            case .point(_, let speaker, _): speaker?.rawValue
             case .open: resolved ? "解決済み" : "未決"
             case .decision: "決定"
             case .action(_, let owner, let due): "作業" + (owner.map { " " + $0 } ?? "") + (due.map { "（\(IssueGraph.deadline($0))）" } ?? "")
@@ -303,7 +303,7 @@ public enum IssueCanvas {
         let text = markdownLiteral(node.text)
         switch node.item {
         case .topic: return text
-        case .point(_, let speaker): return speaker.map { "\($0.rawValue)：\(text)" } ?? text
+        case .point(_, let speaker, _): return speaker.map { "\($0.rawValue)：\(text)" } ?? text
         case .open: return resolved ? "解決済み：\(text)" : "**未決** \(text)"
         case .decision: return "**決定** \(text)"
         case .action(_, let owner, let due):
