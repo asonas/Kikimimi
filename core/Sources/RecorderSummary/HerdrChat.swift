@@ -51,6 +51,8 @@ public protocol HerdrControl: Sendable {
     func press(_ keys: [String], in name: String) async throws
     /// What the terminal shows now. nil: it could not be read.
     func screen(_ name: String) async -> String?
+    /// Gives the terminal a tab in Herdr's window without moving the person's focus. Nothing when Herdr cannot.
+    func show(_ name: String) async
     /// Stops the agent's turn, not its program.
     func interrupt(_ name: String) async
     /// Ends the terminal's program and removes the terminal. Nothing to do when there is none.
@@ -107,7 +109,13 @@ public actor HerdrChat: LiveChatAgent {
     /// The pause between two looks at the terminal when `wait` came back at once.
     private let poll: Duration
     /// How long the terminal may go on asking about the folder after the app has answered.
-    private let trustWait: Duration = .seconds(10)
+    private let trustWait: Duration
+    /// Claude Code draws the folder question a moment before it reads keys, and keys sent in between are lost: measured
+    /// with 2.1.335 and `hc` 0.1.23, keys 0.1 s after the question was reported were lost every time, 0.2 s after never.
+    private let trustSettle: Duration
+    /// The keys are sent again while the question stays, this far apart, this many times in all.
+    private let trustRetry: Duration
+    private let trustTries = 3
 
     private var context = LiveChatContext()
     private var isRunning = false
@@ -118,12 +126,14 @@ public actor HerdrChat: LiveChatAgent {
     /// `folder` is the app's own and holds nothing else: it is emptied when the chat starts and when it ends.
     /// `model` is what `HerdrModel.argument` made of the user's choice: nil starts Claude Code with its own model.
     public init(model: String?, claude: URL, control: any HerdrControl, folder: URL, pages: (any ReferenceReading)?,
-                turnTimeout: Duration = .seconds(180), poll: Duration = .milliseconds(300)) {
+                turnTimeout: Duration = .seconds(180), poll: Duration = .milliseconds(300),
+                trustSettle: Duration = .milliseconds(300), trustRetry: Duration = .seconds(1), trustWait: Duration = .seconds(10)) {
         self.control = control; self.pages = pages; self.folder = folder
         // acceptEdits lets it write the reply without asking; everything else it would do still asks
         command = [claude.path] + (model.map { ["--model", $0] } ?? []) + ["--permission-mode", "acceptEdits"]
         label = model.map { "Herdr（\($0)）" } ?? "Herdr"
-        self.turnTimeout = turnTimeout; self.poll = poll
+        self.turnTimeout = turnTimeout; self.poll = poll; self.trustSettle = trustSettle
+        self.trustRetry = trustRetry; self.trustWait = trustWait
     }
 
     public nonisolated func read(_ urls: [URL]) async throws -> [ChatPage] {
@@ -199,6 +209,7 @@ public actor HerdrChat: LiveChatAgent {
                 await control.end(Self.terminalName)
                 try await control.run(name: Self.terminalName, folder: folder, argv: command + [HerdrChatPrompt.opening(file: name)])
                 isRunning = true
+                await control.show(Self.terminalName)
                 Logger.liveChat.info("Started Claude Code in Herdr for the live chat")
             } else {
                 startTurn = try await control.terminal(Self.terminalName)?.turn ?? 0
@@ -226,17 +237,24 @@ public actor HerdrChat: LiveChatAgent {
     private func collect(_ reply: URL, after startTurn: Int, stop: StopSignal) async throws -> String {
         let deadline = ContinuousClock.now + turnTimeout
         var trustedAt: ContinuousClock.Instant?
+        var tries = 0
         while true {
             guard !stop.isRaised else { throw CancellationError() }
             guard !isEnded else { throw HerdrChatError.ended }
             guard let terminal = try? await control.terminal(Self.terminalName), terminal.isLive else { throw HerdrChatError.ended }
             // Claude Code asks whether it may work in a folder it has not seen. The folder is the app's own, so the
-            // app answers, once. A terminal that reports nothing of itself can be asked the same, so the screen is read
-            // then as well, until a turn has ended.
-            if trustedAt == nil, terminal.status == "blocked" || (terminal.status == nil && terminal.turn == startTurn),
-               let keys = await control.screen(Self.terminalName).flatMap(HerdrTrustQuestion.keys) {
-                trustedAt = .now
-                try? await control.press(keys, in: Self.terminalName)
+            // app answers. A terminal that reports nothing of itself can be asked the same, so the screen is read then
+            // as well, until a turn has ended.
+            if tries < trustTries, trustedAt.map({ ContinuousClock.now - $0 >= trustRetry }) ?? true,
+               terminal.status == "blocked" || (terminal.status == nil && terminal.turn == startTurn),
+               await control.screen(Self.terminalName).flatMap(HerdrTrustQuestion.keys) != nil {
+                try? await Task.sleep(for: trustSettle)
+                // Read again: the question may have gone, or its choice moved, while it settled
+                if let keys = await control.screen(Self.terminalName).flatMap(HerdrTrustQuestion.keys) {
+                    tries += 1
+                    trustedAt = .now
+                    try? await control.press(keys, in: Self.terminalName)
+                }
             }
             switch terminal.status {
             case "blocked":
@@ -323,6 +341,16 @@ enum HerdrChatPrompt {
 // MARK: - hc
 
 public enum HerdrLocator {
+    /// Herdr's window command: the link its installer makes, then the app itself.
+    public static func windowCandidates(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
+        [home.appendingPathComponent(".local/bin/herdr-app"), URL(fileURLWithPath: "/Applications/Herdr.app/Contents/MacOS/Herdr")]
+    }
+
+    public static func findWindow(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                  isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> URL? {
+        windowCandidates(home: home).first { isExecutable($0.path) }
+    }
+
     /// The installer's own folder, then Homebrew's two prefixes.
     public static func candidates(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
         [home.appendingPathComponent(".local/bin/hc"),
@@ -344,8 +372,10 @@ public struct HerdrCLI: HerdrControl {
     }
 
     private let executable: URL
+    /// Herdr's own command, `herdr-app`, which places terminals in its window. nil: terminals run without a pane.
+    private let window: URL?
 
-    public init(executable: URL) { self.executable = executable }
+    public init(executable: URL, window: URL? = nil) { self.executable = executable; self.window = window }
 
     public func run(name: String, folder: URL, argv: [String]) async throws {
         try await call(["run", "--bg", "--no-parent", "--name", name, "--cwd", folder.path, "--"] + argv)
@@ -370,11 +400,30 @@ public struct HerdrCLI: HerdrControl {
         return String(decoding: output, as: UTF8.self)
     }
 
+    public func show(_ name: String) async {
+        // herdr-app knows a terminal by its address, not its name
+        guard let window, let (status, output) = try? await Self.execute(executable, ["get", "--json", name]), status == 0,
+              let address = Self.address(from: output) else { return }
+        // Herdr learns of a terminal hc has started about 0.4 s later (measured with hc 0.1.23); until then it says it
+        // has none
+        let keep = ["do", "terminal.keep", "--terminal", address, "--place", "tab"]
+        for _ in 0..<20 {
+            guard let (status, output) = try? await Self.execute(window, keep),
+                  status != 0, String(decoding: output, as: UTF8.self).contains("no running terminal") else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
     public func interrupt(_ name: String) async { _ = try? await Self.execute(executable, ["interrupt", name]) }
 
     public func end(_ name: String) async {
         _ = try? await Self.execute(executable, ["kill", name])
         _ = try? await Self.execute(executable, ["rm", name])
+    }
+
+    static func address(from output: Data) -> String? {
+        struct Reply: Decodable { let address: String }
+        return (try? JSONDecoder().decode(Reply.self, from: output))?.address
     }
 
     /// nil when the output is not a terminal: an error object, or nothing.
