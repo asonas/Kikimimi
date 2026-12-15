@@ -219,7 +219,7 @@ private func adding(_ item: IssueGraph.Item, to graph: IssueGraph) -> IssueGraph
 }
 
 @Test func theLayoutSaysWhatEachCardIsInPlainWords() throws {
-    let layout = IssueCanvas.layout(try IssueGraph.parse(issueGraphFixture()), metrics: .app)
+    let layout = IssueCanvas.layout(try IssueGraph.parse(issueGraphFixture()))
     #expect(layout.cards.count == 14)
     let open = layout.card("q3"), settled = layout.card("q1"), work = layout.card("a2")
     #expect(open.badge == "未決" && open.tint == .red && open.text == "延期を事前に告知するか")
@@ -228,9 +228,6 @@ private func adding(_ item: IssueGraph.Item, to graph: IssueGraph) -> IssueGraph
     #expect(work.badge == "作業 佐倉（2/5まで）" && work.tint == .cyan && work.text == "v2.1 の競合解決の見積もり")
     #expect(layout.card("a3").badge == "作業 自分")
     #expect(layout.card("p1").badge == "相手" && layout.card("p1").kind == .point && layout.card("p1").column == .point)
-    #expect(open.afterBadge == " 延期を事前に告知するか")
-    // The badge of work can be long, so its words start on the next line
-    #expect(work.afterBadge == "\nv2.1 の競合解決の見積もり")
 }
 
 @Test func aCardWithoutSpeakerOwnerOrDateHasLessToSayAndNothingIsEscaped() throws {
@@ -243,9 +240,8 @@ private func adding(_ item: IssueGraph.Item, to graph: IssueGraph) -> IssueGraph
                   {"id":"a3","kind":"action","topic":"t1","due":"2/5","text":"整理"}],
          "edges":[{"from":"p1","rel":"関連","to":"q1"}]}
         """#.utf8))
-    let layout = IssueCanvas.layout(parsed, metrics: .app)
+    let layout = IssueCanvas.layout(parsed)
     #expect(layout.card("p1").badge == nil)
-    #expect(layout.card("p1").afterBadge == layout.card("p1").text)
     #expect(layout.card("p1").text == "# ![[秘密]] 1. 一つ目")
     #expect(layout.card("a1").badge == "作業")
     #expect(layout.card("a1").text == "- 見積もり")
@@ -260,7 +256,7 @@ func aDueDateThatAlreadySaysUntilIsNotSaidTwice(due: String, shown: String) thro
         {"nodes":[{"id":"t1","kind":"topic","text":"x"},
                   {"id":"a1","kind":"action","topic":"t1","who":"佐倉","due":"\#(due)","text":"整理"}]}
         """#.utf8))
-    #expect(IssueCanvas.layout(parsed, metrics: .app).card("a1").badge == "作業 佐倉" + shown)
+    #expect(IssueCanvas.layout(parsed).card("a1").badge == "作業 佐倉" + shown)
     #expect(try canvas(IssueCanvas.render(parsed)).cards.first?.text == "**作業** 佐倉\(shown)\n整理")
 }
 
@@ -285,28 +281,9 @@ func aDueDateThatAlreadySaysUntilIsNotSaidTwice(due: String, shown: String) thro
     #expect(file.edges.map(\.label) == layout.links.map(\.label))
 }
 
-@Test func theMapForTheAppIsMuchNarrowerThanTheCanvasAndEachMetricsEstimatesWithItsOwnNumbers() throws {
-    let parsed = try IssueGraph.parse(issueGraphFixture())
-    #expect(IssueCanvas.layout(parsed).width == 1720)
-    #expect(IssueCanvas.layout(parsed, metrics: .app).width < 860)
-    // 20 CJK characters are 40 half-width columns; a line holds 33 on the canvas and 19 in the app
-    let text = String(repeating: "競合解決", count: 5)
-    #expect(IssueCanvas.Metrics.canvas.height(of: text) == 2 * 26 + 36)
-    #expect(IssueCanvas.Metrics.app.height(of: text) == 3 * 17 + 12)
-    #expect(IssueCanvas.Metrics.app.height(of: "延期") == 1 * 17 + 12)
-}
-
-/// In the app a card is as tall as the words are, as drawn: the badge, then what follows it.
-@Test func aCardsHeightInTheAppIsEstimatedFromWhatIsDrawn() throws {
-    let layout = IssueCanvas.layout(try IssueGraph.parse(issueGraphFixture()), metrics: .app)
-    for card in layout.cards {
-        #expect(card.frame.height == IssueCanvas.Metrics.app.height(of: (card.badge ?? "") + card.afterBadge), "\(card.id)")
-    }
-}
-
-@Test(arguments: mapGraphNames, [IssueCanvas.Metrics.canvas, .app])
-func noTwoCardsOverlapAndEveryCardSitsInsideItsBlock(name: String, metrics: IssueCanvas.Metrics) throws {
-    let layout = IssueCanvas.layout(try mapGraph(name), metrics: metrics)
+@Test(arguments: mapGraphNames)
+func noTwoCardsOverlapAndEveryCardSitsInsideItsBlock(name: String) throws {
+    let layout = IssueCanvas.layout(try mapGraph(name))
     for (index, card) in layout.cards.enumerated() {
         for other in layout.cards[(index + 1)...] { #expect(!card.frame.overlaps(other.frame), "\(card.id) overlaps \(other.id)") }
         #expect(layout.blocks.filter { $0.frame.contains(card.frame) }.count == 1, "\(card.id) is not inside exactly one block")
@@ -320,10 +297,10 @@ func noTwoCardsOverlapAndEveryCardSitsInsideItsBlock(name: String, metrics: Issu
 
 /// Across columns a link leaves the side that faces its target. Inside one column nothing faces, so both ends take the
 /// right side and the line bends out into the gap, instead of running over the cards between the two.
-@Test(arguments: mapGraphNames, [IssueCanvas.Metrics.canvas, .app])
-func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(name: String, metrics: IssueCanvas.Metrics) throws {
+@Test(arguments: mapGraphNames)
+func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(name: String) throws {
     let parsed = try mapGraph(name)
-    let layout = IssueCanvas.layout(parsed, metrics: metrics)
+    let layout = IssueCanvas.layout(parsed)
     #expect(layout.links.count == parsed.edges.count)
     for link in layout.links {
         let from = layout.card(link.from.rawValue), to = layout.card(link.to.rawValue)
@@ -354,13 +331,13 @@ func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(
 /// A node added to the last topic takes the next place of its column, so nothing above or beside it moves.
 @Test(arguments: mapGraphNames) func aNodeAddedToTheLastTopicMovesNothingBeforeIt(name: String) throws {
     let parsed = try mapGraph(name)
-    let before = IssueCanvas.layout(parsed, metrics: .app)
+    let before = IssueCanvas.layout(parsed)
     let lastIndex = try #require(before.blocks.lastIndex { $0.topic != nil })
     let last = before.blocks[lastIndex]
     let topic = try #require(last.topic)
     for item in [IssueGraph.Item.point(topic: topic, speaker: nil), .open(topic: topic), .decision(topic: topic),
                  .action(topic: topic, owner: "戸田", due: nil)] {
-        let after = IssueCanvas.layout(adding(item, to: parsed), metrics: .app)
+        let after = IssueCanvas.layout(adding(item, to: parsed))
         #expect(after.cards.count == before.cards.count + 1)
         #expect(after.blocks[..<lastIndex] == before.blocks[..<lastIndex])
         let grown = after.blocks[lastIndex]
@@ -382,10 +359,10 @@ func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(
 /// A node added to an earlier block pushes what lies below it down, and nothing else.
 @Test(arguments: mapGraphNames) func aNodeAddedToAnEarlierBlockKeepsEveryColumnAndEveryOrder(name: String) throws {
     let parsed = try mapGraph(name)
-    let before = IssueCanvas.layout(parsed, metrics: .app)
+    let before = IssueCanvas.layout(parsed)
     let topic = try #require(before.blocks[0].topic)
     for item in [IssueGraph.Item.point(topic: topic, speaker: .me), .decision(topic: topic)] {
-        let after = IssueCanvas.layout(adding(item, to: parsed), metrics: .app)
+        let after = IssueCanvas.layout(adding(item, to: parsed))
         #expect(after.blocks.map(\.id) == before.blocks.map(\.id))
         #expect(after.blocks.map(\.frame.y) == after.blocks.map(\.frame.y).sorted())
         #expect(after.blocks[0].frame.contains(after.card("added").frame))
@@ -417,7 +394,7 @@ func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(
     #expect(Set(parsed.edges.map(\.relation)) == Set(IssueGraph.Relation.allCases))
     #expect(parsed.nodes.map(\.text.count).max()! >= 55)
 
-    let layout = IssueCanvas.layout(parsed, metrics: .app)
+    let layout = IssueCanvas.layout(parsed)
     let questions = layout.cards.filter { $0.kind == .open }
     #expect(questions.filter { $0.tint == .none }.count == 8)
     #expect(questions.filter { $0.tint == .red }.count == 6)
@@ -443,7 +420,7 @@ func aLinkLeavesTheSideThatFacesItsTargetAndAnEdgeInOneColumnBendsOutOnTheRight(
 
 /// A link inside one column that spans blocks still leaves and enters on the right, over no card.
 @Test func aLinkInsideOneColumnAcrossBlocksStaysBesideTheColumn() throws {
-    let layout = IssueCanvas.layout(try IssueGraph.parse(largeFixture()), metrics: .app)
+    let layout = IssueCanvas.layout(try IssueGraph.parse(largeFixture()))
     let link = try #require(layout.links.first { $0.id == "edge-d4-reason-d1" })
     let (from, to) = (layout.card("d4"), layout.card("d1"))
     #expect(from.column == .decision && to.column == .decision && from.frame.y > to.frame.y)
