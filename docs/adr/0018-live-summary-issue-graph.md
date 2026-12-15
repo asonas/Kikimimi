@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-14。[ADR-0006](0006-live-summary-during-capture.md) の Live summary の形（Markdown の箇条書き、全体で15項目以内）を置き換える。判定（Jev、Decisions API）の流れは ADR-0006 のままである。[ADR-0017](0017-issue-map-canvas.md) の「録音中の要約は論点マップを作らない」と「アプリの中では描かない」を、録音中の要約について置き換える。録音後の要約、`issue-map.json`、書き出しは ADR-0017 のままである。
+Accepted — 2026-12-14。録音中の論点マップの描き方は [ADR-0022](0022-live-issue-map-topic-cards.md) が置き換えた。[ADR-0006](0006-live-summary-during-capture.md) の Live summary の形（Markdown の箇条書き、全体で15項目以内）を置き換える。判定（Jev、Decisions API）の流れは ADR-0006 のままである。[ADR-0017](0017-issue-map-canvas.md) の「録音中の要約は論点マップを作らない」と「アプリの中では描かない」を、録音中の要約について置き換える。録音後の要約、`issue-map.json`、書き出しは ADR-0017 のままである。
 
 ## Context
 
