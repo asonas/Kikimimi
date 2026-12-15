@@ -1,7 +1,7 @@
 import Foundation
 
 public enum EventRemoteApp {
-    public enum MeetingApp: String, Sendable {
+    public enum MeetingApp: String, Sendable, CaseIterable {
         case zoom = "Zoom", teams = "Teams"
 
         var ids: [String] {
@@ -24,8 +24,9 @@ public enum EventRemoteApp {
                               manualID: String? = nil) -> String? {
         if let manualID { return ids.contains(manualID) ? manualID : nil }
         if let app = expected(for: meetingURL) { return app.ids.first(where: ids.contains) }
-        // A web meeting can be in any browser. The last recording may have been in an unrelated app.
-        guard meetingURL == nil else { return nil }
-        return savedID.flatMap { ids.contains($0) ? $0 : nil }
+        // A web meeting is usually in the browser of the last one. A meeting app saved from a Zoom or Teams call
+        // is unrelated to it, so that one is asked again.
+        guard let savedID, ids.contains(savedID) else { return nil }
+        return meetingURL != nil && MeetingApp.allCases.contains(where: { $0.ids.contains(savedID) }) ? nil : savedID
     }
 }
