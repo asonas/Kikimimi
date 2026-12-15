@@ -31,7 +31,9 @@ struct LiveSummaryContent: View {
             case .outline:
                 IssueOutlineList(outline: IssueOutline(graph))
             case .map:
-                IssueMapView(graph: graph, initialZoom: .scale(0.8)).framed()
+                // The card is small by default: under 0.8 its text is too small to read at a glance, so there the
+                // map is scrolled. A window made larger shows more of the map, and all of it once it fits.
+                IssueMapView(graph: graph, smallestFit: 0.8).framed()
             }
         }
     }
