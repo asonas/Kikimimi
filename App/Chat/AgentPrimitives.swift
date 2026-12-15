@@ -425,6 +425,8 @@ struct AgentSourceChips: View {
 enum AgentModelName {
     /// "claude-sonnet-4-5-20250929" as "Sonnet", as the settings name it; an id of no family this knows is shown as it is.
     static func short(_ id: String) -> String {
+        // Herdr's Claude Code is named with the model the user chose or typed, which may be of no family this knows
+        if id.hasPrefix("Herdr") { return id }
         let lowered = id.lowercased()
         return ["opus", "sonnet", "haiku"].first { lowered.contains($0) }?.capitalized ?? id
     }

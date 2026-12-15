@@ -130,10 +130,10 @@ private struct Setup {
     let herdr: FakeHerdr
     let chat: HerdrChat
 
-    init(_ answers: [FakeHerdr.Answer], asksTrust: Bool = false, turnTimeout: Duration = .seconds(5)) {
+    init(_ answers: [FakeHerdr.Answer], asksTrust: Bool = false, turnTimeout: Duration = .seconds(5), model: String? = "sonnet") {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("herdr-chat-\(UUID().uuidString)")
         herdr = FakeHerdr(folder: folder, answers: answers, asksTrust: asksTrust)
-        chat = HerdrChat(model: .sonnet, claude: URL(fileURLWithPath: "/usr/local/bin/claude"), control: herdr, folder: folder,
+        chat = HerdrChat(model: model, claude: URL(fileURLWithPath: "/usr/local/bin/claude"), control: herdr, folder: folder,
                          pages: nil, turnTimeout: turnTimeout, poll: .milliseconds(5))
     }
 
@@ -149,7 +149,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
     @Test func theFirstMessageStartsClaudeCodeInATerminalAndTheReplyIsReadFromItsFile() async throws {
         let setup = Setup([.writes(kept)])
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
-        #expect(got == [.text("金曜です。[00:00:10]"), .finished(AgentTurnEnd(model: "Herdr・sonnet", keepsInput: true))])
+        #expect(got == [.text("金曜です。[00:00:10]"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: true))])
         let argv = try #require(setup.herdr.started.first)
         #expect(argv.dropLast() == ["/usr/local/bin/claude", "--model", "sonnet", "--permission-mode", "acceptEdits"])
         #expect(argv.last?.hasPrefix(LiveChatPrompt.system) == true)
@@ -165,7 +165,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept), .writes(skipped)])
         _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         let got = try await events(setup.chat.reply(to: message("誰が言った？", lines: [first, second])))
-        #expect(got == [.text("相手です。"), .finished(AgentTurnEnd(model: "Herdr・sonnet", keepsInput: false))])
+        #expect(got == [.text("相手です。"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: false))])
         #expect(setup.herdr.started.count == 1)
         #expect(setup.herdr.messages == [HerdrChatPrompt.next(file: "002.md")])
         #expect(setup.inbox("002.md").contains("わかりました。"))
@@ -244,6 +244,24 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         }
     }
 
+    @Test func withNoModelChosenClaudeCodeStartsWithItsOwn() async throws {
+        let setup = Setup([.writes(kept)], model: nil)
+        let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+        #expect(got.last == .finished(AgentTurnEnd(model: "Herdr", keepsInput: true)))
+        #expect(setup.herdr.started.first?.dropLast() == ["/usr/local/bin/claude", "--permission-mode", "acceptEdits"])
+        await setup.chat.shutdown()
+    }
+
+    @Test(arguments: [("fable", "fable"), (" claude-opus-5-5 ", "claude-opus-5-5"), ("sonnet[1m]", "sonnet[1m]")])
+    func aModelsNameBecomesTheArgument(stored: String, argument: String) {
+        #expect(HerdrModel.argument(stored) == argument)
+    }
+
+    @Test(arguments: [nil, "", "  ", "--dangerously-skip-permissions", "opus --resume", "opus\n--x", String(repeating: "a", count: 81)])
+    func whatIsNotAModelsNameNamesNothing(stored: String?) {
+        #expect(HerdrModel.argument(stored) == nil)
+    }
+
     @Test func whatHcSaysOfATerminalIsRead() {
         let live = Data(#"{"address":"t1","state":"live","status":{"app":"claude-code","kind":"permission","msg":"trust this folder","state":"blocked"},"turn":2}"#.utf8)
         #expect(HerdrCLI.terminal(from: live) == HerdrTerminal(isLive: true, status: "blocked", message: "trust this folder", turn: 2))
@@ -255,8 +273,11 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
     @Test func aSettingsBlobFromBeforeTheChoiceRunsTheChatInTheApp() throws {
         var settings = Settings()
         #expect(settings.liveChatHost == .headless)
+        #expect(settings.liveChatHerdrModel == nil)
         settings.liveChatHost = .herdr
+        settings.liveChatHerdrModel = "fable"
         let read = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
         #expect(read.liveChatHost == .herdr)
+        #expect(read.liveChatHerdrModel == "fable")
     }
 }

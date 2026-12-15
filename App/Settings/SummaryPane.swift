@@ -236,6 +236,53 @@ struct SummaryPane: View {
         }
     }
 
+    /// What the Herdr model's menu holds: Claude Code's own model, each alias, or a name typed below the menu.
+    private enum HerdrModelChoice: Hashable {
+        case own, alias(String), other
+
+        init(_ stored: String?) {
+            guard let stored else { self = .own; return }
+            self = HerdrModel.aliases.contains(stored) ? .alias(stored) : .other
+        }
+    }
+
+    private var herdrModelRow: some View {
+        let stored = env.settings.settings.liveChatHerdrModel
+        let choice = HerdrModelChoice(stored)
+        let typedNothingUsable = choice == .other && HerdrModel.argument(stored) == nil
+        return VStack(alignment: .leading, spacing: 8) {
+            SettingsRow("Herdrで使うモデル", description: "HerdrのClaude Codeは自分のアカウントで動くので、使えるモデルを自由に選べます。「Claude Codeの既定」は、モデルを指定せずに起動します。変えたモデルは、次の録音か、チャットを切って入れ直した後から使います。") {
+                Picker("Herdrで使うモデル", selection: Binding(
+                    get: { choice },
+                    set: { new in
+                        switch new {
+                        case .own: env.settings.settings.liveChatHerdrModel = nil
+                        case .alias(let name): env.settings.settings.liveChatHerdrModel = name
+                        // An empty name: the field below is shown, and until it holds one the model is Claude Code's own
+                        case .other: if choice != .other { env.settings.settings.liveChatHerdrModel = "" }
+                        }
+                    })) {
+                    Text("Claude Codeの既定").tag(HerdrModelChoice.own)
+                    ForEach(HerdrModel.aliases, id: \.self) { Text($0.capitalized).tag(HerdrModelChoice.alias($0)) }
+                    Text("名前を入力").tag(HerdrModelChoice.other)
+                }
+                .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
+            }
+            if choice == .other {
+                TextField("claude-opus-5-5 や sonnet[1m] など", text: Binding(
+                    get: { stored ?? "" }, set: { env.settings.settings.liveChatHerdrModel = $0 }))
+                    .labelsHidden().kikimimiField().accessibilityLabel("モデルの名前")
+                    .autocorrectionDisabled()
+                if typedNothingUsable {
+                    Text((stored ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+                         ? "名前が空の間は、Claude Codeの既定のモデルで起動します。"
+                         : "モデルの名前として使えない文字があります。このままだと、Claude Codeの既定のモデルで起動します。")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                }
+            }
+        }
+    }
+
     private var liveChatSection: some View {
         let settings = env.settings.settings
         return SettingsSection("録音中のチャット", accessory: {
@@ -257,12 +304,16 @@ struct SummaryPane: View {
                     .labelsHidden().toggleStyle(.switch)
             }
             SettingsDivider()
-            SettingsRow("Claude Codeのモデル", description: "録音中のチャットは、最初に答えた時のモデルで答え続けます。変えたモデルは、次の録音か、チャットを切って入れ直した後から使います。Haiku、Sonnet、Opusの順に、答えは確かになり、遅く、費用は増えます。") {
-                Picker("Claude Codeのモデル", selection: Binding(
-                    get: { env.settings.settings.liveChatModel }, set: { env.settings.settings.liveChatModel = $0 })) {
-                    ForEach(ClaudeCodeModel.allCases, id: \.self) { Text(Self.name(of: $0)).tag($0) }
+            if herdr != nil, settings.liveChatHost == .herdr {
+                herdrModelRow
+            } else {
+                SettingsRow("Claude Codeのモデル", description: "録音中のチャットは、最初に答えた時のモデルで答え続けます。変えたモデルは、次の録音か、チャットを切って入れ直した後から使います。Haiku、Sonnet、Opusの順に、答えは確かになり、遅く、費用は増えます。") {
+                    Picker("Claude Codeのモデル", selection: Binding(
+                        get: { env.settings.settings.liveChatModel }, set: { env.settings.settings.liveChatModel = $0 })) {
+                        ForEach(ClaudeCodeModel.allCases, id: \.self) { Text(Self.name(of: $0)).tag($0) }
+                    }
+                    .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
                 }
-                .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
             }
             SettingsDivider()
             SettingsRow("Claude Codeを動かす場所", description: herdr == nil

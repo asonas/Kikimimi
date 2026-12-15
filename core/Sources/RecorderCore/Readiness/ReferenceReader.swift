@@ -13,6 +13,24 @@ public enum LiveChatHost: String, Sendable, Hashable, CaseIterable, Codable {
     case herdr
 }
 
+/// The model of the Claude Code in Herdr's terminal. That Claude Code is the user's own, so any model their account
+/// has can be named: one of the aliases Claude Code knows, or a model's full name. No name leaves the choice to
+/// Claude Code, which then starts with the model the user's own settings give it.
+public enum HerdrModel {
+    /// The aliases the settings offer, in the order shown. `claude --model` takes each.
+    public static let aliases = ["fable", "opus", "sonnet", "haiku"]
+
+    /// What goes after `--model`, or nil for no `--model` at all. The name becomes an argument of a command, so
+    /// anything that is not plainly a model's name (a space, a leading hyphen) names nothing.
+    public static func argument(_ stored: String?) -> String? {
+        guard let name = stored?.trimmingCharacters(in: .whitespacesAndNewlines), let first = name.unicodeScalars.first,
+              name.count <= 80 else { return nil }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._[]:@/")
+        guard first != "-", name.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
+        return name
+    }
+}
+
 /// How the pages behind a URL are read before they go into a summary or a chat. One choice for both.
 public enum ReferenceReader: Sendable, Hashable, Codable {
     /// A plain HTTP GET from this Mac, with the HTML stripped. Nothing leaves the Mac but the request itself.

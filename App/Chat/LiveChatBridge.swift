@@ -55,7 +55,7 @@ private struct CurrentPageReader: ReferenceReading {
         let pages = CurrentPageReader { [weak self] in self?.pageReader() }
         // Herdr that is not installed leaves the chat as it was without it, so the choice never takes the chat away
         if settings.liveChatHost == .herdr, let hc = HerdrLocator.find() {
-            return HerdrChat(model: settings.liveChatModel, claude: claude, control: HerdrCLI(executable: hc),
+            return HerdrChat(model: HerdrModel.argument(settings.liveChatHerdrModel), claude: claude, control: HerdrCLI(executable: hc),
                              folder: Self.herdrFolder, pages: pages)
         }
         return ClaudeCodeChat(model: settings.liveChatModel, executable: claude, pages: pages)

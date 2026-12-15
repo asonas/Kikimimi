@@ -88,12 +88,13 @@ public actor HerdrChat: LiveChatAgent {
     private var isEnded = false
 
     /// `folder` is the app's own and holds nothing else: it is emptied when the chat starts and when it ends.
-    public init(model: ClaudeCodeModel, claude: URL, control: any HerdrControl, folder: URL, pages: (any ReferenceReading)?,
+    /// `model` is what `HerdrModel.argument` made of the user's choice: nil starts Claude Code with its own model.
+    public init(model: String?, claude: URL, control: any HerdrControl, folder: URL, pages: (any ReferenceReading)?,
                 turnTimeout: Duration = .seconds(180), poll: Duration = .milliseconds(300)) {
         self.control = control; self.pages = pages; self.folder = folder
         // acceptEdits lets it write the reply without asking; everything else it would do still asks
-        command = [claude.path, "--model", model.rawValue, "--permission-mode", "acceptEdits"]
-        label = "Herdr・\(model.rawValue)"
+        command = [claude.path] + (model.map { ["--model", $0] } ?? []) + ["--permission-mode", "acceptEdits"]
+        label = model.map { "Herdr（\($0)）" } ?? "Herdr"
         self.turnTimeout = turnTimeout; self.poll = poll
     }
 
