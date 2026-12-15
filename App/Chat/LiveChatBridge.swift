@@ -51,9 +51,20 @@ private struct CurrentPageReader: ReferenceReading {
     func makeAgent() -> (any LiveChatAgent)? {
         guard let env = environment, case .ready(let claude) = env.liveChatAvailability(claude: ClaudeCodeLocator.find())
         else { return nil }
-        return ClaudeCodeChat(model: env.settings.settings.liveChatModel, executable: claude,
-                              pages: CurrentPageReader { [weak self] in self?.pageReader() })
+        let settings = env.settings.settings
+        let pages = CurrentPageReader { [weak self] in self?.pageReader() }
+        // Herdr that is not installed leaves the chat as it was without it, so the choice never takes the chat away
+        if settings.liveChatHost == .herdr, let hc = HerdrLocator.find() {
+            return HerdrChat(model: settings.liveChatModel, claude: claude, control: HerdrCLI(executable: hc),
+                             folder: Self.herdrFolder, pages: pages)
+        }
+        return ClaudeCodeChat(model: settings.liveChatModel, executable: claude, pages: pages)
     }
+
+    /// Where the messages to Herdr's Claude Code and its replies are, while a chat runs. Apart from the recordings, so
+    /// the terminal's folder holds nothing but them.
+    static let herdrFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Kikimimi/HerdrChat", isDirectory: true)
 
     private func pageReader() -> (any ReferenceReading)? {
         guard let env = environment, env.settings.settings.fetchReferenceURLs else { return nil }

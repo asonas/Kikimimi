@@ -9,6 +9,7 @@ struct SummaryPane: View {
     @State private var jevKey = ""
     /// Where `claude` is, looked for when the pane opens and when asked: an app has no shell to search a PATH with.
     @State private var claudeCode = ClaudeCodeLocator.find()
+    @State private var herdr = HerdrLocator.find()
     private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
     private var chatContents: String { SendContents.phrase(.chat, env.settings.settings) }
     /// The line under the settings names the main things a summary sends; the earlier summary is another recording's.
@@ -72,6 +73,7 @@ struct SummaryPane: View {
         }
         .task {
             claudeCode = ClaudeCodeLocator.find()
+            herdr = HerdrLocator.find()
             env.summaryCredentials.refresh(); env.jevCredentials.refresh(); await env.chatGPT.refresh()
         }
         .onDisappear { key = ""; jevKey = "" }
@@ -259,6 +261,23 @@ struct SummaryPane: View {
                 Picker("Claude Codeのモデル", selection: Binding(
                     get: { env.settings.settings.liveChatModel }, set: { env.settings.settings.liveChatModel = $0 })) {
                     ForEach(ClaudeCodeModel.allCases, id: \.self) { Text(Self.name(of: $0)).tag($0) }
+                }
+                .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
+            }
+            SettingsDivider()
+            SettingsRow("Claude Codeを動かす場所", description: herdr == nil
+                            ? "Herdr（hcコマンド）が見つからないので、アプリの中で動かします。"
+                            : "「Herdrの端末」にすると、録音ごとにHerdrの端末でClaude Codeを起動します。Herdrからやり取りを見たり、直接話しかけたりできます。回答は書き終わってから届きます。このClaude Codeは自分の設定と道具で動き、アプリが渡した物の外は見ないよう指示されます。") {
+                Picker("Claude Codeを動かす場所", selection: Binding(
+                    get: { herdr == nil ? .headless : env.settings.settings.liveChatHost },
+                    set: { host in
+                        guard host != env.settings.settings.liveChatHost else { return }
+                        env.settings.settings.liveChatHost = host
+                        // The running chat is the other kind; the next input starts the chosen one
+                        env.liveChat.disconnect()
+                    })) {
+                    Text("アプリの中").tag(LiveChatHost.headless)
+                    Text("Herdrの端末").tag(LiveChatHost.herdr).disabled(herdr == nil)
                 }
                 .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
             }
