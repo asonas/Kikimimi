@@ -56,9 +56,10 @@ struct RecordingSessionView: View {
         LiveLevelMeter(channel: "\(label)  ·  \(name)", sample: env.recorder.meterLevels?[track], failed: failed)
         if failed {
             Notice(tone: .warning, title: "\(label)の音声が途切れました",
-                   message: track == .me
+                   message: (track == .me
                        ? "この録音では再開できません。録音を止めて、マイクの接続を確認してください。"
                        : "この録音では再開できません。録音を止めて、録音するアプリを確認してください。")
+                       + (health.failureReason.map { "（理由: \($0)）" } ?? ""))
         } else if isFailed(other), health == .live {
             StatusIndicator(text: "\(label)の音声は録音を続けています", tone: .ready)
         } else if health != .live {

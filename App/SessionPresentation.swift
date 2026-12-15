@@ -73,6 +73,10 @@ extension TrackHealth {
     var isProblem: Bool {
         switch self { case .silent, .digitallySilent, .failed: true; default: false }
     }
+    /// What the capture reported when the track stopped. Shown as it is, so a report can quote it.
+    var failureReason: String? {
+        if case .failed(let failure) = self { "\(failure.code.rawValue) / \(failure.message)" } else { nil }
+    }
     var label: String {
         switch self {
         case .waitingForAudio: "音声待ち"
