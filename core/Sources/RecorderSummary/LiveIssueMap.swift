@@ -14,18 +14,21 @@ enum LiveIssueMapPrompt {
     入力の previous_graph はこれまでのグラフ（無い場合は空）、new_lines はその後の発言です。
     出力するのは、new_lines で増えた要素とつながりと、new_lines で内容が変わった previous_graph の要素だけです。previous_graph の要素とつながりは、出力しなくてもすべて残ります。消すことはできません。
     出力は次の形のJSONオブジェクト1つだけにしてください。前後に文章やコードブロックの記号を付けないでください。
-    {"nodes":[{"id":"d3","kind":"decision","topic":"t1","text":"1週間延ばす"}],"edges":[{"from":"q1","rel":"決着","to":"d3"}]}
+    {"nodes":[{"id":"t1","kind":"topic","text":"リリース日","summary":"審査待ちで2/10は厳しく、1週間延ばすと決めた。告知の時期は未決"},{"id":"p4","kind":"point","topic":"t1","speaker":"相手","label":"懸念","text":"延期を先に告知すると問い合わせが増える"},{"id":"d3","kind":"decision","topic":"t1","text":"1週間延ばす"}],"edges":[{"from":"q1","rel":"決着","to":"d3"}]}
     増える物も変わる物も無ければ、{"nodes":[],"edges":[]} を出力してください。
     nodesの要素:
     - id: 英数字と_だけの一意な文字列。t1、p1、q1、d1、a1のように短くしてください
     - kind: topic（話題）、point（発言の要点）、open（会議で答えを出そうとした問い）、decision（決まったこと）、action（次の作業）のどれか
     - text: 日本語の短い1文。60文字までにしてください
     - topic: topic以外の要素で必須。属するtopicのid。previous_graphのtopicも使えます
+    - summary: topicで、その話題がここまでどうなったかを1〜2文、80文字までで。論点の中身と、決まった事、まだ決まっていない事が分かるように書いてください
     - speaker: pointで、発言者が分かる時だけ「自分」か「相手」
+    - label: pointのうち、会議中に一目で見ておくべき物にだけ付ける短い語（6文字まで）。例: 懸念、提案、事例、前提、背景、条件、数字。中身に合う語を自由に選んでください。「未決」「決定」「作業」は使わないでください。それらはopen、decision、actionで表します。ただの発言の要点にはlabelを付けないでください
     - who: actionで、担当が分かる時だけ。名前か「自分」「相手」
     - due: actionで、期限が分かる時だけ。書き起こしの言い方のまま
-    新しい要素には、previous_graphで使っていないidを付けてください。previous_graphの決定がd3まであれば、次の決定はd4です。previous_graphのidを出力するのは、その要素を直す時だけです。同じidで別の内容を出力すると、前の要素が書き換わります。
-    previous_graphの要素と同じ内容は、新しい要素にしないでください。内容が訂正された時や、属する話題が変わった時だけ、同じidと同じkindで出力し直してください。省いたspeaker、who、dueは前のまま残ります。kindは変えられません。
+    新しい要素には、previous_graphで使っていないidを付けてください。previous_graphの決定がd3まであれば、次の決定はd4です。previous_graphのidを出力するのは、その要素を直す時と、話題のsummaryを書き直す時だけです。同じidで別の内容を出力すると、前の要素が書き換わります。
+    new_linesでその話題の議論が進んだ時は、そのtopicを同じidで出力し直し、summaryを書き直してください。textは前のままにしてください。新しいtopicにも、最初からsummaryを付けてください。
+    previous_graphの要素と同じ内容は、新しい要素にしないでください。内容が訂正された時や、属する話題が変わった時だけ、同じidと同じkindで出力し直してください。省いたsummary、speaker、label、who、dueは前のまま残ります。kindは変えられません。
     new_linesに出てきた問い、決まったこと、次の作業は、すべて入れてください。数を絞らないでください。同じ内容が何度も出てきた時は、1つの要素にまとめてください。
     新しい要素は、会話に出てきた順に並べてください。
     edgesの要素のrelは次のどれかです。fromとtoには、topic以外の要素のidを使ってください。previous_graphの要素のidも使えます。
