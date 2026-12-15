@@ -23,11 +23,12 @@ private func graph(_ json: String) throws -> IssueGraph { try IssueGraph.parse(D
     #expect(board.topics.map(\.visits) == [2, 1, 2, 1])
 }
 
-/// What a glance looks for first: questions, decisions, work, then the labelled points, each in the order said.
+/// What a glance looks for first: open questions, decisions, work, the labelled points, then the settled questions,
+/// each in the order said. A small card shows only its top.
 @Test func aCardListsQuestionsDecisionsWorkThenLabelledPointsAndCountsTheRest() throws {
     let topic = IssueBoard(try boardFixture()).topics[0]
-    #expect(topic.items.map(\.badge) == ["未決", "解決済み", "決定", "背景", "事例", "懸念", "懸念"])
-    #expect(topic.items.map(\.id.rawValue) == ["q1", "q3", "d2", "p3", "p4", "p6", "p9"])
+    #expect(topic.items.map(\.badge) == ["未決", "決定", "背景", "事例", "懸念", "懸念", "解決済み"])
+    #expect(topic.items.map(\.id.rawValue) == ["q1", "d2", "p3", "p4", "p6", "p9", "q3"])
     #expect(topic.points.map(\.id.rawValue) == ["p1", "p2", "p5", "p8"])
 }
 

@@ -31,9 +31,8 @@ struct LiveSummaryContent: View {
             case .outline:
                 IssueOutlineList(outline: IssueOutline(graph))
             case .map:
-                // The card is small by default: under 0.8 its text is too small to read at a glance, so there the
-                // map is scrolled. A window made larger shows more of the map, and all of it once it fits.
-                IssueMapView(graph: graph, smallestFit: 0.8).framed()
+                // Too small for every topic: the current one, and what is still open in the others
+                IssueBoardNow(graph: graph)
             }
         }
     }
@@ -117,7 +116,7 @@ struct LiveIssueMapPanel: View {
             }
             LiveSummaryNotice(state: state)
             if let graph {
-                IssueMapView(graph: graph).framed()
+                IssueBoardView(graph: graph)
             } else if case .failed = state {
                 Spacer(minLength: 0)
             } else {
@@ -127,12 +126,5 @@ struct LiveIssueMapPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
-    }
-}
-
-private extension View {
-    /// The map scrolls inside its own edge, so it reads as a window onto a larger drawing.
-    func framed() -> some View {
-        clipShape(RoundedRectangle(cornerRadius: 6)).overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(KikimimiColor.line) }
     }
 }

@@ -6,7 +6,8 @@ import Foundation
 /// that order says which topic came when.
 ///
 /// A topic's card shows what a glance during the meeting looks for, in that order: its questions, what was decided,
-/// the work, then the points the model labelled. Points without a label are only counted; they are there to open.
+/// the work, the points the model labelled, then the questions already settled, which the decisions above answer.
+/// Points without a label are only counted; they are there to open.
 /// Edges are not drawn: a card holds what belongs to its topic.
 public struct IssueBoard: Sendable, Equatable {
     public struct Topic: Sendable, Equatable, Identifiable {
@@ -75,7 +76,9 @@ public struct IssueBoard: Sendable, Equatable {
             for member in members[id, default: []] {
                 switch member.item {
                 case .topic: break
-                case .open: items.append((0, Item(id: member.id, kind: .open(resolved: resolved.contains(member.id)), text: member.text)))
+                case .open:
+                    let settled = resolved.contains(member.id)
+                    items.append((settled ? 4 : 0, Item(id: member.id, kind: .open(resolved: settled), text: member.text)))
                 case .decision: items.append((1, Item(id: member.id, kind: .decision, text: member.text)))
                 case .action(_, let owner, let due):
                     items.append((2, Item(id: member.id, kind: .action(owner: owner, due: due), text: member.text)))

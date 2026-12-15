@@ -42,7 +42,7 @@ description = "Run every test in core/ (no signing, no TCC; RecorderWhisper's mo
 run = "swift test --package-path core"
 
 [tasks."render-issue-map"]
-description = "Draw the in-app 論点マップ to PNGs (light and dark; the mini card, a larger window, whole maps) without building the app"
+description = "Draw the live 論点マップ to PNGs (light and dark; the recording window's card and the larger window) without building the app"
 usage = 'arg "[output]" help="Directory for the PNGs" default="build/issue-map"'
 run = './scripts/render-issue-map.sh "$usage_output"'
 
