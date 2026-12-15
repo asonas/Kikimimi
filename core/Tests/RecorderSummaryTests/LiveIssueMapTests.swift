@@ -137,9 +137,12 @@ func aReplyTheMapCannotReadIsAnErrorTheLiveSummaryRetries(reply: String, error: 
 
 // The model imitates the example in the instructions, so the example has to be a reply the map accepts.
 @Test func theExampleReplyInTheInstructionsIsOneTheMapAccepts() throws {
-    let example = try #require(LiveIssueMapPrompt.instructions.split(separator: "\n").first { $0.hasPrefix(#"{"nodes":[{"id":"d3""#) })
+    let example = try #require(LiveIssueMapPrompt.instructions.split(separator: "\n").first { $0.hasPrefix(#"{"nodes":[{"id":"t1","kind":"topic""#) })
     let graph = try parse(#"{"nodes":[\#(topic),\#(open)]}"#)
     let merged = try IssueGraph.parse(Data(example.utf8), extending: graph)
-    #expect(merged.nodes.map(\.id.rawValue) == ["t1", "q1", "d3"])
+    #expect(merged.nodes.map(\.id.rawValue) == ["t1", "q1", "p4", "d3"])
     #expect(merged.resolved.map(\.rawValue) == ["q1"])
+    // The example restates the topic to rewrite its summary, so it shows the model how
+    guard case .topic(let summary) = merged.nodes[0].item else { Issue.record("t1 is not a topic"); return }
+    #expect(summary != nil)
 }

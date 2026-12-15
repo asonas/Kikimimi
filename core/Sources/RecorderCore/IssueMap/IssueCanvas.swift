@@ -161,15 +161,12 @@ public enum IssueCanvas {
         /// The model's words, as they are (the file escapes them as Markdown, this does not).
         public let text: String
         public let tint: Tint
-        /// What follows the badge on the card: a new line for work, whose badge can be long, else a space.
-        public var afterBadge: String { Self.afterBadge(badge: badge, kind: kind, text: text) }
         /// The text as the file holds it, which is also what the file's card heights were estimated from.
         let markdown: String
 
         init(_ node: IssueGraph.Node, resolved: Bool, column: Column, y: Int, metrics: Metrics) {
             let kind = node.item.kind, badge = Self.badge(node, resolved: resolved)
             let markdown = IssueCanvas.cardText(node, resolved: resolved)
-            let shown = (badge ?? "") + Self.afterBadge(badge: badge, kind: kind, text: node.text)
             self.id = node.id
             self.kind = kind
             self.column = column
@@ -178,17 +175,13 @@ public enum IssueCanvas {
             self.tint = Self.tint(node, resolved: resolved)
             self.markdown = markdown
             self.frame = Frame(x: column.x(metrics), y: y, width: metrics.cardWidth,
-                               height: metrics.height(of: metrics.measuresMarkdown ? markdown : shown))
-        }
-
-        private static func afterBadge(badge: String?, kind: IssueGraph.Kind, text: String) -> String {
-            (badge == nil ? "" : kind == .action ? "\n" : " ") + text
+                               height: metrics.height(of: markdown))
         }
 
         private static func badge(_ node: IssueGraph.Node, resolved: Bool) -> String? {
             switch node.item {
             case .topic: nil
-            case .point(_, let speaker): speaker?.rawValue
+            case .point(_, let speaker, _): speaker?.rawValue
             case .open: resolved ? "解決済み" : "未決"
             case .decision: "決定"
             case .action(_, let owner, let due): "作業" + (owner.map { " " + $0 } ?? "") + (due.map { "（\(IssueGraph.deadline($0))）" } ?? "")
@@ -303,7 +296,7 @@ public enum IssueCanvas {
         let text = markdownLiteral(node.text)
         switch node.item {
         case .topic: return text
-        case .point(_, let speaker): return speaker.map { "\($0.rawValue)：\(text)" } ?? text
+        case .point(_, let speaker, _): return speaker.map { "\($0.rawValue)：\(text)" } ?? text
         case .open: return resolved ? "解決済み：\(text)" : "**未決** \(text)"
         case .decision: return "**決定** \(text)"
         case .action(_, let owner, let due):
@@ -348,26 +341,16 @@ public enum IssueCanvas {
         /// Above and below the text together.
         public let verticalPadding: Int
         public let minHeight: Int
-        /// Half-width columns left unused on a line: proportional text and line-break rules wrap before the estimate does.
-        public let wrapSlack: Int
-        /// Whether a card's height is estimated from its Markdown, as the file's always was, or from the text as drawn.
-        let measuresMarkdown: Bool
 
         /// Half-width columns on one line, counting a CJK character as two: a half-width character is half a `textSize`.
-        public var columns: Int { (cardWidth - 2 * horizontalPadding) / (textSize / 2) - wrapSlack }
+        public var columns: Int { (cardWidth - 2 * horizontalPadding) / (textSize / 2) }
 
         /// Obsidian draws a card's text at the note's font size (16px by default) and does not grow the card to fit.
         /// The height is estimated from the text, so Japanese wraps as often as the estimate says. Integers only, so
         /// the file does not change with floating-point rounding.
         public static let canvas = Metrics(cardWidth: 320, columnGap: 120, rowGap: 24, groupPadding: 40, groupHeader: 60,
                                            blockGap: 80, textSize: 16, lineHeight: 26, horizontalPadding: 25,
-                                           verticalPadding: 36, minHeight: 70, wrapSlack: 0, measuresMarkdown: true)
-
-        /// For a small window: cards 136 wide hold ten CJK characters a line, and the gap beside a column holds the
-        /// longest relation label (4 characters) at the label size the view uses.
-        public static let app = Metrics(cardWidth: 136, columnGap: 56, rowGap: 8, groupPadding: 20, groupHeader: 28,
-                                        blockGap: 20, textSize: 12, lineHeight: 17, horizontalPadding: 8,
-                                        verticalPadding: 12, minHeight: 28, wrapSlack: 1, measuresMarkdown: false)
+                                           verticalPadding: 36, minHeight: 70)
 
         public func height(of text: String) -> Int {
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false).reduce(0) { total, line in

@@ -92,7 +92,7 @@ func aGraphWithABrokenNodeIsRejectedWhole(data: Data, error: IssueGraphError) {
         #"{"id":"p1","kind":"point","topic":"t1","speaker":"佐倉","text":"x"}"#,
         #"{"id":"a1","kind":"action","topic":"t1","who":"\#(String(repeating: "長", count: 61))","due":" ","text":"x"}"#,
     ]))
-    #expect(parsed.nodes.map(\.item) == [.topic, .point(topic: .init(rawValue: "t1"), speaker: nil),
+    #expect(parsed.nodes.map(\.item) == [.topic(), .point(topic: .init(rawValue: "t1"), speaker: nil),
                                          .action(topic: .init(rawValue: "t1"), owner: nil, due: nil)])
     #expect(parsed.nodes.first?.text == "リリース 日")
 }
@@ -259,4 +259,49 @@ func aReplyThatChangesWhatAnEarlierNodeIsRejectedWhole(id: String, node: String)
     for error in [IssueGraphError.malformed, .empty, .changedKind("q1"), .invalidTopic("p1")] {
         #expect(error.localizedDescription == "論点マップの返事を読み取れませんでした")
     }
+}
+
+// MARK: - The live map's summary of a topic and label of a point
+
+@Test func aTopicsSummaryAndAPointsLabelAreReadAndAreOptional() throws {
+    let parsed = try IssueGraph.parse(graph([
+        #"{"id":"t1","kind":"topic","text":"リリース日","summary":"2/10 は厳しく、延期を検討している"}"#,
+        #"{"id":"p1","kind":"point","topic":"t1","speaker":"相手","label":"懸念","text":"テストが終わっていない"}"#,
+        point.replacingOccurrences(of: "\"p1\"", with: "\"p2\""),
+    ]))
+    #expect(parsed.nodes[0].item == .topic(summary: "2/10 は厳しく、延期を検討している"))
+    #expect(parsed.nodes[1].item == .point(topic: .init(rawValue: "t1"), speaker: .them, label: "懸念"))
+    #expect(parsed.nodes[2].item == .point(topic: .init(rawValue: "t1"), speaker: .them, label: nil))
+}
+
+// A summary or label that is too long goes, as a long owner does: the rest of the reply still updates the map, and a
+// whole reply thrown away twice stops the live summary.
+@Test func aTooLongSummaryOrLabelIsLeftOutAndTheNodeKept() throws {
+    let parsed = try IssueGraph.parse(graph([
+        #"{"id":"t1","kind":"topic","text":"リリース日","summary":"\#(String(repeating: "長", count: 301))"}"#,
+        #"{"id":"p1","kind":"point","topic":"t1","label":"とても長いラベルで十三文字ある","text":"x"}"#,
+    ]))
+    #expect(parsed.nodes[0].item == .topic(summary: nil))
+    #expect(parsed.nodes[1].item == .point(topic: .init(rawValue: "t1"), speaker: nil, label: nil))
+}
+
+// The model restates a topic to rewrite its summary. A restatement that leaves the summary or label out keeps them.
+@Test func aRestatedTopicTakesANewSummaryAndARestatementWithoutOneKeepsTheOld() throws {
+    let before = try IssueGraph.parse(graph([#"{"id":"t1","kind":"topic","text":"リリース日","summary":"延期を検討"}"#,
+                                             #"{"id":"p1","kind":"point","topic":"t1","label":"懸念","text":"x"}"#]))
+    let rewritten = try IssueGraph.parse(graph([#"{"id":"t1","kind":"topic","text":"リリース日","summary":"2/17 に延期した"}"#]),
+                                         extending: before)
+    #expect(rewritten.nodes[0].item == .topic(summary: "2/17 に延期した"))
+    let leftOut = try IssueGraph.parse(graph([topic, #"{"id":"p1","kind":"point","topic":"t1","text":"y"}"#]), extending: rewritten)
+    #expect(leftOut.nodes[0].item == .topic(summary: "2/17 に延期した"))
+    #expect(leftOut.nodes[1].item == .point(topic: .init(rawValue: "t1"), speaker: nil, label: "懸念"))
+}
+
+// The live map sends its graph back with every update; a summary or label left out of it would be written anew each time.
+@Test func theSummaryAndLabelGoBackToTheModelAndReadBackTheSame() throws {
+    let parsed = try IssueGraph.parse(graph([#"{"id":"t1","kind":"topic","text":"リリース日","summary":"延期を検討"}"#,
+                                             #"{"id":"p1","kind":"point","topic":"t1","label":"懸念","text":"x"}"#]))
+    let sent = String(decoding: parsed.encoded(pretty: false), as: UTF8.self)
+    #expect(sent.contains(#""summary":"延期を検討""#) && sent.contains(#""label":"懸念""#))
+    #expect(try IssueGraph.parse(parsed.encoded(pretty: false)) == parsed)
 }

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
-# Renders the in-app 論点マップ (App/Main/IssueMapView.swift) to PNGs so it can be looked at without building the app:
-# whole maps of the 18-node and the ~60-node fixture, and the viewports a user sees first (the mini window's summary card,
-# a larger window), in light and dark, at a few zoom levels, and the card's content and the larger window's content as
-# the app draws them. Exits 1 if a card's text is taller than the card, if a fitted map is not drawn at the scale
-# that shows all of it as its cards and its window change, or if the map does not scroll to the newest card
-# as it should: on opening, as it grows, until the user scrolls, and on 新しい論点へ.
+# Renders the live 論点マップ (App/Main/IssueBoardView.swift) to PNGs so it can be looked at without building the app:
+# the recording window's card, which shows the topic talked about now, and the larger window, which shows every topic,
+# in light and dark, for a meeting with summaries and labels, the same meeting earlier on, and two maps without them.
 #
 #   scripts/render-issue-map.sh <output-dir>
 #
@@ -47,7 +44,7 @@ xcrun actool App/Assets.xcassets \
 
 swiftc -swift-version 6 -target arm64-apple-macos15.0 -I "$bin" -I "$bin/Modules" \
   -o "$app/Contents/MacOS/render-issue-map" \
-  scripts/render-issue-map/main.swift App/Main/IssueMapView.swift App/Main/LiveSummaryContent.swift \
+  scripts/render-issue-map/main.swift App/Main/IssueBoardView.swift App/Main/LiveSummaryContent.swift \
   App/Design/KikimimiButtons.swift App/Design/KikimimiTheme.swift "${objects[@]}"
 
 "$app/Contents/MacOS/render-issue-map" core/Tests/RecorderCoreTests/Fixtures "$out"

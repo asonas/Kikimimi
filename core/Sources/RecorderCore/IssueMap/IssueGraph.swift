@@ -24,8 +24,11 @@ public struct IssueGraph: Sendable, Equatable {
 
     /// What a node is. Every item but a topic belongs to one topic.
     public enum Item: Sendable, Equatable {
-        case topic
-        case point(topic: NodeID, speaker: Speaker?)
+        /// `summary`: what the topic has come to so far, in a line or two. The live map rewrites it as the talk goes on.
+        case topic(summary: String? = nil)
+        /// `label`: a short word the model chose for a point worth seeing at a glance, such as 懸念 or 提案. A point
+        /// without one is only what someone said, and the live map counts it instead of showing it.
+        case point(topic: NodeID, speaker: Speaker?, label: String? = nil)
         /// A question the meeting tried to answer, settled or not.
         case open(topic: NodeID)
         case decision(topic: NodeID)
@@ -44,7 +47,7 @@ public struct IssueGraph: Sendable, Equatable {
         public var topic: NodeID? {
             switch self {
             case .topic: nil
-            case .point(let topic, _), .open(let topic), .decision(let topic), .action(let topic, _, _): topic
+            case .point(let topic, _, _), .open(let topic), .decision(let topic), .action(let topic, _, _): topic
             }
         }
     }
@@ -84,7 +87,7 @@ public struct IssueGraph: Sendable, Equatable {
 
     /// How long one card's text may be. There is no limit on how many nodes or edges a map has: a cap on items makes a
     /// long meeting's map stop growing, as the 15 items of the live summary did.
-    static let maxText = 300, maxField = 60
+    static let maxText = 300, maxField = 60, maxLabel = 12
 
     /// A map with nothing in it yet, for the live summary to start from when the first lines hold no question, decision or
     /// work. `parse(_:)` never returns one: a reply with no nodes is an error unless there is a map to extend.
@@ -125,12 +128,16 @@ public struct IssueGraph: Sendable, Equatable {
         let parsed = try wire.nodes.map { node in
             guard let text = line(node.text, limit: maxText) else { throw IssueGraphError.invalidText(node.id) }
             let kind = kinds[node.id]!
-            if kind == .topic { return Node(id: NodeID(rawValue: node.id), item: .topic, text: text) }
+            if kind == .topic {
+                return Node(id: NodeID(rawValue: node.id), item: .topic(summary: node.summary.flatMap { line($0, limit: maxText) }),
+                            text: text)
+            }
             guard let topic = node.topic, kinds[topic] == .topic else { throw IssueGraphError.invalidTopic(node.id) }
             let topicID = NodeID(rawValue: topic)
             let item: Item = switch kind {
-            case .topic: .topic
-            case .point: .point(topic: topicID, speaker: node.speaker.flatMap(Speaker.init(rawValue:)))
+            case .topic: .topic()
+            case .point: .point(topic: topicID, speaker: node.speaker.flatMap(Speaker.init(rawValue:)),
+                                label: node.label.flatMap { line($0, limit: maxLabel) })
             case .open: .open(topic: topicID)
             case .decision: .decision(topic: topicID)
             case .action: .action(topic: topicID, owner: node.who.flatMap { line($0, limit: maxField) },
@@ -163,7 +170,8 @@ public struct IssueGraph: Sendable, Equatable {
         let wire = Wire(nodes: nodes.map { node in
             var entry = Wire.Node(id: node.id.rawValue, kind: node.item.kind.rawValue, text: node.text)
             entry.topic = node.item.topic?.rawValue
-            if case .point(_, let speaker) = node.item { entry.speaker = speaker?.rawValue }
+            if case .topic(let summary) = node.item { entry.summary = summary }
+            if case .point(_, let speaker, let label) = node.item { entry.speaker = speaker?.rawValue; entry.label = label }
             if case .action(_, let owner, let due) = node.item { entry.who = owner; entry.due = due }
             return entry
         }, edges: edges.map { Wire.Edge(from: $0.from.rawValue, rel: $0.relation.rawValue, to: $0.to.rawValue) })
@@ -191,7 +199,9 @@ public struct IssueGraph: Sendable, Equatable {
             var kind: String
             var text: String
             var topic: String?
+            var summary: String?
             var speaker: String?
+            var label: String?
             var who: String?
             var due: String?
         }
@@ -210,7 +220,9 @@ private extension IssueGraph.Node {
     /// This node said again in place of `earlier`, with the fields it left out taken from `earlier`.
     func keeping(_ earlier: IssueGraph.Node) -> IssueGraph.Node {
         let item: IssueGraph.Item = switch (item, earlier.item) {
-        case (.point(let topic, let speaker), .point(_, let before)): .point(topic: topic, speaker: speaker ?? before)
+        case (.topic(let summary), .topic(let before)): .topic(summary: summary ?? before)
+        case (.point(let topic, let speaker, let label), .point(_, let before, let labelBefore)):
+            .point(topic: topic, speaker: speaker ?? before, label: label ?? labelBefore)
         case (.action(let topic, let owner, let due), .action(_, let ownerBefore, let dueBefore)):
             .action(topic: topic, owner: owner ?? ownerBefore, due: due ?? dueBefore)
         default: item
