@@ -33,8 +33,6 @@ struct LiveChatColumn<Unsaved: View>: View {
     /// Timeline seconds of an input, as the small window's timeline shows it.
     let seconds: (LiveChatInput) -> Double
     @Binding var draft: String
-    /// Completes 「この録音の…」 under the composer.
-    let sends: String
     /// Takes `draft` and clears it. The column only calls it for a draft that is not blank.
     let send: () -> Void
     let stop: () -> Void
@@ -54,11 +52,7 @@ struct LiveChatColumn<Unsaved: View>: View {
             case .ready:
                 conversation
                 unsaved
-                VStack(alignment: .leading, spacing: 8) {
-                    LiveChatComposer(draft: $draft, turnOpen: turns.contains { $0.isOpen }, send: send, stop: stop)
-                    Text(LiveChatCopy.sends(sends)).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                LiveChatComposer(draft: $draft, turnOpen: turns.contains { $0.isOpen }, send: send, stop: stop)
             case .needsConsent(let sends):
                 LiveChatConsentCard(sends: sends, agree: consent)
                 Spacer(minLength: 0)
