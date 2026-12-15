@@ -30,13 +30,23 @@ import Testing
     #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ["us.zoom.xos"], savedID: nil, manualID: "browser") == nil)
 }
 
-@Test func webMeetingsRequireChoosingTheBrowserAndAdHocRecordingsKeepTheLastChoice() {
+@Test func webMeetingsAndAdHocRecordingsKeepTheLastChoice() {
     for url in [nil, "https://meet.google.com/abc", "https://example.com/meeting", "https://notzoom.us/123"] {
         let meeting = url.flatMap(URL.init(string:))
-        let ids = ["first", "saved"]
-        #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ids, savedID: "saved") == (meeting == nil ? "saved" : nil))
+        let ids = ["first", "saved", "all-system-audio"]
+        #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ids, savedID: "saved") == "saved")
+        #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ids, savedID: "all-system-audio") == "all-system-audio")
         #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ids, savedID: "absent") == nil)
         #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ids, savedID: nil) == nil)
+    }
+}
+
+@Test func webMeetingAsksAgainAfterAZoomOrTeamsCall() {
+    let meeting = URL(string: "https://meet.google.com/abc")
+    for saved in ["us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams"] {
+        let ids = ["browser", saved]
+        #expect(EventRemoteApp.select(meetingURL: meeting, candidateBundleIDs: ids, savedID: saved) == nil)
+        #expect(EventRemoteApp.select(meetingURL: nil, candidateBundleIDs: ids, savedID: saved) == saved)
     }
     #expect(EventRemoteApp.select(meetingURL: nil, candidateBundleIDs: ["browser", "all-system-audio"],
                                  savedID: "all-system-audio") == "all-system-audio")
