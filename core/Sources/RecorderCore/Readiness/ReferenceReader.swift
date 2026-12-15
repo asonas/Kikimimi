@@ -5,6 +5,14 @@ public enum ClaudeCodeModel: String, Sendable, Hashable, CaseIterable, Codable {
     case haiku, sonnet, opus
 }
 
+/// Where the Claude Code that answers the chat beside a recording runs.
+public enum LiveChatHost: String, Sendable, Hashable, CaseIterable, Codable {
+    /// A process of the app's own, without tools or the user's settings, that nobody sees (ADR-0020).
+    case headless
+    /// A terminal of Herdr, where the user can watch it and talk to it as well (ADR-0021). Without Herdr, `headless`.
+    case herdr
+}
+
 /// How the pages behind a URL are read before they go into a summary or a chat. One choice for both.
 public enum ReferenceReader: Sendable, Hashable, Codable {
     /// A plain HTTP GET from this Mac, with the HTML stripped. Nothing leaves the Mac but the request itself.

@@ -56,12 +56,14 @@ public struct Settings: Sendable, Equatable, Codable {
     /// Apart from `summaryConsent`: another destination, and the content goes as it is recorded.
     public var liveChatConsent = false
     public var liveChatModel = ClaudeCodeModel.sonnet
+    /// Where the Claude Code that answers the chat runs.
+    public var liveChatHost = LiveChatHost.headless
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
         case referenceReader
-        case liveChat, liveChatConsent, liveChatModel
+        case liveChat, liveChatConsent, liveChatModel, liveChatHost
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -101,6 +103,7 @@ public struct Settings: Sendable, Equatable, Codable {
         liveChat = try c.decodeIfPresent(Bool.self, forKey: .liveChat) ?? true
         liveChatConsent = try c.decodeIfPresent(Bool.self, forKey: .liveChatConsent) ?? false
         liveChatModel = (try? c.decodeIfPresent(ClaudeCodeModel.self, forKey: .liveChatModel)) ?? .sonnet
+        liveChatHost = (try? c.decodeIfPresent(LiveChatHost.self, forKey: .liveChatHost)) ?? .headless
     }
 }
 
