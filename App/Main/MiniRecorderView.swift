@@ -217,7 +217,6 @@ private struct MiniChat: View {
             turns: chat.ref == ref ? chat.turns : [],
             seconds: { LiveChatSnapshot(startedAt: startedAt, meta: meta).seconds(of: $0) },
             draft: Binding(get: { chat.draft }, set: { chat.draft = $0 }),
-            sends: SendContents.liveChatPhrase(env.settings.settings),
             send: { chat.send() }, stop: { chat.stop() }, close: close,
             consent: { env.settings.settings.liveChatConsent = true },
             openSettings: {

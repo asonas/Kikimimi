@@ -206,7 +206,7 @@ struct ColumnHarness: View {
 
     var body: some View {
         LiveChatColumn(state: scenario.state, subtitle: "Claude Code", turns: scenario.turns,
-                       seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft, sends: "文字起こし、要点、メモ",
+                       seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft,
                        send: {}, stop: {}, close: {}, consent: {}, openSettings: {}) {
             if scenario.unsaved { StandInUnsavedNotes() }
         }
@@ -367,7 +367,7 @@ struct StagedColumn: View {
 
     var body: some View {
         LiveChatColumn(state: .ready, subtitle: "Claude Code", turns: stage.turns,
-                       seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft, sends: "文字起こし、要点、メモ",
+                       seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft,
                        send: {}, stop: {}, close: {}, consent: {}, openSettings: {}) { EmptyView() }
             .frame(width: columnSize.width, height: columnSize.height)
     }
