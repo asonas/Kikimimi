@@ -47,7 +47,8 @@ struct IssueBoardNow: View {
             if let topic = board.currentTopic {
                 IssueFlowStrip(board: board)
                 ScrollView {
-                    IssueTopicCard(topic: topic, isCurrent: true)
+                    // A new current topic is a new card: one opened earlier does not open the next
+                    IssueTopicCard(topic: topic, isCurrent: true).id(topic.id)
                 }
                 if board.openElsewhere > 0 {
                     Text("ほかの話題の未決 \(board.openElsewhere)件").kikimimiText(.small).foregroundStyle(KikimimiColor.danger)

@@ -65,7 +65,9 @@ struct LiveIssueMapModelTests {
         #expect(board.topics.allSatisfy { $0.summary != nil }, "every topic has a summary")
         let labels = board.topics.flatMap(\.items).compactMap { if case .note(let label) = $0.kind { label } else { nil } }
         #expect(labels.allSatisfy { $0.count <= 6 && !["未決", "決定", "作業"].contains($0) }, "labels: \(labels)")
-        // The return to リリース日 shows only if the model adds the third update's nodes after the second's
+        // The talk has 4 stretches, one of them a return. More returns than that mean the model reordered a reply, which
+        // would mark a topic it did not come back to
         #expect(board.topics.contains { $0.visits > 1 }, "the talk came back to a topic")
+        #expect(board.flow.count <= 5, "flow: \(board.flow.map(\.rawValue))")
     }
 }
