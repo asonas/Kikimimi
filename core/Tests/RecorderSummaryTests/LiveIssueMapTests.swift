@@ -146,3 +146,9 @@ func aReplyTheMapCannotReadIsAnErrorTheLiveSummaryRetries(reply: String, error: 
     guard case .topic(let summary) = merged.nodes[0].item else { Issue.record("t1 is not a topic"); return }
     #expect(summary != nil)
 }
+
+/// The map during the recording and the one after it decide alike which questions are open and how large a topic is.
+@Test func bothMapsAskForTheSameOpenQuestionsAndTopics() {
+    #expect(LiveIssueMapPrompt.instructions.contains(IssueMapRules.questionsAndTopics))
+    #expect(IssueMapPrompt.instructions.contains(IssueMapRules.questionsAndTopics))
+}

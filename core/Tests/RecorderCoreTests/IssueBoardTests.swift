@@ -67,3 +67,16 @@ private func graph(_ json: String) throws -> IssueGraph { try IssueGraph.parse(D
     #expect(board.topics.map(\.title) == ["A"])
     #expect(board.current?.rawValue == "t1")
 }
+
+/// A question taken on as work shows as such below the rest, and is not counted among the others' open questions.
+@Test func aQuestionTakenOnAsWorkIsShownAsHandedOffAndNotCounted() throws {
+    let board = IssueBoard(try graph(#"""
+        {"nodes":[{"id":"t1","kind":"topic","text":"A"},{"id":"q1","kind":"open","topic":"t1","text":"属性をどう分けるか"},
+                  {"id":"a1","kind":"action","topic":"t1","who":"相手","text":"属性を洗い出す"},
+                  {"id":"q2","kind":"open","topic":"t1","text":"契約を事業所ごとに持つか"},
+                  {"id":"t2","kind":"topic","text":"B"},{"id":"p1","kind":"point","topic":"t2","text":"x"}],
+         "edges":[{"from":"q1","rel":"次の作業","to":"a1"}]}
+        """#))
+    #expect(board.topics[0].items.map(\.badge) == ["未決", "作業 相手", "作業へ"])
+    #expect(board.openElsewhere == 1)
+}

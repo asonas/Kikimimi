@@ -104,3 +104,10 @@ func anActionSaysWhoAndByWhenOnlyWhenTheMeetingDid(who: String?, due: String?, l
         #expect(lines.contains("- （古い\(60 - kept)件は省いた）"))
     }
 }
+
+/// A question someone took on as work has been left to that work: the outline no longer lists it as open.
+@Test func aQuestionTakenOnAsWorkIsNotOpen() throws {
+    let outline = IssueOutline(try graph([topic, open, action()], [#"{"from":"q1","rel":"次の作業","to":"a1"}"#]))
+    #expect(outline.sections[2].items.isEmpty)
+    #expect(outline.sections[3].items == ["見積もりを出す"])
+}

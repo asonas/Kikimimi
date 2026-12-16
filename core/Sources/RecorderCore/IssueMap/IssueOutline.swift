@@ -14,13 +14,13 @@ public struct IssueOutline: Sendable, Equatable {
     public let sections: [Section]
 
     public init(_ graph: IssueGraph) {
-        let resolved = graph.resolved
+        let closed = graph.resolved.union(graph.handedOff)
         var topics: [String] = [], decisions: [String] = [], questions: [String] = [], actions: [String] = []
         for node in graph.nodes {
             switch node.item {
             case .topic: topics.append(node.text)
             case .point: break
-            case .open: if !resolved.contains(node.id) { questions.append(node.text) }
+            case .open: if !closed.contains(node.id) { questions.append(node.text) }
             case .decision: decisions.append(node.text)
             case .action(_, let owner, let due): actions.append(node.text + Self.attribution(owner: owner, due: due))
             }
