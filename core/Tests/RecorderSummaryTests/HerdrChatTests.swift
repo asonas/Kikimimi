@@ -15,6 +15,8 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
         case blocks(String)
         /// The turn never ends.
         case hangs
+        /// The terminal asks the person about this, and once it has been looked at that often, writes the reply.
+        case asksThenWrites(String, looks: Int, String)
     }
 
     private let lock = NSLock()
@@ -28,6 +30,8 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
     private var dropsKeys: Int
     /// What the terminal goes on to once it has been seen asking about the folder one more time after the answer.
     private var afterTrust: String?
+    /// The reply a terminal that asks writes, how many looks it still asks for, and where.
+    private var afterAsking: (text: String, looks: Int, file: String)?
     private(set) var calls: [String] = []
     private(set) var launches: [[String]] = []
     private(set) var sent: [String] = []
@@ -58,6 +62,9 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
             current = HerdrTerminal(status: "blocked", message: what, turn: turn - 1)
         case .hangs:
             current = HerdrTerminal(status: "working", turn: turn - 1)
+        case .asksThenWrites(let what, let looks, let text):
+            current = HerdrTerminal(status: "blocked", message: what, turn: turn - 1)
+            afterAsking = (text, looks, name)
         }
     }
 
@@ -85,6 +92,15 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
     func terminal(_ name: String) async throws -> HerdrTerminal? {
         lock.withLock {
             let seen = current
+            if let asking = afterAsking {
+                if asking.looks > 0 {
+                    afterAsking = (asking.text, asking.looks - 1, asking.file)
+                } else {
+                    afterAsking = nil
+                    try? Data(asking.text.utf8).write(to: folder.appendingPathComponent("outbox/\(asking.file)"))
+                    current = HerdrTerminal(status: "done", turn: (current?.turn ?? 0) + 1)
+                }
+            }
             if let instruction = afterTrust {
                 afterTrust = nil
                 current = HerdrTerminal()
@@ -266,11 +282,23 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         #expect(HerdrTrustQuestion.keys(on: "> ") == nil)
     }
 
-    @Test func aTerminalThatWaitsOnThePersonFailsTheReplyAndSaysWhy() async throws {
-        let setup = Setup([.blocks("Bash")])
+    /// A tool Claude Code asks to use is the person's to allow in Herdr: the reply says so and waits for them.
+    @Test func aQuestionInTheTerminalIsShownAndTheReplyWaitsForThePerson() async throws {
+        let setup = Setup([.asksThenWrites("mcp__esa__read_post", looks: 3, kept)])
+        let got = try await events(setup.chat.reply(to: message("この記事は？", lines: [first])))
+        let row = AgentToolCall(id: "herdr-ask-0", kind: .other("Herdrで確認待ち"), target: "mcp__esa__read_post")
+        #expect(got.prefix(2) == [.toolStarted(row), .toolEnded(id: "herdr-ask-0", failure: nil)])
+        #expect(got.contains(.text("金曜です。[00:00:10]")))
+        await setup.chat.shutdown()
+    }
+
+    @Test func aTerminalThatWaitsOnThePersonTooLongFailsTheReplyAndSaysWhy() async throws {
+        let setup = Setup([.blocks("Bash")], turnTimeout: .milliseconds(200))
+        var got: [AgentEvent] = []
         await #expect(throws: HerdrChatError.blocked("Bash")) {
-            _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+            for try await event in setup.chat.reply(to: message("締め切りは？", lines: [first])) { got.append(event) }
         }
+        #expect(got.last == .toolEnded(id: "herdr-ask-0", failure: "時間内に答えがありませんでした"))
         #expect(!setup.herdr.log.contains { $0.hasPrefix("press") })
         await setup.chat.shutdown()
     }
