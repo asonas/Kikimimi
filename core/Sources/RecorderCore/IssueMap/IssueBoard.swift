@@ -24,6 +24,8 @@ public struct IssueBoard: Sendable, Equatable {
     public struct Item: Sendable, Equatable, Identifiable {
         public enum Kind: Sendable, Equatable {
             case open(resolved: Bool)
+            /// A question no decision settled that someone took on as work.
+            case handedOff
             case decision
             case action(owner: String?, due: String?)
             /// A point the model labelled.
@@ -37,6 +39,7 @@ public struct IssueBoard: Sendable, Equatable {
         public var badge: String {
             switch kind {
             case .open(let resolved): resolved ? "解決済み" : "未決"
+            case .handedOff: "作業へ"
             case .decision: "決定"
             case .action(let owner, let due):
                 "作業" + (owner.map { " " + $0 } ?? "") + (due.map { "（\(IssueGraph.deadline($0))）" } ?? "")
@@ -59,7 +62,7 @@ public struct IssueBoard: Sendable, Equatable {
     public let current: IssueGraph.NodeID?
 
     public init(_ graph: IssueGraph) {
-        let resolved = graph.resolved
+        let resolved = graph.resolved, handedOff = graph.handedOff
         var flow: [IssueGraph.NodeID] = []
         var members: [IssueGraph.NodeID: [IssueGraph.Node]] = [:]
         var titles: [IssueGraph.NodeID: IssueGraph.Node] = [:]
@@ -77,8 +80,8 @@ public struct IssueBoard: Sendable, Equatable {
                 switch member.item {
                 case .topic: break
                 case .open:
-                    let settled = resolved.contains(member.id)
-                    items.append((settled ? 4 : 0, Item(id: member.id, kind: .open(resolved: settled), text: member.text)))
+                    let kind: Item.Kind = handedOff.contains(member.id) ? .handedOff : .open(resolved: resolved.contains(member.id))
+                    items.append((kind == .open(resolved: false) ? 0 : 4, Item(id: member.id, kind: kind, text: member.text)))
                 case .decision: items.append((1, Item(id: member.id, kind: .decision, text: member.text)))
                 case .action(_, let owner, let due):
                     items.append((2, Item(id: member.id, kind: .action(owner: owner, due: due), text: member.text)))

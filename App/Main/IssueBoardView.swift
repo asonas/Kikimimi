@@ -176,11 +176,12 @@ struct IssueBoardItemRow: View {
             .accessibilityLabel(item.badge + "、" + item.text)
     }
 
-    private var isResolved: Bool { item.kind == .open(resolved: true) }
+    private var isResolved: Bool { item.kind == .open(resolved: true) || item.kind == .handedOff }
 
     private var colors: (Color, Color, Color?) {
         switch item.kind {
         case .open(let resolved): resolved ? (KikimimiColor.secondary, .clear, nil) : (KikimimiColor.danger, KikimimiColor.dangerBg, KikimimiColor.danger)
+        case .handedOff: (KikimimiColor.secondary, .clear, nil)
         case .decision: (KikimimiColor.success, KikimimiColor.successBg, KikimimiColor.success)
         case .action: (IssueBoardPalette.action, IssueBoardPalette.actionBg, IssueBoardPalette.action)
         case .note: (KikimimiColor.secondary, .clear, nil)

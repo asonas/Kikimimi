@@ -97,6 +97,13 @@ public struct IssueGraph: Sendable, Equatable {
     /// however the meeting went on.
     public var resolved: Set<NodeID> { Set(edges.lazy.filter { $0.relation == .settles }.map(\.from)) }
 
+    /// The questions no decision settles that someone took on as work (a 次の作業 edge from the question): the meeting
+    /// has left them to that work, so the live map and outline do not count them as still open.
+    public var handedOff: Set<NodeID> {
+        let questions = Set(nodes.lazy.filter { $0.item.kind == .open }.map(\.id))
+        return Set(edges.lazy.filter { $0.relation == .next && questions.contains($0.from) }.map(\.from)).subtracting(resolved)
+    }
+
     /// Node-level problems reject the whole graph: a map with a missing or doubled node would show the wrong meeting.
     /// An edge that joins unknown nodes, itself, or kinds its relation does not join is dropped instead, and so is a
     /// repeated edge, because the nodes alone still say what was discussed.

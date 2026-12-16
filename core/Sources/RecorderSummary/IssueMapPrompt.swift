@@ -15,13 +15,14 @@ enum IssueMapPrompt {
     {"nodes":[{"id":"t1","kind":"topic","text":"リリース日"},{"id":"q1","kind":"open","topic":"t1","text":"予定日に間に合うか"}],"edges":[{"from":"q1","rel":"決着","to":"d1"}]}
     nodesの要素:
     - id: 英数字と_だけの一意な文字列。t1、p1、q1、d1、a1のように短くしてください
-    - kind: topic（話題）、point（発言の要点）、open（会議で答えを出そうとした問い）、decision（決まったこと）、action（次の作業）のどれか
+    - kind: topic（話題）、point（発言の要点）、open（参加者がこの会話で答えを出す必要があり、まだ答えが出ていない論点）、decision（決まったこと）、action（次の作業）のどれか
     - text: 日本語の短い1文。60文字までにしてください
     - topic: topic以外の要素で必須。属するtopicのid
     - speaker: pointで、発言者が分かる時だけ「自分」か「相手」
     - who: actionで、担当が分かる時だけ。名前か「自分」「相手」
     - due: actionで、期限が分かる時だけ。書き起こしの言い方のまま
-    会話に出てきた問い、決まったこと、次の作業は、すべて入れてください。数を絞らないでください。同じ内容が何度も出てきた時は、1つの要素にまとめてください。
+    会話で決まったことと次の作業は、すべて入れてください。数を絞らないでください。同じ内容が何度も出てきた時は、1つの要素にまとめてください。
+    \(IssueMapRules.questionsAndTopics)
     nodesは会話に出てきた順に並べてください。
     edgesの要素のrelは次のどれかです。fromとtoには、topic以外の要素のidを使ってください。
     - 決着: openからdecisionへ。その決定で、その問いに答えが出た
@@ -33,6 +34,21 @@ enum IssueMapPrompt {
     pointは、関わるopenへ、関連、理由、原因のどれかで結んでください。
     話題をまたぐつながりも、topicではなく、その中の要素の間に張ってください。
     """
+}
+
+/// What the map during the recording and the one after it share about which questions are open and how large a topic
+/// is. Asked to keep every question, the model made one of each confirmation and each issue a presentation listed, and a
+/// 34-minute meeting had 30 open questions, about 10 of them still open (2026-12-16).
+enum IssueMapRules {
+    static let questionsAndTopics = """
+        openにするのは、参加者がこの会話で答えを出す必要があり、まだ答えが出ていない論点だけです。次はopenにしないでください。
+        - 説明を確かめる質問、理解が合っているかの確認、進め方の問いかけ（「〜でよいですか」「〜という理解で合っていますか」「何か気になる点はありますか」など）で、その場で答えが出た物。答えが話を進める内容なら、decision（「〜と確認した」）かpointにしてください
+        - 発表や資料の中で、ある人やチームが「これから検討する」と紹介した課題。labelを「課題」としたpointにしてください
+        - その場で誰かが作業として引き取った物。actionだけにしてください
+        - 既にあるopenの言い換えや、その一部分
+        迷った時はopenにしないでください。
+        topicは、1つの議題として名前を付けられる大きさにしてください。会議全体のテーマや発表の題名をtopicにしないでください。話が別の論点に移ったら、同じ大きなテーマの中でも新しいtopicを作ってください。例えば新しい料金プランの会議で、価格、移行の時期、告知の仕方を話したら、それぞれを別のtopicにします。
+        """
 }
 
 enum IssueMapReply {
