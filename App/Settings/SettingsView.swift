@@ -4,6 +4,7 @@ import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
     case recording, transcription, vocabulary, calendar, summary, export
+    static let selectionKey = "settings.selectedPane"
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -15,102 +16,47 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .export: "書き出し"
         }
     }
-    var description: String {
+    var symbol: String {
         switch self {
-        case .recording: "マイクと音声の許可"
-        case .transcription: "このMacで処理"
-        case .vocabulary: "名前や用語の正しい表記"
-        case .calendar: "予定の表示と録音の確認"
-        case .summary: "ChatGPT・APIキー"
-        case .export: "ノートの保存先"
+        case .recording: "mic"
+        case .transcription: "text.quote"
+        case .vocabulary: "book"
+        case .calendar: "calendar"
+        case .summary: "bubble.left.and.bubble.right"
+        case .export: "square.and.arrow.up"
         }
     }
 }
 
-struct SetupView: View {
-    let env: AppEnvironment
-    @AppStorage("settings.selectedPane") private var selected = SettingsPane.recording.rawValue
-    private var pane: SettingsPane { SettingsPane(rawValue: selected) ?? .recording }
-
-    var body: some View {
-        NavigationSplitView {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("設定").kikimimiText(.heading).padding(24)
-                SettingsPaneList(env: env, selected: $selected)
-                Spacer(minLength: 16)
-                Text("Kikimimi").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).padding(24)
-            }
-            .foregroundStyle(KikimimiColor.ink)
-            .background(KikimimiColor.paper)
-            .navigationSplitViewColumnWidth(min: 248, ideal: 248, max: 248)
-            .toolbar(removing: .sidebarToggle)
-        } detail: {
-            SettingsPaneDetail(env: env, pane: pane)
-                .background(KikimimiColor.surface)
-        }
-        .navigationSplitViewStyle(.balanced)
-        .tint(KikimimiColor.ink)
-        .frame(minWidth: 880, idealWidth: 1040, minHeight: 600, idealHeight: 720)
-        .modifier(SettingsRefresh(env: env))
+extension OpenSettingsAction {
+    /// Select the pane before presenting so an existing window also follows a contextual link.
+    func callAsFunction(_ pane: SettingsPane) {
+        UserDefaults.standard.set(pane.rawValue, forKey: SettingsPane.selectionKey)
+        self()
     }
 }
 
-struct SettingsPaneList: View {
+struct SettingsView: View {
     let env: AppEnvironment
-    @Binding var selected: String
-    private var pane: SettingsPane { SettingsPane(rawValue: selected) ?? .recording }
+    @AppStorage(SettingsPane.selectionKey) private var selected: SettingsPane = .recording
+    @State private var lastLoggedRows: String?
+
     var body: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                ForEach(SettingsPane.allCases) { item in
-                    Button { selected = item.rawValue } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack {
-                                Text(item.title).kikimimiText(.label)
-                                Spacer()
-                                if item == .recording, !env.readiness.readiness.canRecord {
-                                    Image(systemName: StatusTone.attention.symbol).font(.system(size: 10))
-                                        .foregroundStyle(StatusTone.attention.color)
-                                        .accessibilityLabel("録音の準備が必要です")
-                                }
-                            }
-                            Text(item.description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                        .kikimimiSelectedRow(pane == item)
-                        .contentShape(RoundedRectangle(cornerRadius: 8))
+        TabView(selection: $selected) {
+            ForEach(SettingsPane.allCases) { pane in
+                Tab(value: pane) {
+                    content(for: pane)
+                } label: {
+                    if pane == .recording, !env.readiness.readiness.canRecord {
+                        Label(pane.title, systemImage: "exclamationmark.triangle")
+                            .accessibilityLabel("録音、準備が必要です")
+                    } else {
+                        Label(pane.title, systemImage: pane.symbol)
                     }
-                    .buttonStyle(KikimimiButtonStyle.text)
-                    .accessibilityAddTraits(pane == item ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 8)
         }
-    }
-}
-
-struct SettingsPaneDetail: View {
-    let env: AppEnvironment
-    let pane: SettingsPane
-    var body: some View {
-        Group {
-            switch pane {
-            case .recording: RecordingPane(env: env)
-            case .transcription: TranscriptionPane(env: env)
-            case .vocabulary: VocabularyPane(env: env)
-            case .calendar: CalendarPane(env: env)
-            case .summary: SummaryPane(env: env)
-            case .export: ExportPane(env: env)
-            }
-        }
-    }
-}
-
-struct SettingsRefresh: ViewModifier {
-    let env: AppEnvironment
-    @State private var lastLoggedRows: String?
-    func body(content: Content) -> some View {
-        content
+        .frame(minWidth: 680, minHeight: 480)
         .task {
             env.summaryCredentials.refresh()
             await env.chatGPT.refresh()
@@ -124,6 +70,18 @@ struct SettingsRefresh: ViewModifier {
             }
         }
     }
+
+    @ViewBuilder private func content(for pane: SettingsPane) -> some View {
+        switch pane {
+        case .recording: RecordingPane(env: env)
+        case .transcription: TranscriptionPane(env: env)
+        case .vocabulary: VocabularyPane(env: env)
+        case .calendar: CalendarPane(env: env)
+        case .summary: SummaryPane(env: env)
+        case .export: ExportPane(env: env)
+        }
+    }
+
     private func logRows() {
         #if DEBUG
             let screen = env.readiness.readiness.screen

@@ -55,6 +55,7 @@ struct MenuView: View {
             case .stopping: StatusIndicator(text: "録音を保存しています", tone: .progress)
             }
             Divider()
+            SettingsLink { Text("設定…") }
             Button("終了") { NSApp.terminate(nil) }
         }
         .padding()

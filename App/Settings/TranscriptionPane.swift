@@ -9,7 +9,7 @@ struct TranscriptionPane: View {
     private var installBlocked: Bool { capturing || env.termination.requested }
 
     var body: some View {
-        SettingsPage("文字起こし", description: "音声を外部に送らず、このMacで文字にします。") {
+        SettingsPage(description: "音声を外部に送らず、このMacで文字にします。") {
             liveSection
             afterSection
             modelsSection

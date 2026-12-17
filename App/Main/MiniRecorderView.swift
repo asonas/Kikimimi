@@ -203,6 +203,7 @@ struct MiniRecorderView: View {
 /// The chat column for this recording, drawn by `LiveChatColumn` from the app's `LiveChat`.
 private struct MiniChat: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
     let recording: RecordingPhase.Recording
     let meta: SessionMeta?
     let state: LiveChatColumnState
@@ -219,11 +220,7 @@ private struct MiniChat: View {
             draft: Binding(get: { chat.draft }, set: { chat.draft = $0 }),
             send: { chat.send() }, stop: { chat.stop() }, close: close,
             consent: { env.settings.settings.liveChatConsent = true },
-            openSettings: {
-                // Keeps this window open beside the call
-                env.navigation.showSettings(.summary)
-                AppDelegate.showMainWindow?()
-            },
+            openSettings: { openSettings(.summary) },
             openHerdr: Self.openHerdr
         ) {
             NoteProblems(env: env, ref: ref)
@@ -242,6 +239,7 @@ private struct MiniChat: View {
 /// In place of the summary while it is not running, so it is clear why there is none and where to set it.
 private struct LiveSummaryOff: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -261,11 +259,7 @@ private struct LiveSummaryOff: View {
     }
 
     private var settingsButton: some View {
-            Button("設定を開く") {
-                // Keeps the mini window open beside the call
-                env.navigation.showSettings(env.liveSummaryBlocker?.pane ?? .summary)
-                AppDelegate.showMainWindow?()
-            }
+        Button("設定を開く") { openSettings(env.liveSummaryBlocker?.pane ?? .summary) }
             .buttonStyle(KikimimiButtonStyle.text)
     }
 }

@@ -4,7 +4,9 @@ import RecorderCore
 /// The first-run page: the permissions and the microphone a recording needs, in the order the user does them.
 struct OnboardingPage: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appearsActive) private var appearsActive
     @State private var devices: [InputDeviceInfo] = []
     @State private var level: MeterSample?
     @State private var previewing = false
@@ -47,7 +49,7 @@ struct OnboardingPage: View {
                     Button("録音を準備") { env.navigation.prepare() }
                         .buttonStyle(KikimimiButtonStyle.primary).disabled(env.recorder.phase.isCapturing || env.termination.requested)
                 }
-                Button("設定で確認する") { env.navigation.showSettings(.recording) }.buttonStyle(KikimimiButtonStyle.secondary)
+                Button("設定で確認する") { openSettings(.recording) }.buttonStyle(KikimimiButtonStyle.secondary)
             }
         }
         .task {
@@ -119,13 +121,13 @@ struct OnboardingPage: View {
     }
 
     private struct PreviewKey: Equatable {
-        let scenePhase: ScenePhase
+        let active: Bool
         let capturing: Bool
         let mic: MicAccess
         let device: MicResolution
     }
     private var previewKey: PreviewKey {
-        PreviewKey(scenePhase: scenePhase, capturing: env.recorder.phase.isCapturing,
+        PreviewKey(active: scenePhase == .active && appearsActive, capturing: env.recorder.phase.isCapturing,
                    mic: env.readiness.readiness.mic, device: micDevice)
     }
 
@@ -133,7 +135,7 @@ struct OnboardingPage: View {
         level = nil
         previewFailed = false
         previewing = false
-        guard scenePhase == .active, !env.recorder.phase.isCapturing, env.readiness.readiness.mic == .authorized,
+        guard previewKey.active, !env.recorder.phase.isCapturing, env.readiness.readiness.mic == .authorized,
               case .use(let device, let channel) = micDevice else { return }
         previewError = nil
         previewing = true

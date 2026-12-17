@@ -30,8 +30,9 @@ struct KikimimiApp: App {
                     Button("アップデートを確認…") { updater.checkForUpdates() }.disabled(!updater.canCheckForUpdates)
                 }
             }
-        Settings { SetupView(env: env) }
-            .defaultSize(width: 1040, height: 720)
+        Settings { SettingsView(env: env) }
+            .defaultSize(width: 792, height: 680)
+            .windowResizability(.contentMinSize)
         Window("録音中", id: "mini-recorder") { MiniRecorderView(env: env) }
             .windowStyle(.hiddenTitleBar)
             .defaultSize(width: 420, height: 680)

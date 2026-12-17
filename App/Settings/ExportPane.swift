@@ -4,10 +4,10 @@ import SwiftUI
 
 struct ExportPane: View {
     let env: AppEnvironment
-    @AppStorage("settings.selectedPane") private var selectedPane = SettingsPane.recording.rawValue
+    @AppStorage(SettingsPane.selectionKey) private var selectedPane: SettingsPane = .recording
     @State private var confirmingAuto = false
     var body: some View {
-        SettingsPage("書き出し", description: "録音ごとに、文字起こしや要約、チャットを1つのノートにまとめます。") {
+        SettingsPage(description: "録音ごとに、文字起こしや要約、チャットを1つのノートにまとめます。") {
             SettingsSection("ノートの保存先") {
                 SettingsRow("フォルダ", description: env.settings.settings.exportFolder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "未設定") {
                     Button(env.settings.settings.exportFolder == nil ? "フォルダを選択" : "フォルダを変更") { chooseFolder() }
@@ -44,7 +44,7 @@ struct ExportPane: View {
                             HStack {
                                 Text(requirement.instruction)
                                 Spacer()
-                                Button("設定を開く") { selectedPane = requirement.settingsPane.rawValue }
+                                Button("設定を開く") { selectedPane = requirement.settingsPane }
                                     .buttonStyle(KikimimiButtonStyle.text).fixedSize()
                                     .accessibilityLabel(requirement.settingsPane.title + "の設定を開く")
                             }

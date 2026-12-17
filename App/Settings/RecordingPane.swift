@@ -5,6 +5,7 @@ import SwiftUI
 struct RecordingPane: View {
     let env: AppEnvironment
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appearsActive) private var appearsActive
     @State private var devices: [InputDeviceInfo] = []
     @State private var inputError: String?
     @State private var peak: MeterSample?
@@ -20,7 +21,7 @@ struct RecordingPane: View {
     }
 
     var body: some View {
-        SettingsPage("録音") {
+        SettingsPage {
             SettingsSection("録音に必要な許可") {
                 SettingsRow("マイク", description: "自分の声を録音します。" + (env.readiness.readiness.mic == .authorized ? "" : "\n" + micText)) {
                     MicrophonePermissionControl(env: env)
@@ -59,7 +60,7 @@ struct RecordingPane: View {
             peak = nil
             previewFailed = false
             previewing = false
-            guard scenePhase == .active, !env.recorder.phase.isCapturing,
+            guard scenePhase == .active, appearsActive, !env.recorder.phase.isCapturing,
                 env.readiness.readiness.mic == .authorized,
                 let choice = env.settings.settings.mic,
                 let device = devices.first(where: { $0.uid == choice.deviceUID })
@@ -88,7 +89,7 @@ struct RecordingPane: View {
         let uid = env.settings.settings.mic?.deviceUID ?? ""
         let channels = devices.first(where: { $0.uid == uid })?.inputChannels ?? 0
         return
-            "\(uid)/\(env.settings.settings.mic?.channel ?? 0)/\(scenePhase)/\(env.recorder.phase.isCapturing)/\(env.readiness.readiness.mic)/\(channels)"
+            "\(uid)/\(env.settings.settings.mic?.channel ?? 0)/\(scenePhase)/\(appearsActive)/\(env.recorder.phase.isCapturing)/\(env.readiness.readiness.mic)/\(channels)"
     }
 
     private var microphoneInput: some View {

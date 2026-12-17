@@ -4,7 +4,7 @@ import SwiftUI
 
 struct SummaryPane: View {
     let env: AppEnvironment
-    @AppStorage("settings.selectedPane") private var selectedPane = SettingsPane.recording.rawValue
+    @AppStorage(SettingsPane.selectionKey) private var selectedPane: SettingsPane = .recording
     @State private var key = ""
     @State private var jevKey = ""
     /// Where `claude` is, looked for when the pane opens and when asked: an app has no shell to search a PATH with.
@@ -19,7 +19,7 @@ struct SummaryPane: View {
     private var usesChatGPT: Bool { env.settings.settings.summaryProvider == .chatGPT }
 
     var body: some View {
-        SettingsPage("要約とチャット", description: "OpenAIへの接続、モデル、録音内容の送信と、録音中のClaude Codeとのチャットを設定します。") {
+        SettingsPage(description: "OpenAIへの接続、モデル、録音内容の送信と、録音中のClaude Codeとのチャットを設定します。") {
             KikimimiSegmentedChoice(options: [(SummaryProvider.chatGPT, "ChatGPTでサインイン"), (.apiKey, "APIキーを使う")],
                                     selection: Binding(get: { env.settings.settings.summaryProvider }, set: {
                 env.setSummaryProvider($0); key = ""
@@ -143,7 +143,7 @@ struct SummaryPane: View {
             }
             SettingsDivider()
             SettingsRow("録音後の自動送信", description: settings.autoSummarizeAndExport ? "オン。文字起こし後に要約して書き出します。" : "オフ") {
-                Button("書き出し設定を開く") { selectedPane = SettingsPane.export.rawValue }.fixedSize()
+                Button("書き出し設定を開く") { selectedPane = .export }.fixedSize()
             }
         }
     }
