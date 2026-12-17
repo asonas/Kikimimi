@@ -223,10 +223,19 @@ private struct MiniChat: View {
                 // Keeps this window open beside the call
                 env.navigation.showSettings(.summary)
                 AppDelegate.showMainWindow?()
-            }
+            },
+            openHerdr: Self.openHerdr
         ) {
             NoteProblems(env: env, ref: ref)
         }
+    }
+
+    private static func openHerdr() async -> Bool {
+        guard let hc = HerdrLocator.find(), let window = HerdrLocator.findWindow(),
+              await HerdrCLI(executable: hc, window: window).focusPendingChat(), !Task.isCancelled,
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.herdr.app").first
+        else { return false }
+        return app.isActive || app.activate(options: [])
     }
 }
 

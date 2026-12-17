@@ -24,9 +24,18 @@ public struct LiveChatInput: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
+/// A page the app supplied or a document Herdr's agent reported reading. A local note need not have a public link.
+public struct AgentSource: Sendable, Equatable {
+    public let title: String
+    public let url: URL?
+
+    public init(title: String, url: URL?) { self.title = title; self.url = url }
+}
+
 /// What the agent and the app did in reply to one input, in the order it happened. The views draw it as it grows.
 public struct AgentReply: Sendable, Equatable {
     public internal(set) var blocks: [AgentBlock] = []
+    public internal(set) var sources: [AgentSource] = []
     /// The model that answered, as the agent reported it.
     public internal(set) var model: String?
     /// Questions the user could ask next. Nothing asks the model for them yet; the views have a place for them.
@@ -34,7 +43,9 @@ public struct AgentReply: Sendable, Equatable {
     /// A question the agent asks before it acts. Nothing produces one yet: the agent has no action to ask about.
     public var approval: AgentApproval?
 
-    public init(blocks: [AgentBlock] = [], model: String? = nil) { self.blocks = blocks; self.model = model }
+    public init(blocks: [AgentBlock] = [], model: String? = nil, sources: [AgentSource] = []) {
+        self.blocks = blocks; self.model = model; self.sources = sources
+    }
 
     /// The answer as the user read it: every text block, in order.
     public var answer: String {
@@ -60,9 +71,21 @@ public struct AgentReply: Sendable, Equatable {
             if let index = blocks.firstIndex(where: { $0.toolID == call.id }) { blocks[index] = .tool(call) }
             else { blocks.append(.tool(call)) }
         case .toolEnded(let id, let failure):
-            guard let index = blocks.firstIndex(where: { $0.toolID == id }), case .tool(var call) = blocks[index] else { return }
-            call.state = failure.map { .failed($0) } ?? .done
-            blocks[index] = .tool(call)
+            endTool(id, state: failure.map { .failed($0) } ?? .done)
+        case .source(let source):
+            guard !sources.contains(where: { source.url != nil ? $0.url == source.url : $0 == source }) else { return }
+            sources.append(source)
+            let step = AgentBlock.tool(AgentToolCall(id: "herdr-source-\(sources.count)", kind: .herdrRead,
+                                                     target: source.title, state: .done))
+            // A failed GET can be followed by a successful read through MCP. Keep one outcome for that URL.
+            if let url = source.url, let index = blocks.firstIndex(where: {
+                guard case .tool(let call) = $0, call.kind == .readPage, case .pageUnavailable = call.state else { return false }
+                return call.target == url.absoluteString
+            }) {
+                blocks[index] = step
+            } else {
+                blocks.append(step)
+            }
         case .text(let delta):
             guard !delta.isEmpty else { return }
             if case .text(let text) = blocks.last { blocks[blocks.count - 1] = .text(text + delta) }
@@ -71,6 +94,12 @@ public struct AgentReply: Sendable, Equatable {
             if let model = end.model { self.model = model }
             close(at: time)
         }
+    }
+
+    mutating func endTool(_ id: String, state: AgentToolCall.State) {
+        guard let index = blocks.firstIndex(where: { $0.toolID == id }), case .tool(var call) = blocks[index] else { return }
+        call.state = state
+        blocks[index] = .tool(call)
     }
 
     /// The turn is over, finished or not: a thinking block the stream never closed ends now, and a step still running
@@ -115,9 +144,25 @@ public struct AgentThinking: Sendable, Equatable {
 /// One step the agent or the app took on the way to the reply: reading a page, keeping a note, or a tool the model
 /// called. Drawn as a row of an icon, a verb and a target.
 public struct AgentToolCall: Sendable, Equatable, Identifiable {
+    /// The name Claude Code reports while waiting for permission, or when it starts a tool.
+    public static func displayName(_ name: String) -> String {
+        switch name {
+        case "mcp__esa__read_post": return "esa の記事を読む"
+        case "mcp__qmd__search": return "Obsidian を探す"
+        case "WebFetch": return "ページを読む"
+        case "WebSearch": return "ウェブを検索する"
+        default:
+            let parts = name.components(separatedBy: "__")
+            guard parts.count >= 3, parts[0] == "mcp" else { return name }
+            return parts[1] + ": " + parts.dropFirst(2).joined(separator: " ")
+        }
+    }
+
     public enum Kind: Sendable, Equatable {
         /// The app read the page of a link in the input before sending it.
         case readPage
+        /// A document read by the terminal's agent, or a request for the person to review in its tab.
+        case herdrRead, herdrPermission
         /// The app kept the input as a memo of the recording.
         case keepMemo
         /// The app kept a link in the input as a URL of the recording.
@@ -127,6 +172,7 @@ public struct AgentToolCall: Sendable, Equatable, Identifiable {
     }
     public enum State: Sendable, Equatable {
         case running, done
+        case pageUnavailable(PageReadFailure)
         /// Carries why, when there is something to say.
         case failed(String?)
     }
@@ -157,6 +203,8 @@ public enum AgentEvent: Sendable, Equatable {
     case toolStarted(AgentToolCall)
     /// nil: done.
     case toolEnded(id: String, failure: String?)
+    /// A source reported separately from the visible answer, never part of the memo or the next prompt.
+    case source(AgentSource)
     /// More of the visible answer, to append.
     case text(String)
     /// The reply is complete. Exactly one ends a reply that was not stopped or failed.

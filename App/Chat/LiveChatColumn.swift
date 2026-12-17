@@ -39,6 +39,7 @@ struct LiveChatColumn<Unsaved: View>: View {
     let close: () -> Void
     let consent: () -> Void
     let openSettings: () -> Void
+    let openHerdr: @MainActor () async -> Bool
     /// Where notes that could not be saved are shown, right above the composer.
     @ViewBuilder let unsaved: Unsaved
     @State private var reveal = StreamingReveal()
@@ -90,7 +91,7 @@ struct LiveChatColumn<Unsaved: View>: View {
                             Text(LiveChatCopy.empty).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         }
                         ForEach(turns) { turn in
-                            LiveChatTurnView(turn: turn, seconds: seconds(turn.input), reveal: reveal)
+                            LiveChatTurnView(turn: turn, seconds: seconds(turn.input), reveal: reveal, openHerdr: openHerdr)
                                 .id(turn.id).agentAppears()
                         }
                     }
@@ -137,11 +138,12 @@ struct LiveChatTurnView: View {
     let turn: LiveChatTurn
     let seconds: Double
     let reveal: StreamingReveal
+    let openHerdr: @MainActor () async -> Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             LiveChatBubble(text: turn.input.text, seconds: seconds, queued: turn.phase == .queued)
-            LiveChatReply(turn: turn, reveal: reveal)
+            LiveChatReply(turn: turn, reveal: reveal, openHerdr: openHerdr)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -194,18 +196,17 @@ private struct LiveChatTrailingShare: Layout {
 private struct LiveChatReply: View {
     let turn: LiveChatTurn
     let reveal: StreamingReveal
+    let openHerdr: @MainActor () async -> Bool
 
     var body: some View {
         let segments = AgentReplySegment.segments(of: turn.reply)
-        let sources = AgentSourceChips.pages(of: turn.reply)
-        // 4 between rows, and 4 more above and below each part of the reply, so parts are 12 apart and the lines that
-        // belong to the answer (sources, footer) sit 4 under it
+        let sources = turn.reply.sources
         VStack(alignment: .leading, spacing: 4) {
             ForEach(segments) { segment in
                 view(of: segment).padding(.vertical, 4).agentAppears()
             }
             if segments.contains(where: \.isText), !sources.isEmpty {
-                AgentSourceChips(pages: sources).padding(.top, 4).agentAppears()
+                AgentSourceChips(sources: sources).padding(.top, 4).agentAppears()
             }
             ending(segments)
         }
@@ -218,10 +219,11 @@ private struct LiveChatReply: View {
         case .thinking(_, let thinking):
             AgentThinkingLine(thinking: thinking, live: turn.isOpen, turnEndedAt: turn.finishedAt)
         case .tools(let calls):
-            AgentToolGroup(calls: calls, live: turn.isOpen)
+            AgentToolGroup(calls: calls, live: turn.isOpen, openHerdr: openHerdr)
         case .text(let index, let text):
             AgentAnswerText(id: AgentAnswerText.revealID(turn: turn.id, block: index), text: text,
                             streaming: turn.isOpen, reveal: reveal)
+                .help(answerDetails)
         }
     }
 
@@ -234,10 +236,9 @@ private struct LiveChatReply: View {
                 AgentWaitingLine(since: turn.sentAt ?? turn.input.at).padding(.vertical, 4).agentAppears()
             }
         case .finished:
-            if segments.isEmpty {
+            if !segments.contains(where: \.isText) {
                 Text("回答はありませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
-            if let footer { Text(footer).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).textSelection(.enabled) }
         case .stopped:
             Text("止めました").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
         case .failed(let reason):
@@ -245,11 +246,10 @@ private struct LiveChatReply: View {
         }
     }
 
-    /// 「00:12:24 までの会話から · sonnet」: what the answer was made from, and by what.
-    private var footer: String? {
-        let parts = [turn.basis.map { "\(TranscriptTimestamp.format($0)) までの会話から" },
-                     turn.reply.model.map(AgentModelName.short)].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// The bubble is the only always-visible timestamp. Keep the context cutoff and model available on the answer.
+    private var answerDetails: String {
+        [turn.basis.map { "\(TranscriptTimestamp.format($0)) までの会話から" },
+         turn.reply.model.map(AgentModelName.short)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

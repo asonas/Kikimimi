@@ -318,7 +318,7 @@ struct SummaryPane: View {
             SettingsDivider()
             SettingsRow("Claude Codeを動かす場所", description: herdr == nil
                             ? "Herdr（hcコマンド）が見つからないので、アプリの中で動かします。"
-                            : "「Herdrの端末」にすると、録音ごとにHerdrの端末でClaude Codeを起動します。Herdrからやり取りを見たり、直接話しかけたりできます。回答は書き終わってから届きます。このClaude Codeは自分の設定と道具で動き、アプリが渡した物の外は見ないよう指示されます。") {
+                            : "「Herdrの端末」にすると、録音ごとにHerdrでClaude Codeを起動します。調査を頼んだ時やアプリがページを読めなかった時に、自分の設定でMCPやウェブ検索などを使います。許可を求められたらHerdrのタブで確認してください。回答は書き終わってから届きます。") {
                 Picker("Claude Codeを動かす場所", selection: Binding(
                     get: { herdr == nil ? .headless : env.settings.settings.liveChatHost },
                     set: { host in

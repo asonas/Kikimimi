@@ -286,9 +286,38 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
     @Test func aQuestionInTheTerminalIsShownAndTheReplyWaitsForThePerson() async throws {
         let setup = Setup([.asksThenWrites("mcp__esa__read_post", looks: 3, kept)])
         let got = try await events(setup.chat.reply(to: message("この記事は？", lines: [first])))
-        let row = AgentToolCall(id: "herdr-ask-0", kind: .other("Herdrで確認待ち"), target: "mcp__esa__read_post")
+        let row = AgentToolCall(id: "herdr-ask-0", kind: .herdrPermission, target: "mcp__esa__read_post")
         #expect(got.prefix(2) == [.toolStarted(row), .toolEnded(id: "herdr-ask-0", failure: nil)])
         #expect(got.contains(.text("金曜です。[00:00:10]")))
+        await setup.chat.shutdown()
+    }
+
+    @Test func aToolPromptRightAfterFolderTrustIsLeftToThePersonAndSourcesAreSeparate() async throws {
+        let setup = Setup([.asksThenWrites("mcp__esa__read_post", looks: 3, """
+            金曜です。
+
+            ## 読んだ資料
+            {"title":"予定","url":"https://example.org/posts/1"}
+
+            ## 入力の扱い
+            メモとして残す
+            """)], asksTrust: true)
+        let got = try await events(setup.chat.reply(to: message("この記事の締め切りは？", lines: [first])))
+        let row = AgentToolCall(id: "herdr-ask-0", kind: .herdrPermission, target: "mcp__esa__read_post")
+        #expect(got == [.toolStarted(row), .toolEnded(id: row.id, failure: nil),
+                        .source(AgentSource(title: "予定", url: URL(string: "https://example.org/posts/1"))),
+                        .text("金曜です。"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: true))])
+        #expect(setup.herdr.log.filter { $0.hasPrefix("press") } == ["press down enter"])
+        #expect(setup.herdr.started.first?.last?.contains(HerdrReply.instructions) == true)
+        await setup.chat.shutdown()
+    }
+
+    @Test func aToolWhoseNameIncludesTrustStillWaitsForThePerson() async throws {
+        let tool = "mcp__trusted_docs__read"
+        let setup = Setup([.asksThenWrites(tool, looks: 1, skipped)])
+        let got = try await events(setup.chat.reply(to: message("この記事は？", lines: [first])))
+        #expect(got.first == .toolStarted(AgentToolCall(id: "herdr-ask-0", kind: .herdrPermission, target: tool)))
+        #expect(!setup.herdr.log.contains { $0.hasPrefix("press") })
         await setup.chat.shutdown()
     }
 
@@ -398,5 +427,22 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let read = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
         #expect(read.liveChatHost == .herdr)
         #expect(read.liveChatHerdrModel == "fable")
+    }
+
+    @Test func aPendingChatOpensTheTerminalsTabWithoutAnswering() {
+        let output = Data(#"{"address":"t6j","name":"kikimimi-chat","state":"live","status":{"state":"blocked","msg":"mcp__esa__read_post"}}"#.utf8)
+        #expect(HerdrCLI.focusArguments(from: output) == ["do", "agent.focus", "--terminal", "t6j"])
+    }
+
+    @Test(arguments: [
+        #"{"address":"t6j","state":"live","status":{"state":"working"}}"#,
+        #"{"address":"t6j","state":"exited","status":{"state":"blocked"}}"#,
+        #"{"address":"t6j","state":"live","status":null}"#,
+        #"{"address":"  ","state":"live","status":{"state":"blocked"}}"#,
+        #"{"state":"live","status":{"state":"blocked"}}"#,
+        #"{"error":{"kind":"not_found"}}"#,
+    ])
+    func focusRequiresALiveBlockedTerminalWithAnAddress(_ output: String) {
+        #expect(HerdrCLI.focusArguments(from: Data(output.utf8)) == nil)
     }
 }

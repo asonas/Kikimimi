@@ -347,16 +347,19 @@ private func everything(_ message: LiveChatMessage) -> String {
 
 private struct Reader: ReferenceReading {
     func fetch(_ urls: [URL]) async throws -> [ReferencePage] {
-        ReferenceURLs.distinct(urls).map { $0.path == "/plan" ? ReferencePage(url: $0, title: "計画", text: "12月から") : ReferencePage(url: $0) }
+        ReferenceURLs.distinct(urls).map {
+            $0.path == "/plan" ? ReferencePage(url: $0, title: "計画", text: "12月から") : ReferencePage(url: $0, failure: .loginRequired)
+        }
     }
 }
 
 @Test func pagesComeFromTheReaderOnePerLinkInOrder() async throws {
     let plan = URL(string: "https://example.com/plan")!, closed = URL(string: "https://example.com/closed")!
     let launches = Launches()
-    #expect(try await chat(launches, pages: Reader()).read([closed, plan]) == [ChatPage(url: closed),
-                                                                               ChatPage(url: plan, title: "計画", text: "12月から")])
-    #expect(try await chat(launches, pages: nil).read([plan]) == [ChatPage(url: plan)])
+    #expect(try await chat(launches, pages: Reader()).read([closed, plan]) == [
+        ChatPage(url: closed, failure: .loginRequired), ChatPage(url: plan, title: "計画", text: "12月から")
+    ])
+    #expect(try await chat(launches, pages: nil).read([plan]) == [ChatPage(url: plan, failure: .disabled)])
     #expect(launches.count == 0, "reading a page never starts Claude Code")
 }
 
