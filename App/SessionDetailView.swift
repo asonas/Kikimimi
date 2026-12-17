@@ -5,6 +5,7 @@ import RecorderCore
 
 struct SessionDetailView: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
     let session: SessionListing
     @State private var state: SessionDetailState
     @State private var showingInfo = false
@@ -238,7 +239,7 @@ struct SessionDetailView: View {
         case .skipped(let missing):
             Notice(tone: .warning, title: "自動の要約と書き出しをしませんでした",
                    message: "\(AutoFollowUpRequirement.paneNames(missing))の設定がまだでした。設定後に要約と書き出しをしてください。",
-                   action: .init(label: "設定を開く") { showSettings(missing.first?.settingsPane ?? .export) })
+                   action: .init(label: "設定を開く") { openSettings(missing.first?.settingsPane ?? .export) })
         case .noteChanged(let path):
             Notice(tone: .warning, title: "元の\(path.hasSuffix(".canvas") ? "論点マップ" : "ノート")を保護するため、自動更新を止めました",
                    message: "書き出し時に別名で保存できます。")
@@ -284,10 +285,7 @@ struct SessionDetailView: View {
             }
         }
     }
-    private func showExportSettings() { showSettings(.export) }
-    private func showSettings(_ pane: SettingsPane) {
-        env.navigation.showSettings(pane)
-    }
+    private func showExportSettings() { openSettings(.export) }
     private func copyMarkdown() {
         actionError = nil
         do {

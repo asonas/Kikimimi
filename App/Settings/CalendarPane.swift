@@ -4,7 +4,7 @@ import SwiftUI
 struct CalendarPane: View {
     let env: AppEnvironment
     var body: some View {
-        SettingsPage("カレンダー") {
+        SettingsPage {
             SettingsSection("カレンダーへのアクセス") {
                 SettingsRow("アクセス", description: "許可しなくても録音できます。") {
                     switch env.calendar.access {

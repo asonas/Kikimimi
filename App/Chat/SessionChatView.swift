@@ -3,6 +3,7 @@ import RecorderCore
 
 struct SessionChatView: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
     let ref: SessionRef
     let transcriptAvailable: Bool
     let hasExport: Bool
@@ -147,7 +148,7 @@ struct SessionChatView: View {
                 HStack(spacing: 12) {
                     Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     if transcriptAvailable, let pane = env.chatBlocker?.pane {
-                        Button("設定を開く") { env.navigation.showSettings(pane) }.buttonStyle(KikimimiButtonStyle.text).fixedSize()
+                        Button("設定を開く") { openSettings(pane) }.buttonStyle(KikimimiButtonStyle.text).fixedSize()
                     }
                 }
             }

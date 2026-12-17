@@ -4,8 +4,10 @@ import RecorderCore
 
 struct PrepareRecordingView: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
     let event: CalendarEvent?
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appearsActive) private var appearsActive
     @State private var title: String
     @State private var candidates: [RemoteSource] = []
     @State private var candidatesError: String?
@@ -183,13 +185,13 @@ struct PrepareRecordingView: View {
     private var previewKey: String {
         let mic = env.settings.settings.mic
         let device = devices.first { $0.uid == mic?.deviceUID }
-        return "\(visible)/\(scenePhase)/\(starting)/\(env.recorder.phase.isCapturing)/\(env.readiness.readiness.mic)/\(mic?.deviceUID ?? "")/\(mic?.channel ?? 0)/\(device?.inputChannels ?? 0)"
+        return "\(visible)/\(scenePhase)/\(appearsActive)/\(starting)/\(env.recorder.phase.isCapturing)/\(env.readiness.readiness.mic)/\(mic?.deviceUID ?? "")/\(mic?.channel ?? 0)/\(device?.inputChannels ?? 0)"
     }
     private func preview() async {
         level = nil
         previewFailed = false
         previewing = false
-        guard visible, scenePhase == .active, !starting, !env.recorder.phase.isCapturing,
+        guard visible, scenePhase == .active, appearsActive, !starting, !env.recorder.phase.isCapturing,
               env.readiness.readiness.mic == .authorized, let choice = env.settings.settings.mic,
               let device = devices.first(where: { $0.uid == choice.deviceUID }) else { return }
         previewError = nil
@@ -207,7 +209,7 @@ struct PrepareRecordingView: View {
         }
     }
     private func showRecordingSettings() {
-        env.navigation.showSettings(.recording)
+        openSettings(.recording)
     }
     private func start() {
         guard !startDisabled, let source = selectedSource else { return }

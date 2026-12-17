@@ -4,14 +4,14 @@ import RecorderCore
 
 struct MainWindowView: View {
     let env: AppEnvironment
-    @AppStorage("settings.selectedPane") private var selectedPane = SettingsPane.recording.rawValue
+    @Environment(\.openSettings) private var openSettings
     @State private var sessions: [SessionListing] = []
     @State private var listError: String?
     @State private var loaded = false
     @State private var trashing: SessionListing?
 
     var body: some View {
-        @Bindable var navigation = env.navigation
+        let navigation = env.navigation
         NavigationSplitView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
@@ -49,6 +49,18 @@ struct MainWindowView: View {
                 }
                 .padding(.horizontal, 8)
                 Spacer()
+                SettingsLink {
+                    HStack(spacing: 8) {
+                        Label("設定…", systemImage: "gearshape")
+                        Spacer()
+                        Text("⌘,").foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
+                    }
+                    .kikimimiText(.label)
+                    .padding(12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(8)
             }
             .background(KikimimiColor.paper)
             .navigationSplitViewColumnWidth(min: 164, ideal: 180, max: 210)
@@ -58,13 +70,6 @@ struct MainWindowView: View {
                 case .upcoming: upcomingList
                 case .recordings: recordingList
                 case .chats: chatList
-                case .settings:
-                    VStack(alignment: .leading, spacing: 12) {
-                        Button { navigation.returnFromSettings() } label: { Label("作業に戻る", systemImage: "chevron.left") }
-                            .buttonStyle(KikimimiButtonStyle.text).padding(.leading, 8)
-                            .keyboardShortcut("[", modifiers: .command)
-                        SettingsPaneList(env: env, selected: $selectedPane)
-                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -72,34 +77,29 @@ struct MainWindowView: View {
             .navigationSplitViewColumnWidth(min: 274, ideal: 304, max: 356)
         } detail: {
             Group {
-                if navigation.section == .settings {
-                    SettingsPaneDetail(env: env, pane: SettingsPane(rawValue: selectedPane) ?? .recording)
-                        .modifier(SettingsRefresh(env: env))
-                } else {
-                    switch navigation.detail {
-                    case .event(let event):
-                        if let current = env.calendar.events.first(where: { $0.id == event.id }) {
-                            EventDetailView(env: env, event: current).id(event.id)
-                        } else {
-                            Text("予定が見つかりません").kikimimiText(.body)
-                        }
-                    case .prepare(let event):
-                        PrepareRecordingView(env: env, event: event).id(event?.id)
-                    case .setup:
-                        OnboardingPage(env: env)
-                    case .session(let ref), .conversation(let ref):
-                        if let session = sessions.first(where: { $0.ref == ref }) {
-                            SessionDetailView(env: env, session: session).id(navigation.detail)
-                        } else {
-                            if loaded {
-                                Text(listError ?? "録音が見つかりません").kikimimiText(.body)
-                            } else {
-                                ProgressView("録音を読み込んでいます")
-                            }
-                        }
-                    case nil:
-                        emptyDetail
+                switch navigation.detail {
+                case .event(let event):
+                    if let current = env.calendar.events.first(where: { $0.id == event.id }) {
+                        EventDetailView(env: env, event: current).id(event.id)
+                    } else {
+                        Text("予定が見つかりません").kikimimiText(.body)
                     }
+                case .prepare(let event):
+                    PrepareRecordingView(env: env, event: event).id(event?.id)
+                case .setup:
+                    OnboardingPage(env: env)
+                case .session(let ref), .conversation(let ref):
+                    if let session = sessions.first(where: { $0.ref == ref }) {
+                        SessionDetailView(env: env, session: session).id(navigation.detail)
+                    } else {
+                        if loaded {
+                            Text(listError ?? "録音が見つかりません").kikimimiText(.body)
+                        } else {
+                            ProgressView("録音を読み込んでいます")
+                        }
+                    }
+                case nil:
+                    emptyDetail
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -126,10 +126,8 @@ struct MainWindowView: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
-        .onChange(of: activeSessionRef, initial: true) { old, ref in
+        .onChange(of: activeSessionRef, initial: true) { _, ref in
             guard let ref else { return }
-            // A window opened again mid-recording to show settings (from the mini window) stays there
-            if old == ref, env.navigation.section == .settings { return }
             Task { await refresh(); env.navigation.showSession(ref) }
         }
     }
@@ -165,7 +163,6 @@ struct MainWindowView: View {
             } else {
                 Text("録音を選んでください").kikimimiText(.body)
             }
-        case .settings: EmptyView()
         }
     }
 
@@ -263,7 +260,7 @@ struct MainWindowView: View {
                 if !env.readiness.readiness.canRecord { setupPrompt }
                 if env.calendar.access != .authorized {
                     Text("カレンダーへのアクセスが必要です").kikimimiText(.body)
-                    Button("設定を開く") { env.navigation.showSettings(.calendar) }
+                    Button("設定を開く") { openSettings(.calendar) }
                         .buttonStyle(KikimimiButtonStyle.text)
                 } else if env.calendar.events.isEmpty {
                     Text("予定はありません").kikimimiText(.body)

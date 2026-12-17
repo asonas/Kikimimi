@@ -9,7 +9,7 @@ struct VocabularyPane: View {
     private var store: VocabularyStore { env.vocabulary }
 
     var body: some View {
-        SettingsPage("用語集", description: "人名や製品名、専門用語の正しい表記と、文字起こしで誤って書かれた表記を登録します。") {
+        SettingsPage(description: "人名や製品名、専門用語の正しい表記と、文字起こしで誤って書かれた表記を登録します。") {
             if let problem = store.problem {
                 Notice(tone: .danger, title: "用語集を変更できません", message: message(problem))
             }

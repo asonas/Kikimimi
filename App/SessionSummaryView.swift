@@ -3,6 +3,7 @@ import RecorderCore
 
 struct SessionSummaryView: View {
     let env: AppEnvironment
+    @Environment(\.openSettings) private var openSettings
     let ref: SessionRef
     let transcriptAvailable: Bool
     @State private var summary: String?
@@ -32,7 +33,7 @@ struct SessionSummaryView: View {
                 HStack(spacing: 12) {
                     Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                     if transcriptAvailable {
-                        Button("設定を開く") { env.navigation.showSettings(.summary) }
+                        Button("設定を開く") { openSettings(.summary) }
                             .buttonStyle(KikimimiButtonStyle.text).fixedSize()
                     }
                 }

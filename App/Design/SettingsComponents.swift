@@ -1,24 +1,23 @@
 import SwiftUI
 
 struct SettingsPage<Content: View>: View {
-    let title: String
     let description: String?
     @ViewBuilder let content: Content
-    init(_ title: String, description: String? = nil, @ViewBuilder content: () -> Content) {
-        self.title = title; self.description = description; self.content = content()
+    init(description: String? = nil, @ViewBuilder content: () -> Content) {
+        self.description = description
+        self.content = content()
     }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).kikimimiText(.title)
-                    if let description { Text(description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+                if let description {
+                    Text(description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
                 content
             }
             .frame(maxWidth: 792, alignment: .leading)
             .padding(.horizontal, 28).padding(.vertical, 24)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
         .foregroundStyle(KikimimiColor.ink)
         .background(KikimimiColor.surface)
@@ -36,7 +35,7 @@ struct SettingsSection<Content: View, Accessory: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 0) {
-                Text(title).kikimimiText(.heading)
+                Text(title).kikimimiText(.heading).accessibilityAddTraits(.isHeader)
                 accessory
             }
             VStack(alignment: .leading, spacing: 0) { content }
