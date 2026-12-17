@@ -17,8 +17,8 @@ struct ClaudeCodeCommand: Sendable, Equatable {
 ///
 /// Claude Code gets one tool, WebFetch, and nothing else: no shell, no files, no MCP servers, none of the user's settings,
 /// hooks, plugins, skills or CLAUDE.md, and no session left on disk. `--safe-mode` switches those off and keeps the sign-in
-/// that `--bare` would drop. It runs in an empty folder of its own. A page that cannot be read comes back bare, like a
-/// failed GET, whatever went wrong.
+/// that `--bare` would drop. It runs in an empty folder of its own. A page that cannot be read carries only the URL and
+/// a failure category, like a failed GET.
 public struct ClaudeCodeReader: ReferenceReading {
     /// The size the digest is asked to stay within, in characters. `ReferenceHTML.capped` holds it to the same bound as a
     /// plain GET's text, whatever the model writes.
@@ -74,8 +74,10 @@ public struct ClaudeCodeReader: ReferenceReading {
     }
 
     public func fetch(_ url: URL) async throws -> ReferencePage {
-        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return ReferencePage(url: url) }
         try Task.checkCancellation()
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+            return ReferencePage(url: url, failure: .unsupportedFormat)
+        }
         let outcome: Outcome
         do {
             try? FileManager.default.createDirectory(at: workingDirectory, withIntermediateDirectories: true)
@@ -87,13 +89,18 @@ public struct ClaudeCodeReader: ReferenceReading {
             throw CancellationError()
         } catch {
             try Task.checkCancellation()
-            outcome = .unread(error is ChildProcessError ? "\(error)" : "launch")
+            switch error as? ChildProcessError {
+            case .timedOut: outcome = .unread("timeout", .timedOut)
+            case .launchFailed: outcome = .unread("launch", .unavailable)
+            case .outputTooLarge: outcome = .unread("output too large", .tooLarge)
+            case nil: outcome = .unread("unknown")
+            }
         }
         switch outcome {
         case .read(let title, let digest): return ReferencePage(url: url, title: title, text: ReferenceHTML.capped(digest))
-        case .unread(let reason):
+        case .unread(let reason, let failure):
             Logger.references.info("Claude Code did not read a page: \(reason, privacy: .public) \(url.absoluteString, privacy: .private)")
-            return ReferencePage(url: url)
+            return ReferencePage(url: url, failure: failure)
         }
     }
 
@@ -135,11 +142,15 @@ public struct ClaudeCodeReader: ReferenceReading {
 
     enum Outcome: Equatable {
         case read(title: String?, digest: String)
-        case unread(String)
+        case unread(String, PageReadFailure = .unknown)
     }
 
     private struct Envelope: Decodable {
-        struct Digest: Decodable { var title: String?; var digest: String? }
+        struct Digest: Decodable {
+            var title: String?
+            var digest: String?
+            var failure: PageReadFailure?
+        }
         var isError: Bool?
         var structuredOutput: Digest?
     }
@@ -150,11 +161,17 @@ public struct ClaudeCodeReader: ReferenceReading {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         guard let envelope = try? decoder.decode(Envelope.self, from: output.stdout) else { return .unread("malformed") }
         guard envelope.isError != true else { return .unread("reported") }
-        // A page it could not read has no digest, and a title it made up for the error is not the page's
-        guard let digest = envelope.structuredOutput?.digest?.trimmingCharacters(in: .whitespacesAndNewlines), !digest.isEmpty else {
+        guard let page = envelope.structuredOutput else { return .unread("no digest") }
+        // Never show error prose as content. Only the app can say the reader is disabled or unavailable.
+        if let failure = page.failure {
+            guard page.digest == nil, failure != .disabled, failure != .unavailable else { return .unread("malformed") }
+            return .unread("no digest", failure)
+        }
+        // An older result may not include a failure category. A title alone is not evidence of a cause.
+        guard let digest = page.digest?.trimmingCharacters(in: .whitespacesAndNewlines), !digest.isEmpty else {
             return .unread("no digest")
         }
-        let title = envelope.structuredOutput?.title.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let title = page.title.map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         return .read(title: title?.isEmpty == false ? title : nil, digest: digest)
     }
 }
@@ -169,7 +186,11 @@ enum ClaudeCodePrompt {
 
     /// `digest` is null when the page could not be read, so a failure never reads as a page.
     static let schema = """
-        {"type":"object","properties":{"title":{"type":["string","null"]},"digest":{"type":["string","null"]}},"required":["title","digest"],"additionalProperties":false}
+        {"type":"object","properties":{
+            "title":{"type":["string","null"]},
+            "digest":{"type":["string","null"]},
+            "failure":{"type":["string","null"],"enum":["loginRequired","accessDenied","notFound","timedOut","unsupportedFormat","tooLarge","unknown",null]}
+        },"required":["title","digest","failure"],"additionalProperties":false}
         """
 
     static func user(url: URL) -> String {
@@ -177,7 +198,8 @@ enum ClaudeCodePrompt {
         次のURLのページを読み、タイトルと、本文の忠実な要約を返してください。
         - titleは、ページ自身のタイトルです。
         - digestは日本語で、\(ClaudeCodeReader.digestLimit)字以内にします。主張、手順、数値、固有名詞、コード、用語を落とさず、原文にないことを足しません。固有名詞、数値、コード、用語は原文のままにします。
-        - ページを読めなかった時は、digestをnullにします。読めなかった理由や推測は書きません。
+        - 読めた時はfailureをnullにします。ログイン画面しか出なかった時など、本文を読めなかった時はtitleとdigestをnullにします。
+        - 読めなかった時のfailureは、WebFetchで確認できた原因を1つ選びます。ログインが必要ならloginRequired、アクセス拒否はaccessDenied、ページが無い時はnotFound、時間切れはtimedOut、非対応の形式はunsupportedFormat、サイズ超過はtooLargeです。原因が分からない時は推測せずunknownにします。
         URL: \(url.absoluteString)
         """
     }

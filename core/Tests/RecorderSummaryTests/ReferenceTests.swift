@@ -1,4 +1,5 @@
 import Foundation
+import RecorderCore
 import Testing
 @testable import RecorderSummary
 
@@ -13,11 +14,12 @@ import Testing
     #expect(ReferenceHTML.decode(sjis, contentType: "text/html").contains("日本語"))
 }
 
-private func referenceTransport(status: Int = 200, type: String = "text/html", text: String = "<title>Title</title><p>Body</p>") -> ReferenceFetcher {
+private func referenceTransport(status: Int = 200, type: String = "text/html", text: String = "<title>Title</title><p>Body</p>",
+                                finalURL: URL? = nil) -> ReferenceFetcher {
     ReferenceFetcher { request in
         #expect(request.httpMethod == "GET")
         #expect(request.timeoutInterval == 15)
-        return ReferenceHTTPResponse(status: status, contentType: type, body: AsyncThrowingStream { continuation in
+        return ReferenceHTTPResponse(status: status, contentType: type, finalURL: finalURL, body: AsyncThrowingStream { continuation in
             continuation.yield(Data(text.utf8)); continuation.finish()
         })
     }
@@ -26,13 +28,42 @@ private func referenceTransport(status: Int = 200, type: String = "text/html", t
 @Test func referenceFetcherSuccessFailureAndLimits() async throws {
     let url = URL(string: "https://example.com")!
     #expect(try await referenceTransport().fetch(url) == ReferencePage(url: url, title: "Title", text: "Body"))
-    #expect(try await referenceTransport(status: 404).fetch(url) == ReferencePage(url: url))
-    #expect(try await referenceTransport(type: "application/pdf").fetch(url) == ReferencePage(url: url))
+    #expect(try await referenceTransport(type: "application/pdf").fetch(url) == ReferencePage(url: url, failure: .unsupportedFormat))
     #expect(try await referenceTransport(type: "text/plain", text: "plain").fetch(url).text == "plain")
-    #expect(try await referenceTransport(text: String(repeating: "a", count: 1_000_001)).fetch(url) == ReferencePage(url: url))
+    #expect(try await referenceTransport(text: String(repeating: "a", count: 1_000_001)).fetch(url) == ReferencePage(url: url, failure: .tooLarge))
+    #expect(try await referenceTransport(text: "<title>A</title>").fetch(url) == ReferencePage(url: url, failure: .unknown))
+    #expect(try await referenceTransport(type: "text/plain", text: " \n ").fetch(url) == ReferencePage(url: url, failure: .unknown))
     let urls = [url, url] + (1...12).map { URL(string: "https://example.com/\($0)")! }
     let pages = try await referenceTransport().fetch(urls)
     #expect(pages.map(\.url) == Array(([url] + Array(urls.dropFirst(2))).prefix(10)))
+}
+
+@Test(arguments: [
+    (401, PageReadFailure.loginRequired), (403, .accessDenied), (404, .notFound), (410, .notFound),
+    (408, .timedOut), (504, .timedOut), (500, .unknown),
+])
+func failedHTTPResponsesExplainTheFailureAndDiscardTheErrorPage(status: Int, failure: PageReadFailure) async throws {
+    let url = URL(string: "https://example.com/plan")!
+    #expect(try await referenceTransport(status: status).fetch(url) == ReferencePage(url: url, failure: failure))
+}
+
+@Test func aRedirectToSignInIsNotAReferenceButAnArticleAboutSigningInIs() async throws {
+    let article = URL(string: "https://example.com/plan")!
+    let signIn = URL(string: "https://example.com/users/sign_in?next=plan")!
+    let redirected = referenceTransport(text: "<title>ログイン</title><p>ログインしてください</p>", finalURL: signIn)
+    #expect(try await redirected.fetch(article) == ReferencePage(url: article, failure: .loginRequired))
+    let publicPage = referenceTransport(text: "<p>ログインしてください</p>", finalURL: URL(string: "https://example.com/help/login"))
+    #expect(try await publicPage.fetch(article).text == "ログインしてください")
+}
+
+@Test(arguments: [
+    (URLError.Code.timedOut, PageReadFailure.timedOut), (.dataLengthExceedsMaximum, .tooLarge),
+    (.userAuthenticationRequired, .loginRequired), (.cannotConnectToHost, .unknown),
+])
+func aNetworkErrorUsesOnlyTheKnownReason(code: URLError.Code, failure: PageReadFailure) async throws {
+    let url = URL(string: "https://example.com")!
+    let fetcher = ReferenceFetcher { _ in throw URLError(code) }
+    #expect(try await fetcher.fetch(url) == ReferencePage(url: url, failure: failure))
 }
 
 @Test func referenceCancellationPropagates() async {
