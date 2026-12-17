@@ -37,7 +37,7 @@ private struct CurrentPageReader: ReferenceReading {
     let current: @MainActor @Sendable () -> (any ReferenceReading)?
 
     func fetch(_ urls: [URL]) async throws -> [ReferencePage] {
-        guard let reader = await current() else { return urls.map { ReferencePage(url: $0) } }
+        guard let reader = await current() else { return urls.map { ReferencePage(url: $0, failure: .disabled) } }
         return try await reader.fetch(urls)
     }
 }

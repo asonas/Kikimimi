@@ -213,12 +213,19 @@ public final class LiveChat {
             for url in unread {
                 let page = read[url]
                 if let page, page.text != nil { pages[url] = page }
-                update(input.id) {
-                    $0.reply.apply(.toolEnded(id: Self.readStep(url), failure: page?.text == nil ? "読めませんでした" : nil), at: now())
-                }
+                let state: AgentToolCall.State = page?.text == nil ? .pageUnavailable(page?.failure ?? .unknown) : .done
+                update(input.id) { $0.reply.endTool(Self.readStep(url), state: state) }
             }
         }
-        return links.map { pages[$0] ?? read[$0] ?? ChatPage(url: $0) }
+        let supplied = links.map { pages[$0] ?? read[$0] ?? ChatPage(url: $0) }
+        // A cached page is still a source, even though this turn did not have to fetch it again.
+        update(input.id) { turn in
+            turn.reply.sources = supplied.compactMap { page in
+                guard page.text != nil else { return nil }
+                return AgentSource(title: page.title ?? "", url: page.url)
+            }
+        }
+        return supplied
     }
 
     /// The reply is complete. The turn leaves the open ones at once, so a stop or a disconnect that comes while its notes

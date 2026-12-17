@@ -93,12 +93,7 @@ public final class ClaudeCodeChat: LiveChatAgent, @unchecked Sendable {
     }
 
     public func read(_ urls: [URL]) async throws -> [ChatPage] {
-        guard let pages else { return urls.map { ChatPage(url: $0) } }
-        let read = try await pages.fetch(urls)
-        return urls.map { url in
-            read.first { $0.url.absoluteString == url.absoluteString }.map { ChatPage(url: url, title: $0.title, text: $0.text) }
-                ?? ChatPage(url: url)
-        }
+        try await LiveChatPages.read(urls, with: pages)
     }
 
     public func reply(to message: LiveChatMessage) -> AsyncThrowingStream<AgentEvent, any Error> {

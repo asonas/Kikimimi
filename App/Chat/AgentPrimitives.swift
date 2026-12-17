@@ -28,14 +28,13 @@ enum AgentReplySegment: Identifiable {
         for (index, block) in reply.blocks.enumerated() {
             switch block {
             case .thinking(let thinking):
-                // Sonnet often opens a thinking block and closes it at once with nothing in it: 「1秒考えました」 above
-                // most answers would say nothing
-                if thinking.text.isEmpty, let end = thinking.endedAt, end.timeIntervalSince(thinking.startedAt) < 1 {
-                    continue
-                }
+                // Keep progress visible, but don't leave a time-only line above a finished answer.
+                if thinking.text.isEmpty && thinking.endedAt != nil { continue }
                 segments.append(.thinking(index: index, thinking))
             case .text(let text): segments.append(.text(index: index, text))
             case .tool(let call):
+                // A permission request is transient. Its disappearance is not evidence the tool ran or was allowed.
+                if call.kind == .herdrPermission && call.state != .running { continue }
                 if case .tools(let calls)? = segments.last { segments[segments.count - 1] = .tools(calls + [call]) }
                 else { segments.append(.tools([call])) }
             }
@@ -209,121 +208,153 @@ struct AgentThinkingLine: View {
 
 // MARK: - Tool calls
 
-/// A run of tool calls under one header that folds them. Open while something is running or went wrong, and for a
-/// short run; a long run that has finished folds away, since what it did is rarely what the user came for.
+/// Completed operations can be inspected without hiding an outstanding request or a recovery step.
 struct AgentToolGroup: View {
     let calls: [AgentToolCall]
     let live: Bool
-    @State private var chosen: Bool?
+    let openHerdr: @MainActor () async -> Bool
 
-    private var defaultOpen: Bool {
-        calls.count <= 3 || calls.contains { call in
-            switch call.state { case .running, .failed: true; case .done: false }
+    private func summary(_ done: [AgentToolCall]) -> String {
+        if done.allSatisfy({ $0.kind == .keepMemo }) { return "メモを保存しました" }
+        if done.allSatisfy({ $0.kind == .keepURL }) { return "URLを保存しました" }
+        if done.allSatisfy({ $0.kind == .readPage || $0.kind == .herdrRead }) {
+            return "資料を\(done.count)件読みました"
         }
+        return "完了した操作 \(done.count)件"
     }
-    private var open: Bool { chosen ?? defaultOpen }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.easeOut(duration: 0.2)) { chosen = !open } } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 16)
-                        .accessibilityHidden(true)
-                    Text("操作 \(calls.count)件").kikimimiText(.small)
+        let done = calls.filter { $0.state == .done }
+        VStack(alignment: .leading, spacing: 8) {
+            if !done.isEmpty {
+                DisclosureGroup {
+                    ForEach(done) { AgentToolRow(call: $0, live: live) }
+                } label: {
+                    Text(summary(done)).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
-                .foregroundStyle(KikimimiColor.secondary)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("操作 \(calls.count)件").accessibilityHint(open ? "閉じる" : "開く")
-            if open {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(calls) { AgentToolRow(call: $0, live: live) }
+            let asking = calls.contains { $0.kind == .herdrPermission && $0.state == .running }
+            ForEach(calls.filter { $0.state != .done }) { call in
+                if call.kind == .herdrPermission {
+                    AgentPermissionRow(tool: AgentToolCall.displayName(call.target), openHerdr: openHerdr).id(call.target)
+                } else if case .pageUnavailable(let reason) = call.state {
+                    // Herdr may still recover the page. Don't ask the user to paste it while they can grant access.
+                    if !asking { AgentPageNotice(reason: reason, target: call.target) }
+                } else {
+                    AgentToolRow(call: call, live: live)
                 }
-                .agentAppears()
             }
         }
     }
 }
 
-/// An icon, a verb, and what it acted on.
-struct AgentToolRow: View {
-    let call: AgentToolCall
-    let live: Bool
+private struct AgentPermissionRow: View {
+    let tool: String
+    let openHerdr: @MainActor () async -> Bool
+    @State private var opening = false
+    @State private var failed = false
 
-    private var icon: String {
-        switch call.kind {
-        case .readPage: "doc.text"
-        case .keepMemo: "square.and.pencil"
-        case .keepURL: "link"
-        case .other: "wrench.and.screwdriver"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Herdr のタブで許可を待っています", systemImage: "hand.raised")
+                .kikimimiText(.label)
+            Text(tool).kikimimiText(.small).fixedSize(horizontal: false, vertical: true)
+            Button("Herdr で確認する") { opening = true }
+                .buttonStyle(KikimimiButtonStyle.compactSecondary)
+                .disabled(opening)
+                .accessibilityHint("タブを開きます。許可するかどうかは Herdr で選べます。")
+            if failed {
+                Text("タブを開けませんでした。Herdr で kikimimi-chat を確認してください。")
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(KikimimiColor.selected, in: RoundedRectangle(cornerRadius: 8))
+        .task(id: opening) {
+            guard opening else { return }
+            failed = !(await openHerdr())
+            opening = false
         }
     }
-    private var verb: String {
-        switch call.kind {
-        case .readPage: "ページを読む"
-        case .keepMemo: "メモに残す"
-        case .keepURL: "URLを残す"
-        case .other(let name): name
-        }
-    }
-    private var failureReason: String? {
-        if case .failed(let reason) = call.state { reason } else { nil }
-    }
-    private var failed: Bool { if case .failed = call.state { true } else { false } }
-    private var shown: String { AgentTarget.shown(call.target, kind: call.kind) }
-    private var stateLabel: String {
-        switch call.state {
-        case .running: live ? "実行中" : "完了していません"
-        case .done: "完了"
-        case .failed(let reason): reason.map { "失敗、\($0)" } ?? "失敗"
+}
+
+private struct AgentPageNotice: View {
+    let reason: PageReadFailure
+    let target: String
+
+    private var message: (title: String, next: String) {
+        switch reason {
+        case .loginRequired: ("ログインが必要です", "ブラウザで開き、必要な部分を貼り付けてください。")
+        case .accessDenied: ("アクセスが拒否されました", "ページの共有範囲を確認してください。")
+        case .notFound: ("ページが見つかりません", "URL が正しいか確認してください。")
+        case .timedOut: ("読み込みが時間切れになりました", "少し待ってから URL をもう一度送ってください。")
+        case .unsupportedFormat: ("この形式は読み取れません", "必要な部分をテキストで貼り付けてください。")
+        case .tooLarge: ("ページが大きすぎます", "必要な部分だけを貼り付けてください。")
+        case .unavailable: ("Claude Code を起動できません", "設定の「要約」でページの読み方を確認してください。")
+        case .disabled: ("URL の内容は取得していません", "取得するには設定の「要約」で「URLの内容を取得する」をオンにしてください。")
+        case .unknown: ("本文を読み取れませんでした", "ブラウザで開けるか確認してください。")
         }
     }
 
     var body: some View {
-        Group {
-            if let reason = failureReason {
-                // The reason follows the chip when the row has room, and goes under the row when it does not, so the
-                // chip is not cut to make way for it
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        lead
-                        AgentTargetChip(text: shown).fixedSize()
-                        reasonText(reason)
-                        Spacer(minLength: 0)
+        let info = reason == .disabled
+        VStack(alignment: .leading, spacing: 2) {
+            Label(message.title, systemImage: info ? "info.circle" : "exclamationmark.triangle")
+                .kikimimiText(.label).foregroundStyle(info ? KikimimiColor.ink : KikimimiColor.warning)
+            if let url = URL(string: target), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme) {
+                let address = AgentTarget.shown(target, kind: .readPage)
+                Link(destination: url) {
+                    HStack(spacing: 4) {
+                        Text(verbatim: address).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "arrow.up.right").font(.caption).accessibilityHidden(true)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) { lead; AgentTargetChip(text: shown); Spacer(minLength: 0) }
-                        reasonText(reason).padding(.leading, 24)
-                    }
+                    .kikimimiText(.small)
                 }
-            } else {
-                HStack(spacing: 8) { lead; AgentTargetChip(text: shown); Spacer(minLength: 0) }
+                .help("ブラウザで開く").accessibilityLabel("\(address) をブラウザで開く")
+            }
+            Text(message.next).kikimimiText(.small).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(info ? KikimimiColor.selected : KikimimiColor.warningBg, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+    }
+}
+
+private struct AgentToolRow: View {
+    let call: AgentToolCall
+    let live: Bool
+
+    private var action: (icon: String, verb: String) {
+        switch call.kind {
+        case .readPage: ("doc.text", "ページを読む")
+        case .herdrRead: ("doc.text", "Herdr で読む")
+        case .herdrPermission: ("hand.raised", "許可を確認する")
+        case .keepMemo: ("square.and.pencil", "メモに残す")
+        case .keepURL: ("link", "URLを残す")
+        case .other(let name): ("wrench.and.screwdriver", AgentToolCall.displayName(name))
+        }
+    }
+
+    var body: some View {
+        let shown = AgentTarget.shown(call.target, kind: call.kind)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 8) {
+                Image(systemName: action.icon).font(.system(size: 12)).frame(width: 16)
+                    .foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
+                Text(action.verb).kikimimiText(.small).layoutPriority(1)
+                AgentTargetChip(text: shown).help(shown)
+            }
+            switch call.state {
+            case .failed(let reason):
+                Text(reason ?? "完了しませんでした").kikimimiText(.small).foregroundStyle(KikimimiColor.warning)
+                    .padding(.leading, 24)
+            case .running:
+                Text(live ? "実行中" : "保存中").kikimimiText(.small).agentShimmer().padding(.leading, 24)
+            case .done, .pageUnavailable: EmptyView()
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(verb)、\(shown)、\(stateLabel)")
-    }
-
-    private var lead: some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 12))
-                .foregroundStyle(failed ? KikimimiColor.warning : KikimimiColor.secondary)
-                .frame(width: 16).accessibilityHidden(true)
-            verbText.fixedSize(horizontal: true, vertical: false)
-        }
-    }
-
-    private func reasonText(_ reason: String) -> some View {
-        Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.warning).lineLimit(1)
-    }
-
-    @ViewBuilder private var verbText: some View {
-        let text = Text(verb).kikimimiText(.small)
-        if failed { text.foregroundStyle(KikimimiColor.warning) }
-        else if call.state == .running, live { text.agentShimmer() }
-        else { text.foregroundStyle(KikimimiColor.ink) }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -334,7 +365,7 @@ enum AgentTarget {
         case .readPage, .keepURL:
             guard let url = URL(string: target), let host = url.host else { return target }
             return host + (url.path == "/" ? "" : url.path)
-        case .keepMemo, .other:
+        case .keepMemo, .other, .herdrRead, .herdrPermission:
             return target
         }
     }
@@ -356,20 +387,29 @@ struct AgentTargetChip: View {
 
 // MARK: - Answer
 
-/// The answer's text. Streamed text fades in a character at a time; once the turn is over it is drawn like every other
-/// answer in the app, so a list or a bold word reads as it was written.
+/// Preserve Markdown within each paragraph. Only the live chat distinguishes the lead from supporting details.
 struct AgentAnswerText: View {
     let id: UUID
     let text: String
     let streaming: Bool
     let reveal: StreamingReveal
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         if streaming {
             StreamingText(id: id, text: text, reveal: reveal).kikimimiText(.body)
                 .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
         } else {
-            MarkdownLinesView(markdown: text)
+            let paragraphs = text.replacingOccurrences(of: "\r\n", with: "\n")
+                .trimmingCharacters(in: .newlines).components(separatedBy: "\n\n")
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, paragraph in
+                    if !paragraph.isEmpty {
+                        MarkdownLinesView(markdown: paragraph)
+                            .foregroundStyle(index == 0 || contrast == .increased ? KikimimiColor.ink : KikimimiColor.secondary)
+                    }
+                }
+            }
         }
     }
 
@@ -379,46 +419,62 @@ struct AgentAnswerText: View {
     }
 }
 
-/// The pages the answer drew on, each a link to the page.
+/// One or two references remain a click away. Longer lists open in place, without growing every turn by default.
 struct AgentSourceChips: View {
-    let pages: [URL]
+    let sources: [AgentSource]
 
     var body: some View {
-        let labels = Self.labels(for: pages)
-        AgentFlow(spacing: 6) {
-            ForEach(Array(zip(pages, labels)), id: \.0) { url, label in
-                Link(destination: url) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "link").font(.system(size: 10)).accessibilityHidden(true)
-                        Text(label).font(.system(size: 12, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                    }
-                    .foregroundStyle(KikimimiColor.ink)
-                    .padding(.horizontal, 8).frame(height: 24)
-                    .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(KikimimiColor.line, lineWidth: 1) }
+        if sources.count > 2 {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 6) {
+                    rows(expanded: true)
                 }
-                .help(url.absoluteString)
-                .accessibilityLabel("参照したページ、\(label)")
+            } label: {
+                Text("出典 \(sources.count)件").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { rows(expanded: false) }
+                VStack(alignment: .leading, spacing: 6) { rows(expanded: false) }
             }
         }
     }
 
-    /// The host of each page; the host and path when another page has the same host, so two chips never read alike.
-    static func labels(for pages: [URL]) -> [String] {
-        let hosts = pages.map { $0.host ?? $0.absoluteString }
-        return zip(pages, hosts).map { url, host in
-            hosts.filter { $0 == host }.count > 1 ? AgentTarget.shown(url.absoluteString, kind: .readPage) : host
+    private func rows(expanded: Bool) -> some View {
+        ForEach(Array(sources.enumerated()), id: \.offset) { _, source in
+            if let url = source.url {
+                Link(destination: url) { label(source, expanded: expanded) }
+                    .help([source.title, url.absoluteString].filter { !$0.isEmpty }.joined(separator: "\n"))
+                    .accessibilityLabel("出典、\(source.title)、\(url.host ?? url.absoluteString)")
+            } else {
+                label(source, expanded: expanded).help(source.title)
+                    .accessibilityLabel("出典、\(source.title)")
+            }
         }
     }
 
-    /// The pages of the reply's finished reads, once each, in the order they were read.
-    static func pages(of reply: AgentReply) -> [URL] {
-        var seen: Set<URL> = []
-        return reply.blocks.compactMap { block -> URL? in
-            guard case .tool(let call) = block, call.kind == .readPage, call.state == .done,
-                  let url = URL(string: call.target), url.host != nil, seen.insert(url).inserted else { return nil }
-            return url
+    private func label(_ source: AgentSource, expanded: Bool) -> some View {
+        let host = source.url?.host
+        let sameHost = sources.filter { $0.url?.host == host }.count > 1
+        let address = source.url.map { AgentTarget.shown($0.absoluteString, kind: .readPage) }
+        let title = source.title.isEmpty ? (address ?? "") : source.title
+        let chip = sameHost && !expanded ? (address ?? title) : (host ?? title)
+        return HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Image(systemName: source.url == nil ? "doc.text" : "link")
+                .font(.system(size: 11)).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: expanded ? title : chip).lineLimit(expanded ? nil : 1).truncationMode(.middle)
+                if expanded, let url = source.url {
+                    Text(verbatim: url.absoluteString).foregroundStyle(KikimimiColor.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
         }
+        .font(KikimimiFont.small.font).foregroundStyle(KikimimiColor.ink)
+        .padding(.horizontal, 8).padding(.vertical, expanded ? 8 : 4)
+        .frame(maxWidth: expanded ? .infinity : nil, alignment: .leading)
+        .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(KikimimiColor.line, lineWidth: 1) }
     }
 }
 
@@ -429,36 +485,6 @@ enum AgentModelName {
         if id.hasPrefix("Herdr") { return id }
         let lowered = id.lowercased()
         return ["opus", "sonnet", "haiku"].first { lowered.contains($0) }?.capitalized ?? id
-    }
-}
-
-/// Chips that wrap onto the next line when the row is full.
-struct AgentFlow: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let arrangement = arrange(width: bounds.width, subviews: subviews)
-        for (subview, origin) in zip(subviews, arrangement.origins) {
-            subview.place(at: CGPoint(x: bounds.minX + origin.x, y: bounds.minY + origin.y), proposal: .unspecified)
-        }
-    }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, origins: [CGPoint]) {
-        var origins: [CGPoint] = []
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width { x = 0; y += rowHeight + spacing; rowHeight = 0 }
-            origins.append(CGPoint(x: x, y: y))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-            widest = max(widest, x - spacing)
-        }
-        return (CGSize(width: widest, height: y + rowHeight), origins)
     }
 }
 

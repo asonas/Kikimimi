@@ -24,6 +24,13 @@ private func exchange(answering input: LiveChatInput) -> LiveChatExchange {
                      keptInput: true, model: "claude-sonnet")
 }
 
+@Test func failureHintsAreForDisplayOnlyAndLeaveThePageOnDiskUnchanged() throws {
+    let url = URL(string: "https://example.com/closed")!
+    let stored = try JSONEncoder().encode(ChatPage(url: url, failure: .loginRequired))
+    #expect(try JSONDecoder().decode(ChatPage.self, from: stored) == ChatPage(url: url))
+    #expect(try JSONSerialization.jsonObject(with: stored) as? [String: String] == ["url": url.absoluteString])
+}
+
 @Test func theLiveChatIsWrittenWhileTheRecordingHoldsItsLease() async throws {
     let (store, ref, lease, root) = try await recording()
     defer { lease.release(); try? FileManager.default.removeItem(at: root) }

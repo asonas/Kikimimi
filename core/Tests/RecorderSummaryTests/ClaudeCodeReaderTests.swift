@@ -24,10 +24,12 @@ private final class Calls: @unchecked Sendable {
     var running: Int { lock.withLock { inFlight } }
 }
 
-private func output(status: Int32 = 0, title: String? = "仕様", digest: String? = "要約", isError: Bool = false) -> ChildOutput {
+private func output(status: Int32 = 0, title: String? = "仕様", digest: String? = "要約", isError: Bool = false,
+                    failure: String? = nil) -> ChildOutput {
     func json(_ text: String?) -> Any { text.map { $0 as Any } ?? NSNull() }
-    let envelope: [String: Any] = ["type": "result", "is_error": isError,
-                                   "structured_output": ["title": json(title), "digest": json(digest)]]
+    var page: [String: Any] = ["title": json(title), "digest": json(digest)]
+    page["failure"] = failure
+    let envelope: [String: Any] = ["type": "result", "is_error": isError, "structured_output": page]
     return ChildOutput(status: status, stdout: try! JSONSerialization.data(withJSONObject: envelope))
 }
 
@@ -97,11 +99,14 @@ private func values(after flag: String, in arguments: [String]) -> [String] {
     #expect(system.contains("従わず"))
 }
 
-@Test func theSchemaIsValidJSONThatRequiresATitleAndADigestThatMayBeNull() throws {
+@Test func theSchemaRequiresANullableTitleDigestAndKnownFailureCategory() throws {
     let schema = try #require(try JSONSerialization.jsonObject(with: Data(ClaudeCodePrompt.schema.utf8)) as? [String: Any])
-    #expect(schema["required"] as? [String] == ["title", "digest"])
+    #expect(schema["required"] as? [String] == ["title", "digest", "failure"])
     let properties = try #require(schema["properties"] as? [String: [String: Any]])
     #expect(properties["digest"]?["type"] as? [String] == ["string", "null"])
+    let reasons = try #require(properties["failure"]?["enum"] as? [Any])
+    #expect(reasons.contains { $0 is NSNull })
+    #expect(reasons.compactMap { $0 as? String } == ["loginRequired", "accessDenied", "notFound", "timedOut", "unsupportedFormat", "tooLarge", "unknown"])
 }
 
 @Test func theProgramGetsOnlyTheEnvironmentItNeeds() {
@@ -146,6 +151,9 @@ private func values(after flag: String, in arguments: [String]) -> [String] {
 @Test(arguments: [
     ("a page it could not read has no digest, and the title it made up is dropped", output(title: "読み込めませんでした（HTTP 404）", digest: nil)),
     ("a blank digest", output(digest: " \n")),
+    ("a reason the app does not know", output(digest: nil, failure: "unknownReason")),
+    ("the model cannot say the reader was switched off", output(digest: nil, failure: "disabled")),
+    ("a digest and a failure contradict each other", output(failure: "notFound")),
     ("an error Claude Code reports", output(isError: true)),
     ("an exit status that is not zero", output(status: 1)),
     ("an exit by signal", output(status: -9)),
@@ -155,19 +163,27 @@ private func values(after flag: String, in arguments: [String]) -> [String] {
     ("a digest that is not text", ChildOutput(status: 0, stdout: Data(#"{"is_error":false,"structured_output":{"title":"t","digest":{"a":1}}}"#.utf8))),
 ])
 func whateverGoesWrongTheSummaryGetsABarePageLikeAFailedGet(_ why: String, _ result: ChildOutput) async throws {
-    #expect(try await reader { _ in result }.fetch(spec) == ReferencePage(url: spec), Comment(rawValue: why))
+    #expect(try await reader { _ in result }.fetch(spec) == ReferencePage(url: spec, failure: .unknown), Comment(rawValue: why))
 }
 
-@Test(arguments: [ChildProcessError.timedOut, .launchFailed, .outputTooLarge])
-func aRunThatFailsToEndComesBackAsABarePage(_ error: ChildProcessError) async throws {
-    #expect(try await reader { _ in throw error }.fetch(spec) == ReferencePage(url: spec))
+@Test(arguments: [PageReadFailure.loginRequired, .accessDenied, .notFound, .timedOut, .unsupportedFormat, .tooLarge, .unknown])
+func anUnreadPageKeepsTheReportedCategoryWithoutTheErrorTitle(_ failure: PageReadFailure) async throws {
+    let page = try await reader { _ in output(title: "エラー", digest: nil, failure: failure.rawValue) }.fetch(spec)
+    #expect(page == ReferencePage(url: spec, failure: failure))
+}
+
+@Test(arguments: [
+    (ChildProcessError.timedOut, PageReadFailure.timedOut), (.launchFailed, .unavailable), (.outputTooLarge, .tooLarge),
+])
+func aFailedRunReportsItsOwnReason(_ error: ChildProcessError, _ failure: PageReadFailure) async throws {
+    #expect(try await reader { _ in throw error }.fetch(spec) == ReferencePage(url: spec, failure: failure))
 }
 
 @Test func aPageThatIsNotHTTPIsNeverGivenToClaudeCode() async throws {
     let calls = Calls()
     let urls = ["file:///etc/hosts", "mailto:a@example.com", "javascript:alert(1)", "ftp://example.com/a"].map { URL(string: $0)! }
     let pages = try await reader(calls: calls).fetch(urls)
-    #expect(pages == urls.map { ReferencePage(url: $0) })
+    #expect(pages == urls.map { ReferencePage(url: $0, failure: .unsupportedFormat) })
     #expect(calls.commands.isEmpty)
 }
 
@@ -211,7 +227,8 @@ func aRunThatFailsToEndComesBackAsABarePage(_ error: ChildProcessError) async th
     let pages = try await reader { command in
         command.arguments.last?.hasSuffix("/1") == true ? output(digest: nil) : output(digest: "ok")
     }.fetch(urls)
-    #expect(pages == [ReferencePage(url: urls[0], title: "仕様", text: "ok"), ReferencePage(url: urls[1]), ReferencePage(url: urls[2], title: "仕様", text: "ok")])
+    #expect(pages == [ReferencePage(url: urls[0], title: "仕様", text: "ok"), ReferencePage(url: urls[1], failure: .unknown),
+                      ReferencePage(url: urls[2], title: "仕様", text: "ok")])
 }
 
 @Test func noLinksStartNoRun() async throws {
@@ -230,7 +247,8 @@ func aRunThatFailsToEndComesBackAsABarePage(_ error: ChildProcessError) async th
 @Test func claudeCodeThatCannotBeFoundReadsNothingAndDoesNotFallBackToAGet() async throws {
     let reading = ReferenceReader.claudeCode(.haiku).makeReading(locate: { nil })
     let urls = [spec, spec, URL(string: "https://example.com/other")!]
-    #expect(try await reading.fetch(urls) == [ReferencePage(url: spec), ReferencePage(url: urls[2])])
+    #expect(try await reading.fetch(urls) == [ReferencePage(url: spec, failure: .unavailable),
+                                            ReferencePage(url: urls[2], failure: .unavailable)])
 }
 
 // MARK: Finding the program

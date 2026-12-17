@@ -43,8 +43,8 @@ func thought(seconds: Double, ago: Double, text: String = "") -> AgentBlock {
 
 /// A turn the agent answered: the input went at `ago` seconds ago, and the answer came `took` seconds later.
 func answered(_ text: String, ago: Double, took: Double = 4, blocks: [AgentBlock], model: String = "claude-sonnet-4-5-20250929",
-              basis: Double? = nil) -> LiveChatTurn {
-    LiveChatTurn(input: typed(text, ago: ago), phase: .finished, reply: AgentReply(blocks: blocks, model: model),
+              basis: Double? = nil, sources: [AgentSource] = []) -> LiveChatTurn {
+    LiveChatTurn(input: typed(text, ago: ago), phase: .finished, reply: AgentReply(blocks: blocks, model: model, sources: sources),
                  sentAt: now.addingTimeInterval(-ago), finishedAt: now.addingTimeInterval(-ago + took), basis: basis)
 }
 
@@ -55,7 +55,7 @@ func pending(_ text: String, ago: Double, sentAgo: Double? = nil, phase: LiveCha
 }
 
 let kinariQuestion = "さっき出てきた「kinari」は何の名前ですか。"
-let kinariAnswer = "相手の会社のデザインシステムの名前です。00:07:40 ごろに「kinari を去年の秋に入れた」と話しています。"
+let kinariAnswer = "相手の会社のデザインシステムの名前です。\n\n去年の秋に導入したと話しています。"
 let tokensURL = "https://docs.example.com/design-system/tokens"
 let wikiURL = "https://intra.example.net/wiki/kinari/overview"
 
@@ -90,8 +90,35 @@ let scenarios: [Scenario] = [
         pending("\(tokensURL) の色の決め方を教えて。\n\(wikiURL) も", ago: 8, sentAgo: 7.5, phase: .reading, blocks: [
             tool("t1", .readPage, tokensURL, .running),
             tool("t2", .keepURL, tokensURL),
-            tool("t3", .readPage, wikiURL, .failed("読み込めませんでした")),
+            tool("t3", .readPage, wikiURL, .pageUnavailable(.timedOut)),
         ]),
+    ]),
+    Scenario(name: "login", turns: [
+        answered("この記事だと、見積もりの期限はいつ？\n\(wikiURL)", ago: 30, blocks: [
+            tool("url", .keepURL, wikiURL), tool("read", .readPage, wikiURL, .pageUnavailable(.loginRequired)),
+            .text("会話では **来週の火曜** が期限です。\n\n記事にも同じ日付が書かれているかは未確認です。"),
+        ], basis: 721),
+    ]),
+    Scenario(name: "permission", turns: [
+        pending("esa の記事にある見積もりの条件を教えて。\n\(wikiURL)", ago: 15, sentAgo: 14, blocks: [
+            tool("url", .keepURL, wikiURL), tool("read", .readPage, wikiURL, .pageUnavailable(.loginRequired)),
+            tool("ask", .herdrPermission, "mcp__esa__read_post", .running),
+        ]),
+    ]),
+    Scenario(name: "sources", turns: [
+        answered("来週の打ち合わせまでに何を用意する？", ago: 32, blocks: [
+            tool("h1", .herdrRead, "見積もりの前提"), tool("h2", .herdrRead, "打ち合わせメモ"),
+            .text("**見積もりと配色案** を用意します。\n\n- 見積もりは火曜までに先方へ送ります。\n- 配色案は背景色を2色に絞って、当日見せます。"),
+        ], model: "Herdr（opus）", basis: 722, sources: [
+            AgentSource(title: "見積もりの前提", url: URL(string: wikiURL)), AgentSource(title: "打ち合わせメモ", url: nil)
+        ]),
+    ]),
+    Scenario(name: "many-sources", turns: [
+        answered("配色のルールを教えて。", ago: 35, blocks: [
+            .text("色には用途ごとに名前を付けます。\n\n背景には surface と paper、文字には ink を使います。"),
+        ], sources: [AgentSource(title: "配色の決め方", url: URL(string: tokensURL)),
+                     AgentSource(title: "デザインシステム", url: URL(string: wikiURL)),
+                     AgentSource(title: "前回の打ち合わせメモ", url: nil)]),
     ]),
     Scenario(name: "tools-folded", turns: [
         answered("この3つのページをメモして、違いを教えて。", ago: 40, took: 9, blocks: [
@@ -99,7 +126,10 @@ let scenarios: [Scenario] = [
             tool("a3", .keepURL, tokensURL), tool("a4", .keepURL, "https://docs.example.com/design-system/spacing"),
             tool("a5", .other("WebSearch"), "kinari design system color tokens"),
             .text("色は意味ごとに名前が付いていて、余白は4の倍数で決まっています。"),
-        ], basis: 702),
+        ], basis: 702, sources: [
+            AgentSource(title: "色", url: URL(string: tokensURL)),
+            AgentSource(title: "余白", url: URL(string: "https://docs.example.com/design-system/spacing"))
+        ]),
     ]),
     Scenario(name: "streaming", turns: [
         pending("\(tokensURL) の色の決め方を教えて。", ago: 9, sentAgo: 8.5, blocks: [
@@ -110,7 +140,7 @@ let scenarios: [Scenario] = [
     Scenario(name: "kept-memo", turns: [
         answered("ポートフォリオの3枚目を見せる", ago: 90, took: 3,
                  // As Sonnet sends it: an empty thinking block closed at once, the answer, then the memo the app keeps
-                 blocks: [thought(seconds: 0.2, ago: 89), .text("ポートフォリオの3枚目を見せる、と受け取りました。00:12:24 の役割の話につながります。"),
+                 blocks: [thought(seconds: 0.2, ago: 89), .text("ポートフォリオの3枚目ですね。\n\nチームでの役割の話につながります。"),
                           tool("k1", .keepMemo, "ポートフォリオの3枚目を見せる")],
                  basis: 750),
     ]),
@@ -207,7 +237,7 @@ struct ColumnHarness: View {
     var body: some View {
         LiveChatColumn(state: scenario.state, subtitle: "Claude Code", turns: scenario.turns,
                        seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft,
-                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}) {
+                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}, openHerdr: { false }) {
             if scenario.unsaved { StandInUnsavedNotes() }
         }
         .environment(\.agentReducedMotion, scenario.reducedMotion ? true : nil)
@@ -312,6 +342,10 @@ struct WindowHarness: View {
 // MARK: - Run
 
 _ = NSApplication.shared
+for state in [AgentToolCall.State.done, .failed(nil)] {
+    let reply = AgentReply(blocks: [tool("asked", .herdrPermission, "mcp__esa__read_post", state)])
+    check(AgentReplySegment.segments(of: reply).isEmpty, "a closed request leaves no permission button")
+}
 let settle = 0.6
 for (schemeName, scheme) in schemes {
     for scenario in scenarios {
@@ -368,7 +402,7 @@ struct StagedColumn: View {
     var body: some View {
         LiveChatColumn(state: .ready, subtitle: "Claude Code", turns: stage.turns,
                        seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft,
-                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}) { EmptyView() }
+                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}, openHerdr: { false }) { EmptyView() }
             .frame(width: columnSize.width, height: columnSize.height)
     }
 }

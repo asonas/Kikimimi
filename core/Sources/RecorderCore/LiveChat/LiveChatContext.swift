@@ -2,7 +2,7 @@ import Foundation
 
 /// The chat's agent side. Reading pages and answering both leave the machine.
 public protocol LiveChatAgent: AnyObject, Sendable {
-    /// One page per URL, in order. A page that cannot be read comes back with its URL only; only cancellation throws.
+    /// One page per URL, in order. An unread page has no text and may include a reason. Only cancellation throws.
     func read(_ urls: [URL]) async throws -> [ChatPage]
     /// Sends one message and streams the reply, ending with `.finished` unless it fails. Cancelling the task that consumes
     /// the stream stops the reply; the agent keeps what it was given and goes on with the next message.

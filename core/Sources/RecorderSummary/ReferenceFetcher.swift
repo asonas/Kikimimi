@@ -1,22 +1,28 @@
 import Foundation
 import CoreFoundation
+import RecorderCore
 
 public struct ReferencePage: Sendable, Equatable {
     public let url: URL
     public let title: String?
     public let text: String?
-    public init(url: URL, title: String? = nil, text: String? = nil) {
+    /// A reason for the live chat to show. Never part of the page content sent to a model.
+    public let failure: PageReadFailure?
+    public init(url: URL, title: String? = nil, text: String? = nil, failure: PageReadFailure? = nil) {
         self.url = url; self.title = title; self.text = text
+        self.failure = text == nil ? failure : nil
     }
 }
 
 public struct ReferenceHTTPResponse: Sendable {
     public let status: Int
     public let contentType: String
+    public let finalURL: URL?
     public let body: AsyncThrowingStream<Data, any Error>
     public let cancel: @Sendable () -> Void
-    public init(status: Int, contentType: String, body: AsyncThrowingStream<Data, any Error>, cancel: @escaping @Sendable () -> Void = {}) {
-        self.status = status; self.contentType = contentType; self.body = body; self.cancel = cancel
+    public init(status: Int, contentType: String, finalURL: URL? = nil, body: AsyncThrowingStream<Data, any Error>,
+                cancel: @escaping @Sendable () -> Void = {}) {
+        self.status = status; self.contentType = contentType; self.finalURL = finalURL; self.body = body; self.cancel = cancel
     }
 }
 
@@ -24,8 +30,20 @@ public struct ReferenceHTTPResponse: Sendable {
 /// both callers ask this and neither names a reader.
 public protocol ReferenceReading: Sendable {
     /// One page for each distinct URL, in order of first appearance, at most `ReferenceURLs.limit`. A page that cannot be
-    /// read comes back with its URL only. Only cancellation throws.
+    /// read comes back with its URL and a failure reason. Only cancellation throws.
     func fetch(_ urls: [URL]) async throws -> [ReferencePage]
+}
+
+/// Both live chat hosts receive one result per input link, in order, including why a page has no text.
+enum LiveChatPages {
+    static func read(_ urls: [URL], with reader: (any ReferenceReading)?) async throws -> [ChatPage] {
+        guard let reader else { return urls.map { ChatPage(url: $0, failure: .disabled) } }
+        let read = try await reader.fetch(urls)
+        return urls.map { url in
+            let page = read.first { $0.url.absoluteString == url.absoluteString }
+            return ChatPage(url: url, title: page?.title, text: page?.text, failure: page?.failure)
+        }
+    }
 }
 
 public enum ReferenceURLs {
@@ -66,7 +84,7 @@ public struct ReferenceFetcher: ReferenceReading {
             }
             continuation.onTermination = { _ in reader.cancel() }
             return ReferenceHTTPResponse(status: response.statusCode, contentType: response.value(forHTTPHeaderField: "Content-Type") ?? "",
-                                         body: body, cancel: { reader.cancel() })
+                                         finalURL: response.url, body: body, cancel: { reader.cancel() })
         }
     }
 
@@ -82,30 +100,55 @@ public struct ReferenceFetcher: ReferenceReading {
     public func fetch(_ url: URL) async throws -> ReferencePage {
         do {
             try Task.checkCancellation()
-            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return ReferencePage(url: url) }
+            guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else {
+                return ReferencePage(url: url, failure: .unsupportedFormat)
+            }
             var request = URLRequest(url: url, timeoutInterval: 15)
             request.httpMethod = "GET"
             let response = try await transport(request)
             defer { response.cancel() }
             return try await withTaskCancellationHandler {
+                try Task.checkCancellation()
+                switch response.status {
+                case 200..<300: break
+                case 401: return ReferencePage(url: url, failure: .loginRequired)
+                case 403: return ReferencePage(url: url, failure: .accessDenied)
+                case 404, 410: return ReferencePage(url: url, failure: .notFound)
+                case 408, 504: return ReferencePage(url: url, failure: .timedOut)
+                default: return ReferencePage(url: url, failure: .unknown)
+                }
                 let mime = response.contentType.components(separatedBy: ";")[0].trimmingCharacters(in: .whitespaces).lowercased()
-                guard (200..<300).contains(response.status), ["text/html", "text/plain"].contains(mime) else { return ReferencePage(url: url) }
+                guard ["text/html", "text/plain"].contains(mime) else { return ReferencePage(url: url, failure: .unsupportedFormat) }
+                // A sign-in redirect often ends with HTTP 200. Don't pass that screen off as the requested article.
+                if mime == "text/html", let path = response.finalURL?.path.lowercased(), path != url.path.lowercased(),
+                   ["/login", "/signin", "/sign-in", "/sign_in", "/users/sign_in"].contains(path) {
+                    return ReferencePage(url: url, failure: .loginRequired)
+                }
                 var data = Data()
                 for try await chunk in response.body {
                     try Task.checkCancellation()
-                    guard chunk.count <= 1_000_000 - data.count else { return ReferencePage(url: url) }
+                    guard chunk.count <= 1_000_000 - data.count else { return ReferencePage(url: url, failure: .tooLarge) }
                     data.append(chunk)
                 }
                 try Task.checkCancellation()
                 let source = ReferenceHTML.decode(data, contentType: response.contentType)
-                if mime == "text/plain" { return ReferencePage(url: url, text: ReferenceHTML.capped(source)) }
-                let extracted = ReferenceHTML.extract(source)
-                return ReferencePage(url: url, title: extracted.title, text: extracted.text)
+                if mime == "text/plain" {
+                    guard !source.allSatisfy(\.isWhitespace) else { return ReferencePage(url: url, failure: .unknown) }
+                    return ReferencePage(url: url, text: ReferenceHTML.capped(source))
+                }
+                let page = ReferenceHTML.extract(source)
+                guard !page.text.isEmpty else { return ReferencePage(url: url, failure: .unknown) }
+                return ReferencePage(url: url, title: page.title, text: page.text)
             } onCancel: { response.cancel() }
         } catch is CancellationError { throw CancellationError() }
         catch {
             try Task.checkCancellation()
-            return ReferencePage(url: url)
+            switch (error as? URLError)?.code {
+            case .timedOut: return ReferencePage(url: url, failure: .timedOut)
+            case .userAuthenticationRequired: return ReferencePage(url: url, failure: .loginRequired)
+            case .dataLengthExceedsMaximum: return ReferencePage(url: url, failure: .tooLarge)
+            default: return ReferencePage(url: url, failure: .unknown)
+            }
         }
     }
 }

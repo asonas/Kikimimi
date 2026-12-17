@@ -383,6 +383,13 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(rig.chat.turns.map(\.reply.answer) == ["一つ目の回答", "二つ目の回答"])
 }
 
+@Test func permissionPromptsNameTheActionAndKeepUnknownToolsIdentifiable() {
+    #expect(AgentToolCall.displayName("mcp__esa__read_post") == "esa の記事を読む")
+    #expect(AgentToolCall.displayName("mcp__qmd__search") == "Obsidian を探す")
+    #expect(AgentToolCall.displayName("mcp__docs__list_pages") == "docs: list_pages")
+    #expect(AgentToolCall.displayName("Bash") == "Bash")
+}
+
 @Test @MainActor func aPageIsReadOncePerRecordingAndOneThatCouldNotBeReadIsTriedAgain() async throws {
     let rig = try await Rig(); defer { rig.cleanUp() }
     rig.agents.unreadable = [gone]
@@ -394,7 +401,8 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(first.pages == [ChatPage(url: spec, title: "題", text: "本文 spec"), ChatPage(url: gone)])
     let reads = steps(rig.turn(0)).filter { $0.kind == .readPage }
     #expect(reads.map(\.target) == [spec.absoluteString, gone.absoluteString])
-    #expect(reads.map(\.state) == [.done, .failed("読めませんでした")])
+    #expect(reads.map(\.state) == [.done, .pageUnavailable(.unknown)])
+    #expect(rig.turn(0).reply.sources == [AgentSource(title: "題", url: spec)])
     rig.agent.answer("読みました", call: 0, keeping: false)
     await waitUntil { rig.turn(0).phase == .finished }
 
@@ -404,10 +412,32 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     #expect(rig.agent.reads == [[spec, gone], [gone]])
     #expect(rig.agent.messages.last?.pages == [ChatPage(url: spec, title: "題", text: "本文 spec"), ChatPage(url: gone)])
     #expect(steps(rig.turn(1)).filter { $0.kind == .readPage }.map(\.target) == [gone.absoluteString])
+    #expect(rig.turn(1).reply.sources == [AgentSource(title: "題", url: spec)])
     rig.agent.answer("はい", call: 1, keeping: false)
     await rig.chat.settle()
     guard case .exchange(let exchange) = try await rig.records().last else { Issue.record("no exchange"); return }
     #expect(exchange.pages == [ChatPage(url: spec, title: "題", text: "本文 spec"), ChatPage(url: gone)])
+}
+
+@Test @MainActor func aHerdrSourceResolvesOnlyTheMatchingReadAndStaysOutOfTheAnswerAndNotes() async throws {
+    let rig = try await Rig(); defer { rig.cleanUp() }
+    rig.agents.unreadable = [spec, gone]
+    rig.send("\(spec) と \(gone) の違いは？")
+    await waitUntil { rig.agents.made.first?.messages.count == 1 }
+    let read = AgentSource(title: "仕様書", url: spec)
+    rig.agent.emit(.source(read), call: 0)
+    rig.agent.emit(.source(AgentSource(title: "別の題", url: spec)), call: 0)
+    rig.agent.answer("一方は仕様書です。", call: 0, keeping: false)
+    await rig.chat.settle()
+    let turn = rig.turn(0)
+    #expect(turn.reply.sources == [read])
+    #expect(steps(turn).filter { $0.kind == .herdrRead }.map(\.target) == ["仕様書"])
+    #expect(steps(turn).filter { $0.kind == .readPage }.map(\.target) == [gone.absoluteString])
+    #expect(rig.notes.urls == [spec, gone])
+    #expect(rig.notes.memos.isEmpty)
+    guard case .exchange(let saved) = try await rig.records().last else { Issue.record("no exchange"); return }
+    #expect(saved.answer == "一方は仕様書です。")
+    #expect(saved.pages.allSatisfy { $0.text == nil })
 }
 
 @Test @MainActor func aMessageCarriesTheRecordingWithThisRecordingsExchanges() async throws {

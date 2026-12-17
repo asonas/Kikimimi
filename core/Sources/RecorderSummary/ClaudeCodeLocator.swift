@@ -35,6 +35,6 @@ extension ReferenceReader {
 struct UnreadReferences: ReferenceReading {
     func fetch(_ urls: [URL]) async throws -> [ReferencePage] {
         try Task.checkCancellation()
-        return ReferenceURLs.distinct(urls).map { ReferencePage(url: $0) }
+        return ReferenceURLs.distinct(urls).map { ReferencePage(url: $0, failure: .unavailable) }
     }
 }

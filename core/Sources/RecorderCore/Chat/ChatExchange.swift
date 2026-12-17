@@ -1,14 +1,23 @@
 import Foundation
 
+/// Only the live chat uses the reason, to explain what the person can do about an unread link.
+public enum PageReadFailure: String, Sendable, Codable {
+    case loginRequired, accessDenied, notFound, timedOut, unsupportedFormat, tooLarge, unavailable, disabled, unknown
+}
+
 /// A URL the user pasted in a question. `text` nil: the page was not fetched (setting off, failure, not html or plain
 /// text); the URL itself was still sent.
 public struct ChatPage: Sendable, Equatable, Codable {
     public let url: URL
     public let title: String?
     public let text: String?
+    /// For the current turn only. Keep the existing page format on disk.
+    public private(set) var failure: PageReadFailure? = nil
+    private enum CodingKeys: CodingKey { case url, title, text }
 
-    public init(url: URL, title: String? = nil, text: String? = nil) {
+    public init(url: URL, title: String? = nil, text: String? = nil, failure: PageReadFailure? = nil) {
         self.url = url; self.title = title; self.text = text
+        self.failure = text == nil ? failure : nil
     }
 }
 
