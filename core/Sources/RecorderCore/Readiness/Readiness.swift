@@ -90,7 +90,7 @@ public final class ReadinessModel {
     private let relaunch: @MainActor () -> Void
     private let preflightAtLaunch: Bool
     private var requestedScreenBefore: Bool
-    private var refreshing = false
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     public init(probe: any PermissionProbe, devices: any InputDeviceCatalog, mic: @escaping @MainActor () -> MicPreference?,
                 requestedScreenBefore: Bool, relaunch: @escaping @MainActor () -> Void) {
         self.probe = probe
@@ -104,14 +104,18 @@ public final class ReadinessModel {
             mic: probe.micStatus(), micDevice: .notChosen)
     }
     public func refresh() async {
-        guard !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
-        let now = probe.screenPreflight()
-        let result = now ? await probe.screenProbe() : nil
-        readiness = Readiness(screen: .derive(preflightAtLaunch: preflightAtLaunch,
-            preflightNow: now, requestedBefore: requestedScreenBefore, probe: result),
-            mic: probe.micStatus(), micDevice: .resolve(mic(), available: (try? devices.inputDevices()) ?? []))
+        // A start from the menu must wait for a probe already running in the main window.
+        if let refreshTask { await refreshTask.value; return }
+        let task = Task {
+            defer { refreshTask = nil }
+            let now = probe.screenPreflight()
+            let result = now ? await probe.screenProbe() : nil
+            readiness = Readiness(screen: .derive(preflightAtLaunch: preflightAtLaunch,
+                preflightNow: now, requestedBefore: requestedScreenBefore, probe: result),
+                mic: probe.micStatus(), micDevice: .resolve(mic(), available: (try? devices.inputDevices()) ?? []))
+        }
+        refreshTask = task
+        await task.value
     }
     // The Setup action persists the flag through SettingsStore before invoking the OS request.
     public func requestScreenCapture() {

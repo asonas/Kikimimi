@@ -137,6 +137,8 @@ func aModelThisBuildDoesNotKnowBecomesThatRolesDefaultAndKeepsTheOtherSettings(l
 
 // PermissionProbe's synchronous methods may be called from any thread.
 private final class SetupProbe: PermissionProbe, @unchecked Sendable {
+    private let wait: @Sendable () async -> Void
+    init(wait: @escaping @Sendable () async -> Void = {}) { self.wait = wait }
     private let lock = NSLock()
     private var granted = false
     private var probeCalls = 0
@@ -145,6 +147,7 @@ private final class SetupProbe: PermissionProbe, @unchecked Sendable {
     func screenPreflight() -> Bool { lock.withLock { granted } }
     func screenProbe() async -> ScreenCaptureAccess.Probe {
         lock.withLock { probeCalls += 1 }
+        await wait()
         return .failed(code: -42)
     }
     func requestScreen() { lock.withLock { requests += 1; granted = true } }
@@ -155,6 +158,21 @@ private final class SetupProbe: PermissionProbe, @unchecked Sendable {
 
 private struct EmptySetupDevices: InputDeviceCatalog {
     func inputDevices() throws -> [InputDeviceInfo] { [] }
+}
+
+@Test @MainActor func recordingPreflightWaitsForTheSharedPermissionProbe() async {
+    let (gate, release) = AsyncStream<Void>.makeStream()
+    let probe = SetupProbe { for await _ in gate {} }
+    probe.requestScreen()
+    let model = ReadinessModel(probe: probe, devices: EmptySetupDevices(), mic: { nil },
+                               requestedScreenBefore: true, relaunch: {})
+    let background = Task { await model.refresh() }
+    while probe.counts.0 == 0 { await Task.yield() }
+    Task { @MainActor in release.finish() }
+    await model.refresh()
+    #expect(model.readiness.screen == .grantedButFailing(code: -42))
+    await background.value
+    #expect(probe.counts.0 == 1)
 }
 
 @Test @MainActor func readinessRefreshNeverRequestsPermissionAndRelaunchIsExplicit() async {
