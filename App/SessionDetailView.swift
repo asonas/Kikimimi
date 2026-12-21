@@ -17,13 +17,16 @@ struct SessionDetailView: View {
     init(env: AppEnvironment, session: SessionListing) {
         self.env = env; self.session = session
         let detail = SessionDetailState(ref: session.ref, vocabulary: env.vocabulary)
-        if let tab = env.navigation.documentTab { detail.tab = tab }
         _state = State(initialValue: detail)
+    }
+
+    private var currentTab: SessionDocumentTab {
+        env.navigation.tab(for: session.id) ?? (session.hasSummary ? .summary : .transcript)
     }
 
     var body: some View {
         Group {
-            if env.navigation.section == .chats || (page == .document && state.tab == .chat) {
+            if currentTab == .chat && (page == .document || session.hasChat) {
                 chatPage
             } else {
                 recordingPage
@@ -57,26 +60,16 @@ struct SessionDetailView: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
-        .onChange(of: env.summaryJobs.jobs[session.ref]) { _, value in
-            // A summary finishing must not pull the user out of a conversation
-            if case .finished = value, state.tab != .chat, env.navigation.detail == .session(session.ref) {
-                state.tab = .summary
-                env.navigation.documentTab = .summary
-            }
-        }
     }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.displayName).kikimimiText(.title).lineLimit(2).help(session.displayName).textSelection(.enabled)
-                Text(subtitle).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary).monospacedDigit()
+                if !subtitle.isEmpty { Text(subtitle).kikimimiText(.label).foregroundStyle(KikimimiColor.secondary).monospacedDigit() }
             }
             Spacer(minLength: 0)
-            if env.navigation.section == .chats {
-                Button("録音を開く") { env.navigation.showSession(session.ref) }
-                    .buttonStyle(KikimimiButtonStyle.secondary).fixedSize()
-            } else if page == .document || page == .needsAttention {
+            if page != .recording && page != .saving {
                 Button { showingInfo = true } label: { Label("録音の情報", systemImage: "info.circle") }
                     .buttonStyle(KikimimiButtonStyle.text).fixedSize()
             }
@@ -86,7 +79,7 @@ struct SessionDetailView: View {
     private var chatPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            if env.navigation.section != .chats { documentTabs }
+            documentTabs
             MainDivider()
             if state.exportOutdated {
                 HStack {
@@ -100,18 +93,27 @@ struct SessionDetailView: View {
                 }
             }
             exportErrors
-            UnsavedNotes(env: env, ref: session.ref)
+            pendingNotes
             SessionChatView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable && page == .document,
                             hasExport: state.meta?.export != nil)
         }
         .frame(maxWidth: 992, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 28).padding(.vertical, 20)
+        .padding(.horizontal, 40).padding(.vertical, 20)
+    }
+
+    @ViewBuilder private var pendingNotes: some View {
+        if let draft = env.sessionNotes.drafts[session.ref], !draft.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("録音中の下書きです。Returnでメモに保存できます。").kikimimiText(.small)
+                SessionNoteField(env: env, ref: session.ref)
+            }
+        } else { UnsavedNotes(env: env, ref: session.ref) }
     }
 
     private var recordingPage: some View {
         MainPage {
             header
-            if page != .recording { UnsavedNotes(env: env, ref: session.ref) }
+            if page != .recording { pendingNotes }
             if let error = state.metadataError { Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
             if page == .document {
                 documentActions
@@ -121,7 +123,7 @@ struct SessionDetailView: View {
                     documentTabs
                     MainDivider()
                 }
-                switch state.tab {
+                switch currentTab {
                 case .transcript:
                     if state.markdownBehindEdits {
                         Notice(tone: .warning, title: "変更は保存しましたが、Markdownを更新できませんでした",
@@ -140,7 +142,9 @@ struct SessionDetailView: View {
                                           revert: { await state.revertEdit($0, store: env.store) })
                 case .summary: SessionSummaryView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
                 case .chat: EmptyView()
-                case .notes: SessionNotesView(rows: state.notes)
+                case .notes:
+                    if state.notes.isEmpty { Text("この録音にはメモがありません。").foregroundStyle(KikimimiColor.secondary) }
+                    else { SessionNotesView(rows: state.notes) }
                 }
             } else {
                 SessionActivityView(env: env, session: session, state: state, job: job)
@@ -152,11 +156,9 @@ struct SessionDetailView: View {
     private var page: SessionPage { .resolve(state: session.state, job: job, localCapture: env.localCapture(for: session.ref)) }
     private var job: TranscriptionJobState? { env.transcription.jobs.first { $0.id == session.id }?.state }
     private var subtitle: String {
-        if page == .recording {
-            return SessionDate.formatted(session.startedAt, "yyyy年M月d日", timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) })
-        }
-        return [SessionDate.detail(session.startedAt, timeZone: state.meta.flatMap { TimeZone(identifier: $0.timeZone) }),
-         session.durationSeconds.map(SessionDate.duration)].compactMap { $0 }.joined(separator: "  /  ")
+        let name = state.meta?.tracks[.remote]?.source.displayName
+        return [session.durationSeconds.map(SessionDate.duration), name]
+            .compactMap { $0 }.joined(separator: "  ·  ")
     }
     private var canExport: Bool {
         state.segmentsAvailable && !isExporting && !env.termination.requested
@@ -177,7 +179,7 @@ struct SessionDetailView: View {
                 }
             }
             HStack(spacing: 12) {
-                if state.tab == .transcript {
+                if currentTab == .transcript {
                     Button(copied ? "コピーしました" : "Markdownをコピー", action: copyMarkdown)
                         .buttonStyle(KikimimiButtonStyle.secondary).fixedSize().disabled(!state.markdownAvailable)
                 }
@@ -207,13 +209,12 @@ struct SessionDetailView: View {
 
     private var documentTabs: some View {
         HStack(spacing: 18) {
-            ForEach(SessionDocumentTab.allCases.filter { $0 != .notes || !state.notes.isEmpty }, id: \.self) { tab in
+            ForEach(SessionDocumentTab.allCases, id: \.self) { tab in
                 Button(tab.rawValue) {
-                    state.tab = tab
-                    env.navigation.documentTab = tab
+                    env.navigation.select(tab, for: session.id)
                 }
-                .buttonStyle(KikimimiTabStyle(selected: state.tab == tab)).fixedSize()
-                .accessibilityAddTraits(state.tab == tab ? .isSelected : [])
+                .buttonStyle(KikimimiTabStyle(selected: currentTab == tab)).fixedSize()
+                .accessibilityAddTraits(currentTab == tab ? .isSelected : [])
             }
         }
     }

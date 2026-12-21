@@ -2,71 +2,89 @@ import Foundation
 import Observation
 import RecorderCore
 
-enum MainRoute: Hashable {
-    case session(SessionRef)
-    case conversation(SessionRef)
+enum MainRoute: Equatable {
+    case session(UUID)
     case event(CalendarEvent)
-    case prepare(CalendarEvent?)
+    case prepare
     case setup
-
-    var section: MainSection {
-        switch self {
-        case .conversation: .chats
-        case .session, .prepare(nil), .setup: .recordings
-        case .event, .prepare(.some): .upcoming
-        }
-    }
-}
-
-enum MainSection: String, CaseIterable, Identifiable {
-    case upcoming, recordings, chats
-    var id: Self { self }
-    var title: String {
-        switch self {
-        case .upcoming: "これからの予定"
-        case .recordings: "録音"
-        case .chats: "チャット"
-        }
-    }
 }
 
 @MainActor @Observable
 final class MainNavigation {
-    var section: MainSection = .recordings
-    var detail: MainRoute? {
-        didSet {
-            if oldValue != detail {
-                documentTab = nil
-                preparationTitle = nil
-                preparationSource = nil
+    private(set) var detail: MainRoute?
+    private(set) var initialized = false
+    private(set) var revealRequest = 0
+    var day = Date()
+    var filter = Agenda.Filter.all
+    var query = ""
+    private var tabs: [UUID: SessionDocumentTab] = [:]
+    private let defaults: UserDefaults
+    private let lastSessionKey = "agenda.selectedSession"
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    func initialize(_ agenda: Agenda, active: SessionRef?, now: Date = .now) {
+        guard !initialized else { return }
+        initialized = true
+        if let id = active?.id ?? defaults.string(forKey: lastSessionKey).flatMap(UUID.init(uuidString:)),
+           let session = agenda.rows.first(where: { $0.session?.id == id })?.session {
+            showSession(session.ref)
+        } else if let row = agenda.initialRow(now: now, calendar: .current) {
+            switch row.content {
+            case .event(let event): detail = .event(event)
+            case .session(let session): detail = .session(session.id)
             }
         }
     }
-    var documentTab: SessionDocumentTab?
-    var preparationTitle: String?
-    var preparationSource: String?
 
-    func select(_ target: MainSection) {
-        guard target != section else { return }
-        if detail?.section != target { detail = nil }
-        section = target
+    func selected(_ row: Agenda.Row) -> Bool {
+        switch detail {
+        case .session(let id): row.session?.id == id
+        case .event(let event): row.event?.id == event.id
+        default: false
+        }
     }
-    func showChat(_ ref: SessionRef) { section = .chats; detail = .conversation(ref) }
-    func isPreparing(_ event: CalendarEvent) -> Bool {
-        guard case .prepare(let current?) = detail else { return false }
-        return current.id == event.id
+
+    func tab(for id: UUID) -> SessionDocumentTab? { tabs[id] }
+    func select(_ tab: SessionDocumentTab, for id: UUID) { tabs[id] = tab }
+
+    func showSession(_ ref: SessionRef, reveal: Bool = true) {
+        initialized = true
+        detail = .session(ref.id)
+        defaults.set(ref.id.uuidString, forKey: lastSessionKey)
+        if reveal {
+            filter = .all
+            query = ""
+            revealRequest += 1
+        }
     }
-    func recordingTitle(for event: CalendarEvent) -> String {
-        guard isPreparing(event), let preparationTitle else { return event.title }
-        return preparationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+
+    func showChat(_ ref: SessionRef) {
+        select(.chat, for: ref.id)
+        showSession(ref, reveal: false)
     }
-    func prepare(event: CalendarEvent? = nil) {
-        section = event == nil ? .recordings : .upcoming
-        detail = .prepare(event)
+
+    func showEvent(_ event: CalendarEvent, reveal: Bool = false) {
+        navigate(.event(event))
+        if reveal {
+            day = event.start
+            filter = .all
+            query = ""
+            revealRequest += 1
+        }
     }
-    func showSession(_ ref: SessionRef) { section = .recordings; detail = .session(ref) }
-    func showSetup() { section = .recordings; detail = .setup }
-    func showEvent(_ event: CalendarEvent) { section = .upcoming; detail = .event(event) }
-    func showList() { section = .recordings; detail = nil }
-    func cancelPrepare() { if case .prepare(let event) = detail { detail = event.map(MainRoute.event) } }
+
+    func prepare() { navigate(.prepare) }
+    func showSetup() { navigate(.setup) }
+    func showList() { navigate(nil) }
+    func removed(_ id: UUID) {
+        tabs[id] = nil
+        if detail == .session(id) { showList() }
+    }
+
+    private func navigate(_ route: MainRoute?) {
+        initialized = true
+        detail = route
+        defaults.removeObject(forKey: lastSessionKey)
+    }
 }

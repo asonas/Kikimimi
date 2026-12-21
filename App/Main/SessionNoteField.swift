@@ -53,18 +53,29 @@ final class SessionNotes {
 struct SessionNoteField: View {
     let env: AppEnvironment
     let ref: SessionRef
+    var menu = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             let notes = env.sessionNotes
-            TextField("URLかメモを入力してReturn", text: Binding(get: { notes.drafts[ref] ?? "" }, set: { notes.drafts[ref] = $0 }))
-                .kikimimiField()
-                .onSubmit {
-                    guard let kind = SessionNote.classify(notes.drafts[ref] ?? "") else { return }
-                    let note = SessionNote(kind: kind)
-                    notes.drafts[ref] = nil
-                    Task { await env.sessionNotes.append(note, to: ref, store: env.store) }
+            let text = Binding(get: { notes.drafts[ref] ?? "" }, set: { notes.drafts[ref] = $0 })
+            Group {
+                if menu {
+                    TextField("メモやURLを入力", text: text)
+                        .textFieldStyle(.plain).font(.system(size: 14))
+                        .padding(.horizontal, 12).frame(height: 50)
+                        .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AgendaMenuColor.noteBorder) }
+                        .help("Returnでメモを保存").accessibilityHint("Returnでメモを保存")
+                } else {
+                    TextField("URLかメモを入力してReturn", text: text).kikimimiField()
                 }
+            }.onSubmit {
+                guard let kind = SessionNote.classify(notes.drafts[ref] ?? "") else { return }
+                let note = SessionNote(kind: kind)
+                notes.drafts[ref] = nil
+                Task { await env.sessionNotes.append(note, to: ref, store: env.store) }
+            }
             NoteProblems(env: env, ref: ref)
         }
         .task(id: ref) { await env.sessionNotes.load(ref, store: env.store) }

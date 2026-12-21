@@ -9,7 +9,6 @@ enum SessionTranscriptDisplay: Equatable {
 @MainActor @Observable
 final class SessionDetailState {
     let ref: SessionRef
-    var tab: SessionDocumentTab
     private(set) var meta: SessionMeta?
     private(set) var metadataError: String?
     private(set) var transcript: SessionTranscriptDisplay = .loading
@@ -21,7 +20,6 @@ final class SessionDetailState {
 
     init(ref: SessionRef, vocabulary: VocabularyStore) {
         self.ref = ref; self.vocabulary = vocabulary
-        tab = FileManager.default.fileExists(atPath: ref.folder.summary.path) ? .summary : .transcript
     }
 
     /// True when an edit or a new copy of the vocabulary is saved but transcript.md, which the copy button and the summary
@@ -93,7 +91,7 @@ final class SessionDetailState {
             segmentsAvailable = lines != nil
         } catch { if !Task.isCancelled { transcript = .failed(error.localizedDescription); segmentsAvailable = false } }
         if let meta {
-            // URLs and memos are an extra; a file that cannot be read leaves the tab hidden rather than failing the page.
+            // A damaged notes file must not prevent reading the transcript.
             let entries = (try? await store.notes(of: ref)) ?? []
             let records = (try? await store.references(of: ref)) ?? []
             guard !Task.isCancelled else { return }

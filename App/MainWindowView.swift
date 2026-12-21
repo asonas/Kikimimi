@@ -4,332 +4,114 @@ import RecorderCore
 
 struct MainWindowView: View {
     let env: AppEnvironment
-    @Environment(\.openSettings) private var openSettings
-    @State private var sessions: [SessionListing] = []
-    @State private var listError: String?
-    @State private var loaded = false
     @State private var trashing: SessionListing?
 
     var body: some View {
-        let navigation = env.navigation
-        NavigationSplitView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 12) {
-                    Image("Ear").renderingMode(.template).resizable().frame(width: 32, height: 32)
-                        .accessibilityHidden(true)
-                    Text("Kikimimi").kikimimiText(.heading)
-                }
-                .padding(20)
-                ForEach(MainSection.allCases) { section in
-                    Button {
-                        if section == .recordings, let ref = activeSessionRef {
-                            env.navigation.showSession(ref)
-                        } else if section == .chats {
-                            if case .session(let ref) = navigation.detail, chatSessions.contains(where: { $0.ref == ref }) {
-                                navigation.showChat(ref)
-                            } else if navigation.detail?.section == .chats {
-                                navigation.select(.chats)
-                            } else if let first = chatSessions.first(where: \.hasChat) ?? chatSessions.first {
-                                navigation.showChat(first.ref)
-                            } else {
-                                navigation.select(.chats)
-                            }
-                        } else {
-                            navigation.select(section)
-                        }
-                    } label: {
-                        Text(section.title).kikimimiText(.label)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .kikimimiSelectedRow(navigation.section == section)
-                            // A plain button takes clicks only where it draws, which is the text on an unselected row
-                            .contentShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(navigation.section == section ? .isSelected : [])
-                }
-                .padding(.horizontal, 8)
-                Spacer()
-                SettingsLink {
-                    HStack(spacing: 8) {
-                        Label("設定…", systemImage: "gearshape")
-                        Spacer()
-                        Text("⌘,").foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
-                    }
-                    .kikimimiText(.label)
-                    .padding(12)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(8)
-            }
-            .background(KikimimiColor.paper)
-            .navigationSplitViewColumnWidth(min: 164, ideal: 180, max: 210)
-        } content: {
-            Group {
-                switch navigation.section {
-                case .upcoming: upcomingList
-                case .recordings: recordingList
-                case .chats: chatList
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                AgendaSidebar(env: env, trashing: $trashing)
+                    .frame(width: min(440, max(352, geometry.size.width * 398 / 1232)))
+                    .background(KikimimiColor.agendaPanel.ignoresSafeArea())
+                KikimimiColor.line.frame(width: 1).ignoresSafeArea()
+                VStack(spacing: 0) {
+                    header
+                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(KikimimiColor.paper)
-            .navigationSplitViewColumnWidth(min: 274, ideal: 304, max: 356)
-        } detail: {
-            Group {
-                switch navigation.detail {
-                case .event(let event):
-                    if let current = env.calendar.events.first(where: { $0.id == event.id }) {
-                        EventDetailView(env: env, event: current).id(event.id)
-                    } else {
-                        Text("予定が見つかりません").kikimimiText(.body)
-                    }
-                case .prepare(let event):
-                    PrepareRecordingView(env: env, event: event).id(event?.id)
-                case .setup:
-                    OnboardingPage(env: env)
-                case .session(let ref), .conversation(let ref):
-                    if let session = sessions.first(where: { $0.ref == ref }) {
-                        SessionDetailView(env: env, session: session).id(navigation.detail)
-                    } else {
-                        if loaded {
-                            Text(listError ?? "録音が見つかりません").kikimimiText(.body)
-                        } else {
-                            ProgressView("録音を読み込んでいます")
-                        }
-                    }
-                case nil:
-                    emptyDetail
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(KikimimiColor.surface)
         }
-        .navigationSplitViewStyle(.balanced)
         .frame(minWidth: 1100, minHeight: 640)
         .background(RecorderWindowCapture { env.recorderWindows.captureMain($0) }.frame(width: 0, height: 0))
         .foregroundStyle(KikimimiColor.ink)
-        .background(KikimimiColor.surface)
+        .background(KikimimiColor.surface.ignoresSafeArea())
         .tint(KikimimiColor.ink)
         .sheet(item: $trashing) { session in
-            DeleteRecordingSheet(env: env, session: session, close: { trashing = nil }) {
-                trashing = nil
-                Task { await refresh() }
-            }
+            DeleteRecordingSheet(env: env, session: session, close: { trashing = nil }) { trashing = nil }
         }
-        .toolbarBackground(KikimimiColor.paper, for: .windowToolbar)
-        .toolbarBackground(.visible, for: .windowToolbar)
-        .task {
-            await env.launched.value
-            while !Task.isCancelled {
-                await refresh()
-                do { try await Task.sleep(for: .seconds(1)) } catch { break }
-            }
-        }
-        .onChange(of: activeSessionRef, initial: true) { _, ref in
-            guard let ref else { return }
-            Task { await refresh(); env.navigation.showSession(ref) }
+        .onChange(of: env.navigation.detail, initial: true) { _, route in
+            if case .event(let event) = route { env.calendar.browse(event.start, in: .detail) }
+            else { env.calendar.browse(nil, in: .detail) }
         }
     }
 
-    @ViewBuilder private var emptyDetail: some View {
-        switch env.navigation.section {
-        case .recordings where !loaded, .chats where !loaded:
-            ProgressView("録音を読み込んでいます")
-        case .upcoming:
-            Text(env.calendar.events.isEmpty ? "ここに予定の詳細が表示されます" : "予定を選んでください").kikimimiText(.body)
-        case .chats:
-            ContentUnavailableView {
-                Label("録音について質問する", systemImage: "bubble.left.and.bubble.right")
-            } description: {
-                Text(chatSessions.isEmpty ? "文字起こしが完了すると、録音ごとに質問できます。" : "質問したい録音を選んでください。")
-            } actions: {
-                if chatSessions.isEmpty {
-                    Button("録音を開く") { env.navigation.showList() }.buttonStyle(KikimimiButtonStyle.primary)
-                }
+    private var header: some View {
+        HStack(spacing: 16) {
+            if let dates {
+                Text(dates).kikimimiText(.label).monospacedDigit().foregroundStyle(KikimimiColor.secondary)
             }
-        case .recordings:
-            if !env.readiness.readiness.canRecord {
-                OnboardingPage(env: env)
-            } else if sessions.isEmpty, listError == nil {
-                ContentUnavailableView {
-                    Label("最初の録音", systemImage: "waveform")
-                } description: {
-                    Text("自分のマイクと相手のアプリを選びます。録音後に文字起こしを読んだり、チャットで質問したりできます。")
-                } actions: {
-                    Button("録音を準備") { env.navigation.prepare() }
-                        .buttonStyle(KikimimiButtonStyle.primary).disabled(recordingUnavailable)
+            Spacer(minLength: 8)
+            if let active = env.activeRef {
+                if env.navigation.detail != .session(active.id) {
+                    Button("録音を表示") { env.navigation.showSession(active) }
+                        .buttonStyle(KikimimiButtonStyle.text)
+                }
+                if case .recording = env.recorder.phase {
+                    Button { Task { await env.recorder.stop() } } label: {
+                        Label("録音を停止", systemImage: "stop.fill")
+                    }.buttonStyle(RecordButtonStyle(stop: true))
+                } else {
+                    StatusIndicator(text: "保存中", tone: .progress)
                 }
             } else {
-                Text("録音を選んでください").kikimimiText(.body)
+                Button { env.navigation.prepare() } label: {
+                    Label(env.recordingUnavailable ? "準備中…" : "新しい録音", systemImage: "record.circle")
+                }
+                .buttonStyle(RecordButtonStyle()).disabled(env.recordingUnavailable || env.navigation.detail == .prepare)
+                .keyboardShortcut("n", modifiers: .command)
             }
         }
+        .padding(.horizontal, 40).frame(minHeight: 64)
     }
 
-    private var chatSessions: [SessionListing] {
-        sessions.filter { $0.state == .transcribed || $0.hasChat }
-    }
-
-    private var chatList: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 8) {
-                Text("チャット").kikimimiText(.title)
-                Text("録音ごとに質問と回答が残ります。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                if let listError { Text(listError).foregroundStyle(KikimimiColor.danger) }
-                ForEach(chatSessions) { session in
-                    RecordingListRow(session: session, job: job(for: session), localCapture: .none,
-                                     selected: env.navigation.detail == .conversation(session.ref), forChat: true) {
-                        env.navigation.showChat(session.ref)
-                    }
-                    MainDivider()
-                }
-            }.padding(16)
+    private var dates: String? {
+        let start: Date
+        let end: Date?
+        switch env.navigation.detail {
+        case .event(let original):
+            guard let event = env.agenda.event(original.id) else { return nil }
+            start = event.start; end = event.end
+        case .session(let id):
+            guard let session = env.agenda.session(id) else { return nil }
+            start = session.startedAt; end = session.endedAt
+        default: return nil
         }
+        let title = SessionDate.formatted(start, "yyyy年M月d日（E）  HH:mm")
+        guard let end else { return title }
+        let format = Calendar.current.isDate(start, inSameDayAs: end) ? "HH:mm" : "M月d日 HH:mm"
+        return title + " – " + SessionDate.formatted(end, format)
     }
 
-    private var setupPrompt: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(env.readiness.readiness.setupMessage).kikimimiText(.small)
-                .foregroundStyle(KikimimiColor.warning).fixedSize(horizontal: false, vertical: true)
-            Button("準備を続ける") { env.navigation.showSetup() }.buttonStyle(KikimimiButtonStyle.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12).background(KikimimiColor.warningBg, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var recordingList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if let newest = env.recoveredSessions.first {
-                    Notice(tone: .success, title: "前回の録音を復元しました",
-                           message: (env.recoveredSessions.count > 1 ? "\(env.recoveredSessions.count)件の録音を復元しました。" : "")
-                            + "中断までに残った音声を保存しました。内容を確認して、文字起こしを開始できます。",
-                           action: .init(label: "録音を確認") {
-                               Task {
-                                   await refresh()
-                                   env.navigation.showSession(newest)
-                                   env.recoveredSessions = []
-                               }
-                           })
-                }
-                HStack(spacing: 16) {
-                    Text("録音").kikimimiText(.title)
-                    Spacer()
-                    if env.readiness.readiness.canRecord, !sessions.isEmpty || env.navigation.detail != nil {
-                        Button("新しい録音") { env.navigation.prepare() }
-                            .buttonStyle(KikimimiButtonStyle.primary).disabled(recordingUnavailable)
-                    }
-                }
-                if !env.readiness.readiness.canRecord, case .session = env.navigation.detail {
-                    setupPrompt
-                }
-                VStack(spacing: 12) {
-                    HStack {
-                        Text("これまでの録音").kikimimiText(.heading)
-                        Spacer()
-                        if !sessions.isEmpty {
-                            Text("\(sessions.count)件").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-                        }
-                    }
-                    LazyVStack(spacing: 0) {
-                        ForEach(sessions) { session in
-                            RecordingListRow(session: session, job: job(for: session), localCapture: env.localCapture(for: session.ref),
-                                             selected: env.navigation.detail == .session(session.ref)) {
-                                env.navigation.showSession(session.ref)
-                            }
-                            .contextMenu {
-                                Button("録音を削除…") { trashing = session }.disabled(!env.canTrash(session))
-                            }
-                            MainDivider()
-                        }
-                    }
-                    if loaded, sessions.isEmpty, listError == nil {
-                        Text("録音はまだありません")
-                            .kikimimiText(.body).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if let listError { Text(listError).foregroundStyle(KikimimiColor.danger).textSelection(.enabled) }
+    @ViewBuilder private var detail: some View {
+        switch env.navigation.detail {
+        case .event(let original):
+            if let current = env.agenda.event(original.id) {
+                PrepareRecordingView(env: env, event: current).id(current.id)
+            } else {
+                ContentUnavailableView("予定が見つかりません", systemImage: "calendar",
+                                       description: Text("予定の変更やカレンダーの表示設定を確認してください。"))
+            }
+        case .prepare: PrepareRecordingView(env: env, event: nil)
+        case .setup: OnboardingPage(env: env)
+        case .session(let id):
+            if let session = env.agenda.session(id) {
+                SessionDetailView(env: env, session: session).id(session.ref)
+            } else if env.agenda.loaded {
+                ContentUnavailableView("録音が見つかりません", systemImage: "waveform", description: Text(env.agenda.error ?? "保存先を確認してください。"))
+            } else { ProgressView("録音を読み込んでいます") }
+        case nil:
+            if !env.agenda.loaded {
+                ProgressView("録音を読み込んでいます")
+            } else if !env.readiness.readiness.canRecord {
+                OnboardingPage(env: env)
+            } else {
+                ContentUnavailableView {
+                    Label("予定と録音", systemImage: "calendar")
+                } description: {
+                    Text("日付を選んで会話を探すか、新しい録音を始められます。")
+                } actions: {
+                    Button("新しい録音") { env.navigation.prepare() }.buttonStyle(RecordButtonStyle())
+                        .disabled(env.recordingUnavailable)
                 }
             }
-            .padding(16)
-        }
-    }
-
-    private var upcomingList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if !env.readiness.readiness.canRecord { setupPrompt }
-                if env.calendar.access != .authorized {
-                    Text("カレンダーへのアクセスが必要です").kikimimiText(.body)
-                    Button("設定を開く") { openSettings(.calendar) }
-                        .buttonStyle(KikimimiButtonStyle.text)
-                } else if env.calendar.events.isEmpty {
-                    Text("予定はありません").kikimimiText(.body)
-                } else {
-                    upcomingEvents
-                }
-            }
-            .padding(16)
-        }
-    }
-
-    private var upcomingEvents: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Text("これからの予定").kikimimiText(.heading)
-                Spacer()
-            }
-            VStack(spacing: 0) {
-                ForEach(env.calendar.events) { event in
-                    let selected = switch env.navigation.detail {
-                    case .event(let e), .prepare(let e?): e.id == event.id
-                    default: false
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button { env.navigation.showEvent(event) } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(SessionDate.upcoming(start: event.start, end: event.end))
-                                    .kikimimiText(.number).foregroundStyle(KikimimiColor.secondary)
-                                Text(event.title).kikimimiText(.label)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        Button("録音を準備") { env.navigation.prepare(event: event) }
-                            .buttonStyle(KikimimiButtonStyle.compactSecondary).disabled(recordingUnavailable)
-                    }
-                    .padding(12)
-                    .kikimimiSelectedRow(selected)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
-                    if event.id != env.calendar.events.last?.id { MainDivider() }
-                }
-            }
-        }
-        .background(KikimimiColor.paper)
-    }
-
-    private var recordingUnavailable: Bool {
-        !env.readiness.readiness.canRecord || env.recorder.phase.isCapturing || env.termination.requested
-    }
-    private var activeSessionRef: SessionRef? {
-        switch env.recorder.phase {
-        case .recording(let recording): recording.ref
-        case .stopping(let stopping): stopping.ref
-        default: nil
-        }
-    }
-    private func job(for session: SessionListing) -> TranscriptionJobState? {
-        env.transcription.jobs.first { $0.id == session.id }?.state
-    }
-    private func refresh() async {
-        do {
-            let value = try await env.store.list()
-            guard !Task.isCancelled else { return }
-            sessions = value; listError = nil; loaded = true
-        } catch {
-            guard !Task.isCancelled else { return }
-            listError = "録音一覧を取得できませんでした: \(error.localizedDescription)"
-            loaded = true
         }
     }
 }

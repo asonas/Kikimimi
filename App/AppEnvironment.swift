@@ -25,7 +25,9 @@ final class AppEnvironment {
     let modelVariant: String
     let modelVariantOverridden: Bool
     let termination = TerminationCoordinator()
-    let calendar = CalendarModel(source: LiveCalendar())
+    let agenda = AgendaModel()
+    @ObservationIgnored lazy var calendar = CalendarModel(source: LiveCalendar(), agenda: agenda)
+    let inputs: RecordingInputs
     let navigation = MainNavigation()
     let recorderWindows = RecorderWindows()
     let sessionNotes = SessionNotes()
@@ -66,10 +68,11 @@ final class AppEnvironment {
     /// A request through ChatGPT may have rotated the sign-in's tokens, so it is read again after one. Not awaited: a slow
     /// keychain read must not hold back the result an automatic export waits for. The API key path never reads that item.
     func refreshAfterSending(_ provider: SummaryProvider) {
+        refreshAgenda()
         if provider == .chatGPT { Task { await chatGPT.refresh() } }
     }
     /// A summary in progress has already read the transcript; a change now would put text in the note that the summary
-    /// does not reflect. Its completion also switches the tab, which would discard a draft.
+    /// does not reflect.
     func transcriptEditable(_ ref: SessionRef) -> Bool {
         summaryJobs.jobs[ref] != .running && !autoFollowUp.isRunning(ref) && !termination.requested
     }
@@ -113,22 +116,81 @@ final class AppEnvironment {
         return calendar.prompts.events
     }
 
-    /// The menu and the preparation window use the same event snapshot, recording hooks and mini window.
-    func startRecording(title: String, source: RemoteSource, event: CalendarEvent?, fromPrompt: Bool = false) async throws {
-        if settings.settings.liveSummary, settings.settings.summaryProvider == .chatGPT { await chatGPT.refresh() }
-        if fromPrompt {
-            // Opening the menu can race an edit in Calendar or a wake from sleep.
-            await readiness.refresh()
-            calendar.refresh(calendars: settings.settings.calendarIDs)
-            guard let event, recordingPrompts.contains(event) else { throw CancellationError() }
+    var activeRef: SessionRef? {
+        switch recorder.phase {
+        case .recording(let r): r.ref
+        case .stopping(let s): s.ref
+        default: nil
         }
-        guard !termination.requested else { throw CancellationError() }
-        try await recorder.start(.init(title: title, remote: source, event: event.map(SessionEvent.init)))
-        settings.settings.remote = source
-        if let event { calendar.dismissPrompt(event) }
-        if !AppDelegate.isHeadless, case .recording(let recording) = recorder.phase {
-            navigation.showSession(recording.ref)
-            recorderWindows.showMini()
+    }
+
+    var recordingUnavailable: Bool { inputs.starting || recorder.phase.isCapturing || termination.requested }
+
+    func refreshAgenda() {
+        guard !AppDelegate.isHeadless, !inputs.starting else { return }
+        Task {
+            await launched.value
+            guard !inputs.starting else { return }
+            await agenda.refresh(from: store)
+        }
+    }
+
+    enum RecordingOrigin { case main, menu }
+
+    /// Claim the start before the first suspension so two surfaces cannot both pass the preflight.
+    func startRecording(event: CalendarEvent?, origin: RecordingOrigin, fromPrompt: Bool = false) {
+        let draft = inputs.draft(for: event)
+        guard !recordingUnavailable, let mic = draft.mic(in: self),
+              let source = draft.source(for: event, in: self), draft.readiness(in: self).canRecord else { return }
+        let title = (draft.title ?? event?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let previous = navigation.detail
+        inputs.startingMic = mic
+        draft.error = nil
+        let preview = inputs.preview
+        preview?.cancel()
+        Task {
+            defer {
+                inputs.startingMic = nil
+                if mic != settings.settings.mic { Task { await readiness.refresh() } }
+                refreshAgenda()
+            }
+            await preview?.value
+            if settings.settings.liveSummary, settings.settings.summaryProvider == .chatGPT { await chatGPT.refresh() }
+            await readiness.refresh()
+            guard !termination.requested else { return }
+            if fromPrompt { calendar.refresh(calendars: settings.settings.calendarIDs) }
+            if let event, !calendar.stillCurrent(event, calendars: settings.settings.calendarIDs)
+                || (fromPrompt && !recordingPrompts.contains(event)) {
+                calendar.refresh(calendars: settings.settings.calendarIDs)
+                draft.error = "予定が変わりました。内容を確認してから、もう一度開始してください。"
+                return
+            }
+            guard mic == draft.mic(in: self), source == draft.source(for: event, in: self),
+                  readiness.readiness.canRecord else {
+                draft.error = "音声の入力元とアクセス許可を確認してください。"
+                return
+            }
+            do {
+                try await recorder.start(.init(title: title, remote: source, event: event.map(SessionEvent.init)))
+                settings.settings.remote = source
+                settings.settings.mic = mic
+                if let event { calendar.dismissPrompt(event) }
+                inputs.clear(event)
+                guard case .recording(let recording) = recorder.phase else { return }
+                calendar.browse(event?.start, in: .recording)
+                agenda.started(recording, event: event, title: title)
+                if navigation.detail == previous {
+                    let sameRow = event.map { previous == .event($0) } ?? false
+                    navigation.showSession(recording.ref, reveal: !sameRow)
+                    if origin == .main { recorderWindows.showMini() }
+                }
+            } catch StartError.remoteAppNotRunning(let name) {
+                draft.error = "\(name)が終了しました。相手の音声を選び直してください。"
+            } catch StartError.insufficientDisk {
+                draft.error = "録音には5 GB以上の空き容量が必要です。"
+            } catch {
+                draft.error = "録音を開始できませんでした。入力元とアクセス許可を確認してください。\(error.localizedDescription)"
+            }
         }
     }
 
@@ -185,8 +247,9 @@ final class AppEnvironment {
             afterModel: { settings.settings.afterModel }, language: { settings.settings.language },
             vocabulary: { vocabulary.vocabulary })
         let devices = LiveAudio.devices()
+        let inputs = RecordingInputs()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
-            mic: { settings.settings.mic },
+            mic: { inputs.startingMic ?? settings.settings.mic },
             requestedScreenBefore: settings.settings.screenCaptureRequested, relaunch: { Self.relaunch() })
         let live = LiveTranscription(store: store, language: { settings.settings.language })
         let bridge = LiveSummaryBridge()
@@ -208,7 +271,7 @@ final class AppEnvironment {
             build: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
             os: ProcessInfo.processInfo.operatingSystemVersionString)
         let recorder = RecordingController(.init(store: store, backend: LiveAudio.backend(), devices: devices,
-            finalizer: finalizer, app: app), readiness: { readiness.readiness }, mic: { settings.settings.mic }, hooks: hooks)
+            finalizer: finalizer, app: app), readiness: { readiness.readiness }, mic: { inputs.startingMic ?? settings.settings.mic }, hooks: hooks)
         let recovery = RecoveredSessions()
         let launched = Task {
             let refs: [SessionRef]
@@ -220,17 +283,18 @@ final class AppEnvironment {
             await readiness.refresh()
             recovery.refs = refs
         }
-        return AppEnvironment(settings: settings, store: store, vocabulary: vocabulary, readiness: readiness,
+        return AppEnvironment(settings: settings, store: store, vocabulary: vocabulary, readiness: readiness, inputs: inputs,
             recorder: recorder, transcription: transcription, live: live, liveSummary: liveSummary, bridge: bridge,
             liveChat: liveChat, chatBridge: chatBridge,
             launched: launched, modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
     }
 
-    private init(settings: SettingsStore, store: SessionStore, vocabulary: VocabularyStore, readiness: ReadinessModel,
+    private init(settings: SettingsStore, store: SessionStore, vocabulary: VocabularyStore, readiness: ReadinessModel, inputs: RecordingInputs,
                  recorder: RecordingController, transcription: TranscriptionService, live: LiveTranscription,
                  liveSummary: LiveSummary, bridge: LiveSummaryBridge, liveChat: LiveChat,
                  chatBridge: LiveChatBridge, launched: Task<Void, Never>,
                  modelVariant: String, modelVariantOverridden: Bool, recovery: RecoveredSessions) {
+        self.inputs = inputs
         self.settings = settings; self.store = store; self.vocabulary = vocabulary; self.readiness = readiness
         self.recorder = recorder; self.transcription = transcription; self.live = live; self.launched = launched
         self.liveSummary = liveSummary
@@ -241,7 +305,10 @@ final class AppEnvironment {
         chatBridge.environment = self
         // The live summary decides at the start of a recording; a saved ChatGPT sign-in must be known by then
         Task { [chatGPT] in await chatGPT.refresh() }
-        transcription.onTranscribed = { [weak self] ref, origin in self?.autoFollowUp.transcribed(ref, origin: origin) }
+        transcription.onTranscribed = { [weak self] ref, origin in
+            self?.refreshAgenda()
+            self?.autoFollowUp.transcribed(ref, origin: origin)
+        }
         summaryCredentials.onUnavailable = { [weak self] in
             guard let self, self.settings.settings.summaryProvider == .apiKey else { return }
             self.cancelSending()

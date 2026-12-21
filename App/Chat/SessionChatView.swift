@@ -42,7 +42,12 @@ struct SessionChatView: View {
             SendConsentSheet(env: env, purpose: .chat, canConfirm: retrying ? canRetry(chat) : canSend(chat), close: { confirmingSend = false },
                              confirmed: { retrying ? chat.retry() : chat.send() })
         }
-        .sheet(isPresented: $confirmingClear) { ClearChatSheet(chat: chat, hasExport: hasExport, close: { confirmingClear = false }) }
+        .sheet(isPresented: $confirmingClear) {
+            ClearChatSheet(chat: chat, hasExport: hasExport, close: { confirmingClear = false })
+        }
+        .onChange(of: chat.exchanges.isEmpty) { _, empty in
+            if empty { env.refreshAgenda() }
+        }
         .task(id: ref) {
             loaded = false
             // Credentials are read only when a screen asks, so the first screen of a launch must not find them missing.

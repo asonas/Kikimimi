@@ -44,9 +44,6 @@ struct MiniRecorderView: View {
                 }
                 // The chat keeps notes too, and the memo field that loads them may be hidden
                 .task(id: recording.ref) { await env.sessionNotes.load(recording.ref, store: env.store) }
-                .onChange(of: chatTakesInput, initial: true) { _, takes in carryDraft(of: recording.ref, toChat: takes) }
-                // The recording is stopping: what was typed in the chat waits in the memo field's draft, as it would
-                .onDisappear { carryDraft(of: recording.ref, toChat: false) }
             } else {
                 Text("録音を保存しています").kikimimiText(.label)
                     .frame(minWidth: Self.minimumWidth, idealWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
@@ -113,7 +110,7 @@ struct MiniRecorderView: View {
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
             }
-            // One input at a time: while the chat takes memos and URLs, this field steps aside
+            // The menu and main window can still edit the memo. Never move it into the chat composer.
             if !chatTakesInput { SessionNoteField(env: env, ref: recording.ref) }
         }
     }
@@ -182,21 +179,6 @@ struct MiniRecorderView: View {
             open ? max(width, 420) + Self.chatWidth : max(Self.minimumWidth, width - Self.chatWidth)
         }
         chatOpen = open
-    }
-
-    /// What was typed goes with the input that is shown. Into the chat only when it is empty; back to the memo field
-    /// after what it holds, since the memo field may be showing in the main window meanwhile.
-    private func carryDraft(of ref: SessionRef, toChat: Bool) {
-        let notes = env.sessionNotes, chat = env.liveChat
-        if toChat {
-            guard chat.ref == ref, chat.draft.isEmpty, let text = notes.drafts[ref], !text.isEmpty else { return }
-            chat.draft = text
-            notes.drafts[ref] = nil
-        } else {
-            guard chat.ref == ref, !chat.draft.isEmpty else { return }
-            notes.drafts[ref] = SessionNotes.joined(notes.drafts[ref], chat.draft)
-            chat.draft = ""
-        }
     }
 }
 

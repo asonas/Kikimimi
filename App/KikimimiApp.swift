@@ -75,9 +75,18 @@ private struct LaunchIcon: View {
         .onChange(of: env.settings.settings.calendarIDs, initial: true) { _, _ in refreshCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: LiveCalendar.changedNotification)
             .receive(on: RunLoop.main)) { _ in refreshCalendar() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            refreshCalendar()
+            env.refreshAgenda()
+            Task { await env.readiness.refresh() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)) { _ in refreshCalendar() }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in refreshCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in refreshCalendar() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            refreshCalendar()
+            env.refreshAgenda()
+        }
         .onChange(of: env.calendar.prompts.events, initial: true) { _, events in
             if case .recording = env.recorder.phase {
                 for event in events { env.calendar.dismissPrompt(event) }
@@ -87,10 +96,16 @@ private struct LaunchIcon: View {
             if case .recording = new {
                 for event in env.calendar.prompts.events { env.calendar.dismissPrompt(event) }
             }
-            guard !AppDelegate.isHeadless, case .recording(let recording) = old else { return }
-            if case .recording = new { return }
-            env.navigation.showSession(recording.ref)
-            env.recorderWindows.recordingEnded()
+            guard !AppDelegate.isHeadless else { return }
+            if case .recording = old, case .recording = new { return }
+            if case .recording = old { env.recorderWindows.recordingEnded() }
+            if case .idle = new {
+                env.calendar.browse(nil, in: .recording)
+                env.refreshAgenda()
+            }
+        }
+        .onChange(of: env.agenda.loaded, initial: true) { _, loaded in
+            if loaded { env.navigation.initialize(env.agenda.value, active: env.activeRef) }
         }
         .task {
             guard !AppDelegate.isHeadless, AppDelegate.showMainWindow == nil else { return }
@@ -103,7 +118,8 @@ private struct LaunchIcon: View {
             env.recorderWindows.closeMini = { dismissWindow(id: "mini-recorder") }
             AppDelegate.showMainWindow?()
             await env.launched.value
-            if !env.readiness.readiness.canRecord { env.navigation.showSetup() }
+            refreshCalendar()
+            await env.agenda.refresh(from: env.store)
             #if DEBUG
             if ProcessInfo.processInfo.environment["IR_SHOW_SETUP"] == "1" { env.navigation.showSetup() }
             #endif
@@ -121,7 +137,7 @@ private struct LaunchIcon: View {
         case .preparing, .saving: "arrow.triangle.2.circlepath"
         case .transcribing: "text.bubble"
         case .needsAttention: "mic.badge.exclamationmark"
-        case .idle: "mic"
+        case .idle: "waveform"
         }
     }
     private var iconColor: Color {

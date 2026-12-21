@@ -4,208 +4,328 @@ import RecorderCore
 
 struct MenuView: View {
     let env: AppEnvironment
-    @State private var promptError: String?
-    @State private var starting = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var day = Date()
+    @State private var now = Date()
+    @State private var selection: Selection?
+    @State private var contentHeight: CGFloat = 300
+    @State private var screenHeight: CGFloat = 720
+    @State private var windowID: ObjectIdentifier?
+    @State private var notice: String?
+
+    private enum Selection: Equatable {
+        case event(String)
+        case manual
+    }
+
+    private var event: CalendarEvent? {
+        guard case .event(let id) = selection else { return nil }
+        return env.agenda.event(id)
+    }
+
+    private var liveRow: Agenda.Row? {
+        guard let id = env.activeRef?.id else { return nil }
+        return env.agenda.value.rows.first { $0.session?.id == id }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            AgendaWeek(day: day, rows: env.agenda.value.rows, select: choose, today: { choose(.now) }, menu: true)
+                .padding(18).frame(height: 150)
+                .background(AgendaMenuColor.header)
+                .disabled(env.inputs.starting)
+            VStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                    }
+                    .frame(height: min(max(100, screenHeight - 270), contentHeight))
+                    .onChange(of: liveRow?.id, initial: true) { _, id in
+                        if let id { Task { @MainActor in await Task.yield(); proxy.scrollTo(id, anchor: .center) } }
+                    }
+                }
+                AgendaMenuColor.line.frame(height: 1)
+                footer
+            }
+            .background(AgendaMenuColor.surface)
+            .foregroundStyle(AgendaMenuColor.ink).tint(AgendaMenuColor.accent)
+        }
+        .frame(width: 366)
+        .background(RecorderWindowCapture { window in
+            windowID = ObjectIdentifier(window)
+            updateScreenHeight(window)
+        }.frame(width: 0, height: 0))
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { notification in
+            if let window = notification.object as? NSWindow, ObjectIdentifier(window) == windowID {
+                updateScreenHeight(window)
+            }
+        }
+        .onAppear {
+            now = Date()
+            env.calendar.refresh(calendars: env.settings.settings.calendarIDs)
+            choose(liveRow?.start ?? now)
+            env.refreshAgenda()
+        }
+        .onDisappear { env.calendar.browse(nil, in: .menu) }
+        .onChange(of: env.activeRef?.id) { _, id in
+            now = Date()
+            if id != nil { choose(liveRow?.start ?? now) }
+        }
+        .onChange(of: event) { old, current in
+            guard case .event(let id) = selection, old?.id == id, current == nil else { return }
+            selection = nil
+            notice = "予定が変更または削除されました。もう一度選んでください。"
+        }
+        .onReceive(Timer.publish(every: 15, on: .main, in: .common).autoconnect()) { date in
+            if Calendar.current.isDate(day, inSameDayAs: now), selection == nil, env.activeRef == nil { day = date }
+            now = date
+        }
+    }
+
+    private var content: some View {
+        let cal = Calendar.current
+        let rows = env.agenda.value.menuRows(day: day, now: now, calendar: cal,
+                                             active: env.activeRef?.id, expanded: event?.id)
+        let groups = Dictionary(grouping: rows, by: { cal.startOfDay(for: $0.start) })
+        let dates = Set(groups.keys).union([cal.startOfDay(for: day)]).sorted()
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                AgendaDayLabel(day: dates.first ?? day, menu: true)
+                Spacer()
+                AgendaOptions()
+            }.padding(.horizontal, 10).padding(.bottom, 12)
+            status
+            if !env.recordingPrompts.isEmpty {
+                EventPromptView(env: env, events: env.recordingPrompts)
+                    .disabled(env.inputs.starting).padding(.bottom, 10)
+            }
+            if let text = notice ?? env.agenda.error {
+                Text(text).foregroundStyle(KikimimiColor.warning).padding(10)
+            }
+            if selection == .manual {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("予定なしで録音").font(.headline)
+                        Spacer()
+                        Button("キャンセル") { selection = nil }.disabled(env.inputs.starting)
+                    }
+                    MenuPreparation(env: env, event: nil)
+                }.padding(14).background(AgendaMenuColor.selected, in: RoundedRectangle(cornerRadius: 12))
+            }
+            ForEach(dates, id: \.self) { date in
+                let items = groups[date] ?? []
+                let today = cal.isDate(date, inSameDayAs: now) && cal.isDate(day, inSameDayAs: now)
+                if date != dates.first {
+                    AgendaDayLabel(day: date, menu: true).padding(.horizontal, 10).padding(.vertical, 6)
+                }
+                if items.isEmpty {
+                    Text("予定と録音はありません").foregroundStyle(AgendaMenuColor.secondary).padding(12)
+                }
+                ForEach(items.filter { !today || $0.start <= now }) { row in item(row) }
+                if today { AgendaNow(now: now, menu: true) }
+                ForEach(items.filter { today && $0.start > now }) { row in item(row) }
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 18)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var status: some View {
+        switch env.status {
+        case .transcribing(let fraction, _):
+            StatusIndicator(text: "文字起こし中 \(Int(min(1, max(0, fraction.isFinite ? fraction : 0)) * 100))%", tone: .progress)
+                .padding(10)
+        case .needsAttention(let message):
+            if env.readiness.readiness.canRecord {
+                StatusIndicator(text: message, tone: .attention).padding(10)
+            } else {
+                Button(env.readiness.readiness.setupMessage + " 準備を続ける") {
+                    env.navigation.showSetup()
+                    AppDelegate.showMainWindow?()
+                }.buttonStyle(.link).padding(10)
+            }
+        default: EmptyView()
+        }
+    }
+
+    private func item(_ row: Agenda.Row) -> some View {
+        let expanded = row.event != nil && row.event?.id == event?.id
+        let live = row.id == liveRow?.id
+        return VStack(alignment: .leading, spacing: 0) {
+            AgendaRow(env: env, row: row, now: now, menu: true, selected: live) {
+                switch row.content {
+                case .session(let session):
+                    env.navigation.showSession(session.ref)
+                    AppDelegate.showMainWindow?()
+                case .event(let event):
+                    if env.activeRef != nil {
+                        env.navigation.showEvent(event, reveal: true)
+                        AppDelegate.showMainWindow?()
+                        return
+                    }
+                    notice = nil
+                    withAnimation(reduceMotion ? nil : .timingCurve(0.2, 0.8, 0.25, 1, duration: 0.25)) {
+                        selection = expanded ? nil : .event(event.id)
+                    }
+                }
+            }
+            .accessibilityAddTraits(expanded ? .isSelected : [])
+            .disabled(row.event != nil && env.inputs.starting)
+            if expanded, let event = row.event {
+                MenuPreparation(env: env, event: event)
+                    .padding(.horizontal, 14).padding(.bottom, 14)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+            if live, case .recording(let recording) = env.recorder.phase {
+                MenuLive(env: env, recording: recording)
+            }
+        }
+        .background(expanded ? AgendaMenuColor.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
+        .id(row.id)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            Button {
+                if let active = env.activeRef { env.navigation.showSession(active) }
+                else if let event { env.navigation.showEvent(event, reveal: true) }
+                else if selection == .manual { env.navigation.prepare() }
+                AppDelegate.showMainWindow?()
+            } label: {
+                Label("メインで開く", systemImage: "arrow.up.left.and.arrow.down.right")
+            }.buttonStyle(.plain)
+            Spacer(minLength: 0)
+            switch env.recorder.phase {
+            case .recording:
+                Button { Task { await env.recorder.stop() } } label: {
+                    Label("録音を停止", systemImage: "stop.fill")
+                }.buttonStyle(RecordButtonStyle(stop: true, menu: true))
+            case .stopping: StatusIndicator(text: "保存中", tone: .progress)
+            case .preparing: StatusIndicator(text: "録音を準備中", tone: .progress)
+            case .idle:
+                if selection == .manual || event != nil {
+                    StartRecordingButton(env: env, event: event, origin: .menu)
+                } else {
+                    Button {
+                        notice = nil
+                        selection = .manual
+                    } label: {
+                        Label("新しい録音", systemImage: "record.circle")
+                    }.buttonStyle(RecordButtonStyle(menu: true)).disabled(env.recordingUnavailable)
+                }
+            }
+        }
+        .padding(.horizontal, 20).frame(height: 72)
+    }
+
+    private func updateScreenHeight(_ window: NSWindow) {
+        screenHeight = (window.screen ?? NSScreen.main)?.visibleFrame.height ?? 720
+    }
+
+    private func choose(_ date: Date) {
+        selection = nil
+        notice = nil
+        day = date
+        env.calendar.browse(date, in: .menu)
+    }
+}
+
+private struct MenuLive: View {
+    let env: AppEnvironment
+    let recording: RecordingPhase.Recording
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text("Kikimimi").font(.headline)
-                Spacer(minLength: 0)
-                backgroundStatus
-            }
-            switch env.recorder.phase {
-            case .idle:
-                if let promptError {
-                    Text(promptError).font(.callout).foregroundStyle(KikimimiColor.danger)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !env.recordingPrompts.isEmpty {
-                    EventPromptView(env: env, events: env.recordingPrompts, start: start)
-                        .disabled(starting)
-                    Divider()
-                }
-                if !env.readiness.readiness.canRecord, env.recordingPrompts.isEmpty {
-                    Text(env.readiness.readiness.setupMessage).font(.callout).fixedSize(horizontal: false, vertical: true)
-                }
-                if env.readiness.readiness.canRecord {
-                    Button(env.recordingPrompts.isEmpty ? "新しい録音" : "予定なしで録音を準備") {
-                        env.navigation.prepare()
-                        AppDelegate.showMainWindow?()
+                ForEach([Track.remote, .me], id: \.self) { track in
+                    let health = recording.health[track]
+                    HStack(spacing: 5) {
+                        Image(systemName: health.isProblem ? "exclamationmark.triangle.fill" : health == .live ? "circle.fill" : "circle")
+                            .foregroundStyle(health.isProblem ? KikimimiColor.warning : health == .live ? KikimimiColor.success : AgendaMenuColor.secondary)
+                            .font(.system(size: 10)).accessibilityHidden(true)
+                        Text(track == .me ? "自分の音声" : "相手の音声")
                     }
-                    .disabled(env.termination.requested || starting)
-                } else if env.recordingPrompts.isEmpty {
-                    Button("準備を続ける") {
-                        env.navigation.showSetup()
-                        AppDelegate.showMainWindow?()
-                    }.disabled(env.termination.requested)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue(health.label)
+                    .padding(.trailing, 16)
                 }
-                Button("ウィンドウを開く") { AppDelegate.showMainWindow?() }
-            case .preparing: StatusIndicator(text: "録音を準備しています", tone: .progress)
-            case .recording(let recording):
+                Spacer(minLength: 4)
+                Button { env.recorderWindows.showMini(minimizeMain: false) } label: {
+                    Image(systemName: "pip.enter")
+                }.buttonStyle(.plain).accessibilityLabel("小さく表示").help("小さく表示")
+            }
+            ForEach([Track.remote, .me], id: \.self) { track in
+                if recording.health[track] != .live {
+                    Text("\(track == .me ? "自分" : "相手")の音声 · \(recording.health[track].label)")
+                        .foregroundStyle(AgendaMenuColor.secondary)
+                }
+            }
+            SessionNoteField(env: env, ref: recording.ref, menu: true)
+        }.padding(.horizontal, 10).padding(.vertical, 14)
+    }
+}
+
+/// The five-minute invitation can be dismissed without hiding or selecting an agenda item.
+private struct EventPromptView: View {
+    let env: AppEnvironment
+    let events: [CalendarEvent]
+    @State private var selectedID: String?
+
+    var body: some View {
+        if let event = events.first(where: { $0.id == selectedID }) ?? events.first {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("録音しますか？", systemImage: "calendar").font(.headline)
+                if events.count > 1 {
+                    Picker("予定", selection: Binding(get: { event.id }, set: { selectedID = $0 })) {
+                        ForEach(events) { item in Text("\(item.title)（\(item.calendarTitle)）").tag(item.id) }
+                    }.labelsHidden()
+                } else { Text(event.title).font(.headline).lineLimit(2).help(event.title) }
+                Text("\(SessionDate.upcoming(start: event.start, end: event.end)) · \(event.calendarTitle)")
+                    .font(.callout).foregroundStyle(AgendaMenuColor.secondary).lineLimit(2)
+                MenuPreparation(env: env, event: event, prompt: true).id(event.id)
                 HStack {
-                    if case .recording(_, trackProblem: true) = env.status {
-                        StatusIndicator(text: "録音中・入力を確認", tone: .attention)
-                    } else {
-                        StatusIndicator(text: "録音中", tone: .recording)
-                    }
-                    Text(recording.startedAt, style: .timer).monospacedDigit()
+                    Button("今回はしない") { env.calendar.dismissPrompt(event) }
+                    Spacer()
+                    StartRecordingButton(env: env, event: event, origin: .menu, fromPrompt: true)
                 }
-                Button("録音を停止") { Task { await env.recorder.stop() } }
-            case .stopping: StatusIndicator(text: "録音を保存しています", tone: .progress)
-            }
-            Divider()
-            SettingsLink { Text("設定…") }
-            Button("終了") { NSApp.terminate(nil) }
-        }
-        .padding()
-        .frame(width: env.recordingPrompts.isEmpty ? 260 : 350)
-        .onDisappear { promptError = nil }
-    }
-
-    /// What runs or needs a look while no recording is going on. The icon alone does not say it.
-    @ViewBuilder private var backgroundStatus: some View {
-        switch env.status {
-        case .transcribing(let fraction, _):
-            StatusIndicator(text: "文字起こし中 \(Int(min(1, max(0, fraction.isFinite ? fraction : 0)) * 100))%", tone: .progress)
-        case .needsAttention(let message): StatusIndicator(text: message, tone: .attention)
-        case .recording, .preparing, .saving, .idle: EmptyView()
-        }
-    }
-
-    private func start(_ event: CalendarEvent, _ source: RemoteSource) {
-        guard !starting, env.recordingPrompts.contains(event) else { return }
-        starting = true
-        promptError = nil
-        Task {
-            defer { starting = false }
-            do {
-                let title = env.navigation.recordingTitle(for: event)
-                try await env.startRecording(title: title, source: source, event: event, fromPrompt: true)
-            } catch is CancellationError {
-                promptError = "予定が変わりました。録音は開始していません。"
-            } catch StartError.remoteAppNotRunning(let name) {
-                promptError = "\(name)が終了しました。相手の音声を選び直してください。"
-            } catch StartError.insufficientDisk {
-                promptError = "録音には5 GB以上の空き容量が必要です。"
-            } catch {
-                promptError = "録音を開始できませんでした。音声の設定を確認してください。"
-            }
+            }.padding(14).background(AgendaMenuColor.selected, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }
 
-/// Keep event names inside the menu, including when multiple calendars have meetings at the same time.
-private struct EventPromptView: View {
+private struct MenuPreparation: View {
     let env: AppEnvironment
-    let events: [CalendarEvent]
-    let start: (CalendarEvent, RemoteSource) -> Void
-    @State private var selectedID: String?
-    @State private var manualID: String?
-    @State private var candidates: [RemoteSource] = []
-    @State private var failed = false
+    let event: CalendarEvent?
+    var prompt = false
 
     var body: some View {
-        if let event = events.first(where: { $0.id == selectedID }) ?? events.first {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("録音しますか？", systemImage: "calendar").font(.headline)
-                VStack(alignment: .leading, spacing: 4) {
-                    if events.count > 1 {
-                        Picker("予定", selection: Binding(get: { event.id }, set: { selectedID = $0 })) {
-                            ForEach(events) { item in
-                                Text("\(item.title)（\(item.calendarTitle)）").tag(item.id)
-                            }
-                        }.labelsHidden()
-                    } else {
-                        Text(event.title).font(.title3.weight(.semibold)).lineLimit(2).help(event.title)
+        let draft = env.inputs.draft(for: event)
+        let readiness = draft.readiness(in: env)
+        VStack(alignment: .leading, spacing: 10) {
+            if let event, let url = event.meetingURL {
+                Link(destination: url) {
+                    HStack(spacing: 6) {
+                        Text("\(event.meetingName) に参加")
+                        Image(systemName: "arrow.up.right").font(.caption)
                     }
-                    Text("\(SessionDate.upcoming(start: event.start, end: event.end))  /  \(event.calendarTitle)")
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                }
-                let title = env.navigation.recordingTitle(for: event)
-                if title != event.title {
-                    Text(title.isEmpty ? "録音名には開始日時を使います。" : "録音名　\(title)")
-                        .font(.callout).lineLimit(2)
-                }
-                if env.readiness.readiness.canRecord {
-                    sourceControls(event)
-                } else {
-                    Text(env.readiness.readiness.setupMessage).font(.callout).fixedSize(horizontal: false, vertical: true)
-                }
-                HStack {
-                    Button("今回はしない") { env.calendar.dismissPrompt(event) }
-                        .buttonStyle(KikimimiButtonStyle.secondary)
-                    Spacer()
-                    if env.readiness.readiness.canRecord {
-                        let source = selectedSource(event)
-                        Button("録音を開始") {
-                            if let source { start(event, source) }
-                        }
-                        .buttonStyle(KikimimiButtonStyle.primary)
-                        .disabled(source == nil)
-                    } else {
-                        Button("録音を準備") { prepare(event) }
-                            .buttonStyle(KikimimiButtonStyle.primary)
-                    }
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 37)
+                    .background(AgendaMenuColor.accentFill, in: RoundedRectangle(cornerRadius: 8))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-            .onChange(of: event.id) { _, _ in manualID = nil }
-            .task {
-                await env.readiness.refresh()
-                while !Task.isCancelled {
-                    do {
-                        candidates = try await env.remoteCandidates()
-                        failed = false
-                    } catch {
-                        candidates = []
-                        failed = true
-                    }
-                    do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                }
+            RecordingInputControls(env: env, event: event, draft: draft, compact: true)
+            if !readiness.canRecord { Text(readiness.setupMessage).foregroundStyle(KikimimiColor.warning) }
+            if let error = draft.error { Text(error).foregroundStyle(KikimimiColor.warning) }
+            if prompt || !readiness.canRecord {
+                Button("音声を確認・変更") {
+                    if let event { env.navigation.showEvent(event, reveal: true) }
+                    else { env.navigation.prepare() }
+                    AppDelegate.showMainWindow?()
+                }.buttonStyle(.link)
             }
         }
-    }
-
-    private func sourceID(_ event: CalendarEvent) -> String? {
-        manualID ?? (env.navigation.isPreparing(event) ? env.navigation.preparationSource : nil)
-    }
-
-    private func selectedSource(_ event: CalendarEvent) -> RemoteSource? {
-        RemoteSource.selected(for: event, from: candidates, saved: env.settings.settings.remote, manualID: sourceID(event))
-    }
-
-    private func sourceControls(_ event: CalendarEvent) -> some View {
-        let source = selectedSource(event)
-        return VStack(alignment: .leading, spacing: 6) {
-            if case .use(let device, _) = env.readiness.readiness.micDevice {
-                Label(device.name, systemImage: "mic").font(.callout).lineLimit(1).help(device.name)
-            }
-            Picker("相手の音声", selection: Binding(get: { source?.selectionID ?? "" }, set: { manualID = $0 })) {
-                Text("選択してください").tag("").disabled(true)
-                ForEach(candidates, id: \.selectionID) { Text($0.label).tag($0.selectionID) }
-            }
-            if failed {
-                Text("アプリを取得できません。再試行しています。").font(.callout)
-            } else if source == .allSystemAudio {
-                Text("通知など、他のアプリの音も録音されます。").font(.callout).foregroundStyle(KikimimiColor.warning)
-            } else if source == nil {
-                if sourceID(event) != nil {
-                    Text("選んだアプリが終了しました。").font(.callout)
-                } else if let app = EventRemoteApp.expected(for: event.meetingURL) {
-                    Text("\(app.rawValue)を起動するか、参加するブラウザを選んでください。").font(.callout)
-                }
-            }
-            Button("音声を確認・変更") { prepare(event) }.buttonStyle(.link)
-        }
-    }
-
-    private func prepare(_ event: CalendarEvent) {
-        let source = sourceID(event)
-        env.navigation.prepare(event: event)
-        env.navigation.preparationSource = source
-        AppDelegate.showMainWindow?()
+        .onAppear { env.inputs.observe(env) }
+        .onDisappear { env.inputs.stopObserving() }
     }
 }

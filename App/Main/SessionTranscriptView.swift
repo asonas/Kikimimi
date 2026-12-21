@@ -2,10 +2,10 @@ import SwiftUI
 import RecorderCore
 
 enum SessionDocumentTab: String, CaseIterable {
-    case transcript = "文字起こし"
     case summary = "要約"
-    case chat = "チャット"
+    case transcript = "文字起こし"
     case notes = "メモ・URL"
+    case chat = "チャット"
 }
 
 struct SessionTranscriptView: View {

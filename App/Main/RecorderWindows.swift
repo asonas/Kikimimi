@@ -6,6 +6,7 @@ final class RecorderWindows {
     private weak var main: NSWindow?
     private weak var mini: NSWindow?
     private var miniRequested = false
+    private var restoreMain = false
     private var minimizeWhenAttached = false
     var openMini: (() -> Void)?
     var closeMini: (() -> Void)?
@@ -16,10 +17,12 @@ final class RecorderWindows {
     }
     func captureMini(_ window: NSWindow) { mini = window; miniRequested = false }
     func miniClosed(_ window: NSWindow) { if mini === window { miniRequested = false } }
-    func showMini() {
+    func showMini(minimizeMain: Bool = true) {
         guard !AppDelegate.isHeadless else { return }
         miniRequested = true
         openMini?()
+        guard minimizeMain else { return }
+        restoreMain = true
         if let main { main.miniaturize(nil) }
         else { minimizeWhenAttached = true }
     }
@@ -33,6 +36,7 @@ final class RecorderWindows {
     }
     func expand() {
         guard !AppDelegate.isHeadless else { return }
+        restoreMain = false
         closeMiniWindow()
         AppDelegate.showMainWindow?()
     }
@@ -49,8 +53,10 @@ final class RecorderWindows {
         mini.setFrame(frame, display: true, animate: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
     }
     func recordingEnded() {
-        guard !AppDelegate.isHeadless, miniRequested || mini?.isVisible == true || mini?.isMiniaturized == true else { return }
-        expand()
+        guard !AppDelegate.isHeadless else { return }
+        minimizeWhenAttached = false
+        if restoreMain { expand() }
+        else if miniRequested || mini?.isVisible == true || mini?.isMiniaturized == true { closeMiniWindow() }
     }
     private func closeMiniWindow() {
         miniRequested = false

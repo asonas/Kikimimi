@@ -43,7 +43,6 @@ struct RecordingSessionView: View {
     private var actions: some View {
         HStack(spacing: 12) {
             Button("小さく表示") { env.recorderWindows.showMini() }.buttonStyle(KikimimiButtonStyle.secondary)
-            Button("録音を停止") { Task { await env.recorder.stop() } }.buttonStyle(KikimimiButtonStyle.danger)
         }
         .fixedSize()
     }
