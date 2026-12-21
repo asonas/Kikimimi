@@ -32,6 +32,7 @@ private func meta() -> SessionMeta {
     let event = CalendarEvent(id: "event/occurrence", title: "会社A / 二次面接", start: start,
                               end: start.addingTimeInterval(3600), calendarID: "work", calendarTitle: "仕事",
                               meetingURL: URL(string: "https://zoom.us/j/123"),
+                              eventIdentifier: "occurrence", externalIdentifier: "series",
                               notes: "Tsukimino の二次面接", attendees: ["月見野 ひかり", "hikari@tsukimino.example"])
     let snapshot = SessionEvent(event)
     let draft = SessionDraft(company: event.title, remote: .allSystemAudio, event: snapshot)
@@ -41,6 +42,9 @@ private func meta() -> SessionMeta {
     #expect(saved.company == event.title)
     #expect(saved.title == nil)
     #expect(saved.event == snapshot)
+    let listing = try #require(try await store.list().first)
+    #expect(listing.occurrence == Agenda.Occurrence("occurrence", start: start))
+    #expect(Agenda(events: [event], sessions: [listing]).rows.map(\.id) == [.event(event.id)])
     #expect(saved.event?.notes == "Tsukimino の二次面接")
     #expect(saved.event?.attendees == ["月見野 ひかり", "hikari@tsukimino.example"])
     #expect(ref.folder.url.lastPathComponent == "2026-11-09_2330_会社A_-_二次面接")

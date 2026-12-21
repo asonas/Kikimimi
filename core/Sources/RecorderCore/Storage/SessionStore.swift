@@ -160,6 +160,16 @@ public struct SessionListing: Sendable, Equatable, Identifiable {
     public var state: SessionState
     public var hasSummary: Bool = false
     public var hasChat: Bool = false
+    public var occurrence: Agenda.Occurrence?
+    public var endedAt: Date?
+    public var recovered = false
+    public var inputStopped = false
+
+    /// The lease has been acquired and capture has started, even if a full listing is still in flight.
+    public static func recording(_ ref: SessionRef, startedAt: Date, title: String) -> Self {
+        Self(ref: ref, title: title.isEmpty ? FolderNamer.untitled(startedAt: startedAt, timeZone: .current) : title,
+             startedAt: startedAt, state: .capturing)
+    }
 }
 
 /// The summary of an earlier recording of the same calendar event, as it is sent: cut to `SessionStore.earlierSummaryLimit`.
@@ -411,12 +421,19 @@ public actor SessionStore {
             guard let value = try? decoder().decode(SessionMeta.self, from: Data(contentsOf: folder.meta)) else { continue }
             let ref = SessionRef(id: value.id, folder: folder)
             let hasAudio = value.tracks.present.contains { $0.1.audio != nil }
-            listings.append(SessionListing(ref: ref, company: value.company, title: value.title,
-                                           startedAt: value.startedAt,
-                                           durationSeconds: hasAudio ? SessionTimeline.duration(of: value) : nil,
-                                           state: try state(of: ref),
-                                           hasSummary: manager.fileExists(atPath: folder.summary.path),
-                                           hasChat: manager.fileExists(atPath: folder.chat.path)))
+            var listing = SessionListing(ref: ref, company: value.company, title: value.title,
+                                         startedAt: value.startedAt,
+                                         durationSeconds: hasAudio ? SessionTimeline.duration(of: value) : nil,
+                                         state: classify(ref, meta: .success(value)),
+                                         hasSummary: manager.fileExists(atPath: folder.summary.path),
+                                         hasChat: manager.fileExists(atPath: folder.chat.path),
+                                         occurrence: value.event.flatMap { Agenda.Occurrence($0.eventIdentifier, start: $0.start) },
+                                         inputStopped: value.tracks.present.contains { $0.1.failure != nil })
+            if case let .finished(end, reason) = value.capture {
+                listing.endedAt = end
+                listing.recovered = reason == .recovered
+            }
+            listings.append(listing)
         }
         return listings.sorted {
             if $0.startedAt != $1.startedAt { return $0.startedAt > $1.startedAt }
@@ -474,6 +491,10 @@ public actor SessionStore {
             result = .failure(FileManager.default.fileExists(atPath: ref.folder.meta.path)
                 ? .undecodable(String(describing: error)) : .missing)
         }
+        return classify(ref, meta: result)
+    }
+
+    private func classify(_ ref: SessionRef, meta result: Result<SessionMeta, InventoryProblem>) -> SessionState {
         func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
         return SessionClassifier.classify(.init(
             meta: result, lockHeld: CaptureLease.isHeld(ref.folder.lock),
