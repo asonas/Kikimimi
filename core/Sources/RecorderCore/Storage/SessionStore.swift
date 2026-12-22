@@ -867,14 +867,16 @@ public actor SessionStore {
         }
     }
 
-    /// Deletes a folder that has no audio at all (start failed after `create`). Refuses otherwise.
+    /// Deletes a folder that has no audio at all (start failed after `create`) and nothing the user wrote. Refuses
+    /// otherwise.
     public func discardIfEmpty(_ ref: SessionRef) throws {
         _ = try meta(of: ref)
         let hasAudio = Track.allCases.contains { track in
             [ref.folder.spool(track), ref.folder.audio(track), ref.folder.audioPart(track)]
                 .contains { FileManager.default.fileExists(atPath: $0.path) }
         }
-        guard !hasAudio else { throw CocoaError(.fileWriteNoPermission) }
+        let hasWriting = [ref.folder.notes, ref.folder.liveChat].contains { FileManager.default.fileExists(atPath: $0.path) }
+        guard !hasAudio, !hasWriting else { throw CocoaError(.fileWriteNoPermission) }
         try FileManager.default.removeItem(at: ref.folder.url)
     }
 

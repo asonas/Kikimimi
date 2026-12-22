@@ -77,6 +77,19 @@ private func recoverySession(_ store: SessionStore) async throws -> (SessionRef,
     }
 }
 
+@Test func launchRecoveryKeepsTheMemosOfARecordingWithoutAudio() async throws {
+    let (root, store, audio) = try recoverySetup(); defer { try? FileManager.default.removeItem(at: root) }
+    let (ref, lease) = try await recoverySession(store)
+    try await store.appendNote(ref, SessionNote(kind: .memo("決めたこと"), at: recoveryStart))
+    lease.release()
+    let finalizer = SessionFinalizer(store: store, audio: audio)
+    for _ in 0..<2 {
+        #expect(try await LaunchRecovery.run(store: store, finalizer: finalizer).isEmpty)
+        #expect(try await store.notes(of: ref).count == 1)
+        #expect(try await store.state(of: ref) == .unusable("no audio"))
+    }
+}
+
 @Test func launchRecoveryNeverTouchesHeldLeaseEvenWithoutAudio() async throws {
     for withAudio in [false, true] {
         let (root, store, audio) = try recoverySetup(); defer { try? FileManager.default.removeItem(at: root) }

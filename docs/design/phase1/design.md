@@ -417,7 +417,7 @@ Transcription does not take the session's `CaptureLease`. The classifier reads a
 
 | Crash point | On disk | What the next launch does |
 |---|---|---|
-| after `create`, before capture starts | meta `.inProgress`, no audio, lock free | no audio at all: the folder is removed (nothing to lose). Never when the lock is held. |
+| after `create`, before capture starts | meta `.inProgress`, no audio, lock free | no audio at all: the folder is removed, unless it has memos or live chat inputs. Never when the lock is held. |
 | during capture, process dead | meta `.inProgress` + anchors, spools, lock free | recovery takes the lease, then `finalize(.recovered)`: encode, `endedAt = startedAt + max(offset + duration)` |
 | during capture, process ALIVE (second instance launching, Xcode Debug next to an installed copy, a headless run) | same files, lock held | `.capturing`: skipped untouched |
 | after capture stop, before finalize (or quit) | meta finished, spools | finalize |

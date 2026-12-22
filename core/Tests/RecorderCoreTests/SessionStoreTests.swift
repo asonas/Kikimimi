@@ -444,7 +444,7 @@ private func segments(version: Int = 1) -> SegmentsFile {
     #expect(try Data(contentsOf: ref.folder.meta) == future)
 }
 
-@Test func sessionStoreDiscardRefusesEveryAudioArtifact() async throws {
+@Test func sessionStoreDiscardRefusesEveryAudioArtifactAndWhatTheUserWrote() async throws {
     let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = store(root)
     for track in Track.allCases {
@@ -455,6 +455,13 @@ private func segments(version: Int = 1) -> SegmentsFile {
             await #expect(throws: CocoaError.self) { try await store.discardIfEmpty(ref) }
             #expect(try Data(contentsOf: file) == bytes)
         }
+    }
+    for kind in 0..<2 {
+        let (ref, lease) = try await create(store); defer { lease.release() }
+        if kind == 0 { try await store.appendNote(ref, SessionNote(kind: .memo("決めたこと"), at: start)) }
+        else { try await store.appendLiveChat(ref, .input(LiveChatInput(text: "締め切りは？", at: start))) }
+        await #expect(throws: CocoaError.self) { try await store.discardIfEmpty(ref) }
+        #expect(FileManager.default.fileExists(atPath: (kind == 0 ? ref.folder.notes : ref.folder.liveChat).path))
     }
     let (empty, lease) = try await create(store); defer { lease.release() }
     try await store.discardIfEmpty(empty)

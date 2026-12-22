@@ -56,7 +56,7 @@ public enum FinalizeError: Error, Sendable, Equatable { case nothingRecorded, en
 public enum LaunchRecovery {
     /// For each listing in state .needsFinalize (lock free AND unfinished) -> take the CaptureLease for the duration, then
     /// SessionFinalizer.run(reason: .recovered). `.capturing` (lock held by any process, including a second app instance
-    /// or an Xcode Debug run) is NEVER touched. Folders with no audio at all and a free lock are removed (nothing to lose).
+    /// or an Xcode Debug run) is NEVER touched. Folders with no audio at all, nothing the user wrote and a free lock are removed.
     /// `.transcribed` folders whose transcript.md is missing or older than the edits are re-rendered (no engine). `.unusable` folders are left
     /// untouched and reported. Returns the sessions recovered, for a one-time "前回の録音を回復しました" notice.
     /// Correctness does not depend on single-instance enforcement.
@@ -78,7 +78,7 @@ public enum LaunchRecovery {
                 try await finalizer.run(listing.ref, reason: .recovered)
                 recovered.append(listing.ref)
             } catch FinalizeError.nothingRecorded {
-                // discardIfEmpty independently refuses every remaining audio artifact.
+                // discardIfEmpty independently refuses every remaining audio artifact, and memos and chat inputs.
                 do { try await store.discardIfEmpty(listing.ref) }
                 catch { logFailure() }
             } catch { logFailure() }
