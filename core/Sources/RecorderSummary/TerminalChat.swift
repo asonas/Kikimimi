@@ -8,6 +8,8 @@ public enum TerminalChatError: Error, Sendable, Equatable, LocalizedError {
     case ended(TerminalApp)
     /// Claude Code is waiting for the person at its terminal, on this.
     case blocked(TerminalApp, String)
+    /// Nobody answered what Claude Code asked at its terminal in time, and the question was taken back.
+    case unanswered(TerminalApp, String)
     /// The turn ended and the reply's file is not there.
     case noAnswer(TerminalApp)
     case timedOut(TerminalApp)
@@ -17,6 +19,8 @@ public enum TerminalChatError: Error, Sendable, Equatable, LocalizedError {
         case .launchFailed(let app): "\(app.name)でClaude Codeを起動できませんでした"
         case .ended(let app): "\(app.name)のClaude Codeが終了しました"
         case .blocked(let app, let what): "\(app.name) のタブで「\(AgentToolCall.displayName(what))」を確認してください。"
+        case .unanswered(let app, let what):
+            "\(app.name) のタブで「\(AgentToolCall.displayName(what))」の確認に答えがなかったため、取り消しました。もう一度送ってください。"
         case .noAnswer(let app): "\(app.name)のClaude Codeが回答を書きませんでした"
         case .timedOut(let app): "\(app.name)のClaude Codeの応答が時間内に終わりませんでした"
         }
@@ -192,7 +196,9 @@ public actor TerminalChat: LiveChatAgent {
         // A terminal the user closed is started again, and given everything again
         var startTurn = 0
         if isRunning {
-            if let terminal = try? await control.terminal(Self.terminalName), terminal.isLive {
+            if let terminal = await terminalToWriteTo(), terminal.isLive {
+                // The text and the enter after it would answer the question
+                if terminal.status == "blocked" { throw TerminalChatError.blocked(control.app, terminal.message ?? "不明") }
                 startTurn = terminal.turn
             } else {
                 isRunning = false
@@ -237,12 +243,23 @@ public actor TerminalChat: LiveChatAgent {
             // What the stopped or failed turn took in is unknown, so the next message gives everything again
             context = LiveChatContext()
             switch error {
-            case is CancellationError, TerminalChatError.timedOut: await control.interrupt(Self.terminalName)
+            case is CancellationError, TerminalChatError.timedOut, TerminalChatError.unanswered: await control.interrupt(Self.terminalName)
             case TerminalChatError.ended: isRunning = false
             default: break
             }
             throw error
         }
+    }
+
+    /// The terminal as it is before a message. One that was just interrupted goes on saying for up to a second that it
+    /// is asked (measured with `hc`), so a question gets a moment to go.
+    private func terminalToWriteTo() async -> TerminalState? {
+        var terminal = try? await control.terminal(Self.terminalName)
+        for _ in 0..<10 where terminal?.isLive == true && terminal?.status == "blocked" {
+            try? await Task.sleep(for: poll)
+            terminal = try? await control.terminal(Self.terminalName)
+        }
+        return terminal
     }
 
     /// Looks at the terminal until the turn that answers has ended, then reads the reply's file.
@@ -298,7 +315,7 @@ public actor TerminalChat: LiveChatAgent {
             guard ContinuousClock.now < deadline else {
                 guard let row = asking else { throw TerminalChatError.timedOut(control.app) }
                 output.yield(.toolEnded(id: row.id, failure: "時間内に答えがありませんでした"))
-                throw TerminalChatError.blocked(control.app, row.target)
+                throw TerminalChatError.unanswered(control.app, row.target)
             }
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { [control, poll] in

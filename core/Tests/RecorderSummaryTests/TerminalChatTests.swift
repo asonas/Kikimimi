@@ -128,9 +128,13 @@ private final class FakeTerminal: TerminalControl, @unchecked Sendable {
 
     func screen(_ name: String) async -> String? { lock.withLock { asksTrust ? trustScreen : "> " } }
 
+    /// Whether the terminal goes on asking after the stop key.
+    var keepsAsking = false
+
     func interrupt(_ name: String) async {
         lock.withLock {
             calls.append("interrupt")
+            if keepsAsking { return }
             if let terminal = current { current = TerminalState(status: "idle", turn: terminal.turn + 1) }
         }
     }
@@ -326,11 +330,42 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
     @Test func aTerminalThatWaitsOnThePersonTooLongFailsTheReplyAndSaysWhy() async throws {
         let setup = Setup([.blocks("Bash")], turnTimeout: .milliseconds(200))
         var got: [AgentEvent] = []
-        await #expect(throws: TerminalChatError.blocked(.herdr, "Bash")) {
+        await #expect(throws: TerminalChatError.unanswered(.herdr, "Bash")) {
             for try await event in setup.chat.reply(to: message("締め切りは？", lines: [first])) { got.append(event) }
         }
         #expect(got.last == .toolEnded(id: "terminal-ask-0", failure: "時間内に答えがありませんでした"))
         #expect(!setup.terminal.log.contains { $0.hasPrefix("press") })
+        await setup.chat.shutdown()
+    }
+
+    /// A message is pasted and followed by enter, which would answer a question that is still on the screen.
+    @Test func aQuestionNobodyAnsweredIsTakenBackBeforeTheNextMessage() async throws {
+        let setup = Setup([.blocks("Bash"), .writes(skipped)], turnTimeout: .milliseconds(200))
+        await #expect(throws: TerminalChatError.unanswered(.herdr, "Bash")) {
+            _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+        }
+        _ = try await events(setup.chat.reply(to: message("相手は？", lines: [first])))
+        #expect(setup.terminal.log == ["end", "run", "show", "interrupt", "send"])
+        await setup.chat.shutdown()
+    }
+
+    @Test func nothingIsSentToATerminalThatStillAsks() async throws {
+        let setup = Setup([.blocks("Bash"), .writes(skipped)], turnTimeout: .milliseconds(200))
+        setup.terminal.keepsAsking = true
+        await #expect(throws: TerminalChatError.unanswered(.herdr, "Bash")) {
+            _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
+        }
+        await #expect(throws: TerminalChatError.blocked(.herdr, "Bash")) {
+            _ = try await events(setup.chat.reply(to: message("相手は？", lines: [first])))
+        }
+        #expect(setup.terminal.messages.isEmpty)
+        // The person answers in the terminal, and the same terminal goes on with everything given again
+        setup.terminal.keepsAsking = false
+        await setup.terminal.interrupt(TerminalChat.terminalName)
+        _ = try await events(setup.chat.reply(to: message("決定は？", lines: [first])))
+        #expect(setup.terminal.messages.count == 1)
+        #expect(setup.terminal.started.count == 1)
+        #expect(setup.inbox("002.md").contains("金曜までにお願いします。"))
         await setup.chat.shutdown()
     }
 
