@@ -65,6 +65,12 @@ struct AgendaWeek: View {
     let select: (Date) -> Void
     let today: () -> Void
     var menu = false
+    /// The Monday of the week in view, which a swipe changes before `day` follows.
+    @State private var page: Date?
+    @State private var swiping = false
+    @State private var pages = Self.mondays(around: .now)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private static let reach = 520
     private var accent: Color { menu ? AgendaMenuColor.accent : KikimimiColor.recordFill }
     private var ink: Color { menu ? AgendaMenuColor.ink : KikimimiColor.ink }
 
@@ -83,14 +89,52 @@ struct AgendaWeek: View {
                 }
                 .background(KikimimiColor.surface, in: Capsule())
             }
-            HStack(spacing: 0) {
-                ForEach(Agenda.week(of: day, calendar: .current), id: \.self) { date in
-                    dayButton(date)
-                }
-            }
+            weeks
         }
         .buttonStyle(.plain)
         .foregroundStyle(ink)
+    }
+
+    private static func monday(of date: Date) -> Date { Agenda.week(of: date, calendar: .current)[0] }
+
+    /// Ten years either way of this week, drawn only as they come into view.
+    private static func mondays(around date: Date) -> [Date] {
+        let monday = monday(of: date)
+        return (-reach...reach).compactMap { Calendar.current.date(byAdding: .weekOfYear, value: $0, to: monday) }
+    }
+
+    private var weeks: some View {
+        let monday = Self.monday(of: day)
+        return ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(pages, id: \.self) { week in
+                    HStack(spacing: 0) {
+                        ForEach(Agenda.week(of: week, calendar: .current), id: \.self) { dayButton($0) }
+                    }
+                    .containerRelativeFrame(.horizontal)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.never)
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $page)
+        .fixedSize(horizontal: false, vertical: true)
+        .onChange(of: monday, initial: true) { old, new in
+            guard page != new else { return }
+            if !pages.contains(new) { pages = Self.mondays(around: new) }
+            // One week over slides there; a jump to a distant date does not run through the weeks between
+            let near = abs(new.timeIntervalSince(old)) < 8 * 86400
+            withAnimation(page != nil && near && !reduceMotion ? .smooth(duration: 0.3) : nil) { page = new }
+        }
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting { swiping = true }
+            guard phase == .idle, swiping else { return }
+            swiping = false
+            // The same weekday of the week the swipe stopped at
+            let offset = Calendar.current.dateComponents([.day], from: monday, to: Calendar.current.startOfDay(for: day)).day ?? 0
+            if let page, page != monday, let date = Calendar.current.date(byAdding: .day, value: offset, to: page) { select(date) }
+        }
     }
 
     private func arrow(_ offset: Int, label: String, image: String) -> some View {
