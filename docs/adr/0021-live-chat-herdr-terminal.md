@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-15。[ADR-0020](0020-live-chat-claude-code.md) の方式は既定のまま残す。この ADR は、設定で選べるもう1つの動かし方を足す。
+Accepted — 2026-12-15。[ADR-0020](0020-live-chat-claude-code.md) の方式は既定のまま残す。この ADR は、設定で選べるもう1つの動かし方を足す。Rex の端末で動かす方式は [ADR-0023](0023-live-chat-rex-terminal.md) にある。
 
 ## Context
 

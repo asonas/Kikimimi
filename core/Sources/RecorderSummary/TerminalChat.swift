@@ -38,7 +38,7 @@ public struct TerminalState: Sendable, Equatable {
     }
 }
 
-/// What the chat needs of a terminal app: `HerdrCLI` in the app, a script in the tests.
+/// What the chat needs of a terminal app: `HerdrCLI` or `RexCLI` in the app, a script in the tests.
 public protocol TerminalControl: Sendable {
     var app: TerminalApp { get }
     /// Starts `argv` in a new terminal called `name` and returns at once.
@@ -86,7 +86,7 @@ public enum FolderTrustQuestion {
     }
 }
 
-/// The chat beside a recording, answered by Claude Code in a terminal of Herdr, where the user can watch it
+/// The chat beside a recording, answered by Claude Code in a terminal of Herdr or Rex, where the user can watch it
 /// and talk to it as well. One terminal runs for the whole recording and keeps the conversation.
 ///
 /// A terminal gives back a screen, not an answer, so messages and replies go through files: each message is written to

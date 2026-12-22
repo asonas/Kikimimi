@@ -1,6 +1,6 @@
 import Foundation
 
-/// One short run of a terminal app's own command, `hc` or `herdr-app`.
+/// One short run of a terminal app's own command, `hc`, `herdr-app` or `rex`.
 enum TerminalCommand {
     /// Runs to the end and returns what was written, which is small. A cancelled task ends the run.
     static func run(_ executable: URL, _ arguments: [String]) async throws -> (Int32, Data) {

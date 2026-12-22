@@ -58,7 +58,7 @@ public struct Settings: Sendable, Equatable, Codable {
     public var liveChatModel = ClaudeCodeModel.sonnet
     /// Where the Claude Code that answers the chat runs.
     public var liveChatHost = LiveChatHost.headless
-    /// The model of the Claude Code in Herdr's terminal, as the user chose or typed it. See `TerminalModel`.
+    /// The model of the Claude Code in Herdr's or Rex's terminal, as the user chose or typed it. See `TerminalModel`.
     public var liveChatTerminalModel: String?
     public init() {}
 
@@ -66,6 +66,7 @@ public struct Settings: Sendable, Equatable, Codable {
         case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
         case referenceReader
         case liveChat, liveChatConsent, liveChatModel, liveChatHost
+        // Named before Rex could run the chat as well
         case liveChatTerminalModel = "liveChatHerdrModel"
         case legacyModelVariant = "modelVariant"
     }

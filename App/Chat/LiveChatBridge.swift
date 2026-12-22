@@ -64,6 +64,7 @@ private struct CurrentPageReader: ReferenceReading {
     private static func control(of app: TerminalApp) -> (any TerminalControl)? {
         switch app {
         case .herdr: HerdrLocator.find().map { HerdrCLI(executable: $0, window: HerdrLocator.findWindow()) }
+        case .rex: RexLocator.find().map { RexCLI(executable: $0) }
         }
     }
 
@@ -83,6 +84,10 @@ private struct CurrentPageReader: ReferenceReading {
             guard let hc = HerdrLocator.find(), let window = HerdrLocator.findWindow() else { return false }
             shown = await HerdrCLI(executable: hc, window: window).focusPendingChat()
             bundleID = "dev.herdr.app"
+        case .rex:
+            guard let rex = RexLocator.find() else { return false }
+            shown = await RexCLI(executable: rex).focusPendingChat()
+            bundleID = "com.superlogical.rex"
         }
         guard shown, !Task.isCancelled,
               let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return false }

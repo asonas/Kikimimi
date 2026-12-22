@@ -251,6 +251,7 @@ struct SummaryPane: View {
         TerminalApp.allCases.reduce(into: []) { found, app in
             let command = switch app {
             case .herdr: HerdrLocator.find()
+            case .rex: RexLocator.find()
             }
             if command != nil { found.insert(app) }
         }
@@ -270,7 +271,7 @@ struct SummaryPane: View {
             return "\(missing.name)が見つからないので、アプリの中で動かします。"
         }
         return terminals.isEmpty
-            ? "Herdrを入れると、その端末でも動かせます。"
+            ? "HerdrかRexを入れると、その端末でも動かせます。"
             : "端末を選ぶと、録音ごとにその端末でClaude Codeを起動し、やり取りを見たり直接話しかけたりできます。"
     }
 

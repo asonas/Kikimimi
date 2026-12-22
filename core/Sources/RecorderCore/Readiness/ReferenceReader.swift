@@ -11,27 +11,31 @@ public enum LiveChatHost: String, Sendable, Hashable, CaseIterable, Codable {
     case headless
     /// A terminal of Herdr, where the user can watch it and talk to it as well (ADR-0021). Without Herdr, `headless`.
     case herdr
+    /// The same in a terminal of Rex (ADR-0023). Without Rex, `headless`.
+    case rex
 
     public var terminal: TerminalApp? {
         switch self {
         case .headless: nil
         case .herdr: .herdr
+        case .rex: .rex
         }
     }
 }
 
 /// A terminal app whose terminals the chat's Claude Code can run in.
 public enum TerminalApp: Sendable, Hashable, CaseIterable {
-    case herdr
+    case herdr, rex
 
     public var name: String {
         switch self {
         case .herdr: "Herdr"
+        case .rex: "Rex"
         }
     }
 }
 
-/// The model of the Claude Code in a terminal of Herdr. That Claude Code is the user's own, so any model their account
+/// The model of the Claude Code in a terminal of Herdr or Rex. That Claude Code is the user's own, so any model their account
 /// has can be named: one of the aliases Claude Code knows, or a model's full name. No name leaves the choice to
 /// Claude Code, which then starts with the model the user's own settings give it.
 public enum TerminalModel {
