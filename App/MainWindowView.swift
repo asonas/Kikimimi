@@ -55,7 +55,8 @@ struct MainWindowView: View {
                 Button { env.navigation.prepare() } label: {
                     Label(env.recordingUnavailable ? "準備中…" : "新しい録音", systemImage: "record.circle")
                 }
-                .buttonStyle(RecordButtonStyle()).disabled(env.recordingUnavailable || env.navigation.detail == .prepare)
+                // Filled like 録音を開始, it read as the button that starts the recording on this page
+                .buttonStyle(KikimimiButtonStyle.secondary).fixedSize().disabled(env.recordingUnavailable || env.navigation.detail == .prepare)
                 .keyboardShortcut("n", modifiers: .command)
             }
         }
