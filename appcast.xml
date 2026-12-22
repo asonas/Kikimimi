@@ -3,13 +3,13 @@
     <channel>
         <title>Kikimimi</title>
         <item>
-            <title>1.7.0</title>
-            <pubDate>Tue, 22 Dec 2026 12:01:58 +0900</pubDate>
-            <sparkle:version>34</sparkle:version>
-            <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
+            <title>1.7.1</title>
+            <pubDate>Tue, 22 Dec 2026 15:45:16 +0900</pubDate>
+            <sparkle:version>35</sparkle:version>
+            <sparkle:shortVersionString>1.7.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/asonas/Kikimimi/releases/download/v1.7.0/Kikimimi-1.7.0.zip" length="10295710" type="application/octet-stream" sparkle:edSignature="ZAt5gWL9Tpj3n+wP5M0yAPyCxy0VUEFyyIpurMNneldavGjFrak8nVuso5BS4n733975zQrn1GT+zFU2xQSrCg=="/>
+            <enclosure url="https://github.com/asonas/Kikimimi/releases/download/v1.7.1/Kikimimi-1.7.1.zip" length="10295859" type="application/octet-stream" sparkle:edSignature="hknTkOjaIDPzYNmf+CtuSD0IcCpysOhEORr9TBD/HziUF9fTHmdVZdUb3e5Vt4hfRcHJu7uc/ZHnz/9WHeX8Dg=="/>
         </item>
     </channel>
 </rss>
