@@ -118,7 +118,7 @@ struct MiniRecorderView: View {
     private func header(_ recording: RecordingPhase.Recording) -> some View {
         HStack(spacing: 6) {
             StatusIndicator(text: "録音中", tone: .recording)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.periodic(from: recording.startedAt, by: 1)) { context in
                 Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date))
                     .kikimimiText(.heading).monospacedDigit()
             }
@@ -140,7 +140,7 @@ struct MiniRecorderView: View {
                 .help(chatOpen ? "チャットを閉じる" : "チャットを開く")
                 .accessibilityLabel("チャット").accessibilityValue(chatOpen ? "開いています" : "閉じています")
             }
-            Button { Task { await env.recorder.stop() } } label: {
+            Button { env.stopRecording() } label: {
                 ViewThatFits(in: .horizontal) {
                     Text("録音を停止").fixedSize()
                     Text("停止").fixedSize()

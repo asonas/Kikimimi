@@ -34,19 +34,24 @@ final class RecordingInputs {
     private(set) var candidatesError: String?
     var startingMic: MicPreference?
     var starting: Bool { startingMic != nil }
-    @ObservationIgnored private var drafts: [String?: RecordingPreparation] = [:]
+    private var manual = RecordingPreparation()
+    @ObservationIgnored private var drafts: [String: RecordingPreparation] = [:]
     @ObservationIgnored private var observers = 0
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored var preview: Task<Void, Never>?
 
     func draft(for event: CalendarEvent?) -> RecordingPreparation {
-        if let draft = drafts[event?.id] { return draft }
+        guard let event else { return manual }
+        if let draft = drafts[event.id] { return draft }
         let draft = RecordingPreparation()
-        drafts[event?.id] = draft
+        drafts[event.id] = draft
         return draft
     }
 
-    func clear(_ event: CalendarEvent?) { drafts[event?.id] = nil }
+    func clear(_ event: CalendarEvent?) {
+        if let event { drafts[event.id] = nil }
+        else { manual = RecordingPreparation() }
+    }
 
     /// A single device query loop, including when the menu covers a visible preparation page.
     func observe(_ env: AppEnvironment) {
@@ -88,6 +93,22 @@ final class RecordingInputs {
         if observers == 0 {
             polling?.cancel()
             polling = nil
+        }
+    }
+}
+
+extension StartError {
+    var preparationMessage: String {
+        switch self {
+        case .notReady: "録音の準備ができていません。入力元とアクセス許可を確認してください。"
+        case .micMissing(let mic): "\(mic.deviceName)が見つかりません。接続するか、マイクを選び直してください。"
+        case .micChannelOutOfRange(let device, _, _): "\(device)の入力チャンネルを選び直してください。"
+        case .remoteAppNotRunning(let name): "\(name)が終了しました。相手の音声を選び直してください。"
+        case .companyEmpty: "会社名を入力してください。"
+        case .alreadyActive: "別の録音が進行中です。録音の終了後に開始してください。"
+        case .insufficientDisk: "録音には5 GB以上の空き容量が必要です。"
+        case .storage: "録音の保存先を準備できませんでした。保存先に書き込めるか確認してください。"
+        case .captureFailed: "音声の取得を開始できませんでした。マイクの接続と録音するアプリ、アクセス許可を確認してください。"
         }
     }
 }

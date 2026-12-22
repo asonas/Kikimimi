@@ -64,8 +64,9 @@ struct SessionDetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(session.displayName).kikimimiText(.title).lineLimit(2).help(session.displayName).textSelection(.enabled)
+                    .accessibilityAddTraits(.isHeader)
                 if !subtitle.isEmpty { Text(subtitle).kikimimiText(.label).foregroundStyle(KikimimiColor.secondary).monospacedDigit() }
             }
             Spacer(minLength: 0)
@@ -157,8 +158,23 @@ struct SessionDetailView: View {
     private var job: TranscriptionJobState? { env.transcription.jobs.first { $0.id == session.id }?.state }
     private var subtitle: String {
         let name = state.meta?.tracks[.remote]?.source.displayName
-        return [session.durationSeconds.map(SessionDate.duration), name]
-            .compactMap { $0 }.joined(separator: "  ·  ")
+        let details: [String?]
+        if page == .recording || page == .saving {
+            guard let meta = state.meta else { return "" }
+            if let event = meta.event {
+                let calendar = Calendar.current
+                let start = SessionDate.formatted(event.start, calendar.isDate(session.startedAt, inSameDayAs: event.start) ? "HH:mm" : "M月d日 HH:mm")
+                let end = SessionDate.formatted(event.end, calendar.isDate(event.start, inSameDayAs: event.end) ? "HH:mm" : "M月d日 HH:mm")
+                details = ["\(start) – \(end) の予定", CalendarEvent.meetingName(for: event.meetingURL) ?? name]
+            } else {
+                details = ["予定なし", name]
+            }
+        } else {
+            let status = session.recovered ? "復元済み" : "録音済み"
+            details = [page == .needsAttention ? nil : status, session.durationSeconds.map(SessionDate.duration), name,
+                       session.inputStopped ? "入力停止あり" : nil]
+        }
+        return details.compactMap { $0 }.joined(separator: "  ·  ")
     }
     private var canExport: Bool {
         state.segmentsAvailable && !isExporting && !env.termination.requested

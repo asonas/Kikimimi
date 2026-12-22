@@ -7,13 +7,12 @@ final class RecorderWindows {
     private weak var mini: NSWindow?
     private var miniRequested = false
     private var restoreMain = false
-    private var minimizeWhenAttached = false
     var openMini: (() -> Void)?
     var closeMini: (() -> Void)?
 
-    func captureMain(_ window: NSWindow) {
-        main = window
-        if minimizeWhenAttached { minimizeWhenAttached = false; window.miniaturize(nil) }
+    func captureMain(_ window: NSWindow) { main = window }
+    func mainRestored(_ window: NSWindow) {
+        if main === window { restoreMain = false }
     }
     func captureMini(_ window: NSWindow) { mini = window; miniRequested = false }
     func miniClosed(_ window: NSWindow) { if mini === window { miniRequested = false } }
@@ -21,14 +20,13 @@ final class RecorderWindows {
         guard !AppDelegate.isHeadless else { return }
         miniRequested = true
         openMini?()
-        guard minimizeMain else { return }
+        guard minimizeMain, let main, main.isVisible, !main.isMiniaturized else { return }
         restoreMain = true
-        if let main { main.miniaturize(nil) }
-        else { minimizeWhenAttached = true }
+        main.miniaturize(nil)
     }
     /// Called after openWindow(main), which also covers a main window the user closed.
     func frontMain() {
-        minimizeWhenAttached = false
+        restoreMain = false
         if let main, main.isVisible || main.isMiniaturized {
             main.deminiaturize(nil)
             main.makeKeyAndOrderFront(nil)
@@ -54,9 +52,9 @@ final class RecorderWindows {
     }
     func recordingEnded() {
         guard !AppDelegate.isHeadless else { return }
-        minimizeWhenAttached = false
-        if restoreMain { expand() }
-        else if miniRequested || mini?.isVisible == true || mini?.isMiniaturized == true { closeMiniWindow() }
+        defer { restoreMain = false }
+        if miniRequested || mini?.isVisible == true || mini?.isMiniaturized == true { closeMiniWindow() }
+        if restoreMain, main?.isMiniaturized == true { main?.deminiaturize(nil) }
     }
     private func closeMiniWindow() {
         miniRequested = false

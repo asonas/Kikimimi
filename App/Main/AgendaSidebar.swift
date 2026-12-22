@@ -6,6 +6,7 @@ struct AgendaSidebar: View {
     @Binding var trashing: SessionListing?
     @Environment(\.openSettings) private var openSettings
     @FocusState private var searching: Bool
+    @FocusState private var newRecordingFocused: Bool
     @State private var showingSearch = false
     @State private var now = Date()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +37,7 @@ struct AgendaSidebar: View {
                     jump(to: date, anchor: .day(Calendar.current.startOfDay(for: date)), proxy: proxy)
                 }, today: {
                     now = Date()
-                    jump(to: now, anchor: upcoming, proxy: proxy)
+                    jump(to: now, anchor: .now, proxy: proxy)
                 })
                 .padding(.horizontal, 22).padding(.bottom, 20)
                 MainDivider().padding(.horizontal, 22)
@@ -59,7 +60,7 @@ struct AgendaSidebar: View {
                         if let row = env.agenda.value.rows.first(where: navigation.selected) {
                             jump(to: row.start, anchor: .row(row.id), proxy: proxy)
                         } else {
-                            jump(to: navigation.day, anchor: upcoming, proxy: proxy)
+                            jump(to: navigation.day, anchor: .now, proxy: proxy)
                         }
                     }
                     .onChange(of: filtering) { _, active in
@@ -88,7 +89,9 @@ struct AgendaSidebar: View {
             if env.calendar.access == .authorized {
                 // Keep an addressable header for every day of the three browsing weeks.
                 for offset in 0..<21 {
-                    if let day = cal.date(byAdding: .day, value: offset, to: range.lowerBound) { days.insert(day) }
+                    if let day = cal.date(byAdding: .day, value: offset, to: range.lowerBound) {
+                        days.insert(cal.startOfDay(for: day))
+                    }
                 }
             }
         }
@@ -107,14 +110,6 @@ struct AgendaSidebar: View {
             if showNow { result.append(Entry(id: .now, day: day)) }
         }
         return result
-    }
-
-    /// Today's next meeting, or the current time when there is none left.
-    private var upcoming: Anchor {
-        let next = env.agenda.value.rows.first {
-            $0.event != nil && $0.start > now && Calendar.current.isDate($0.start, inSameDayAs: now)
-        }
-        return next.map { .row($0.id) } ?? .now
     }
 
     private func jump(to date: Date, anchor: Anchor, proxy: ScrollViewProxy, animated: Bool = false) {
@@ -183,12 +178,12 @@ struct AgendaSidebar: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("絞り込み").help("絞り込み")
         }.buttonStyle(.plain).font(.system(size: 16))
-            .foregroundStyle(KikimimiColor.secondary).padding(.horizontal, 24).frame(height: 60)
+            .foregroundStyle(KikimimiColor.secondary).padding(.horizontal, 24).frame(height: 64)
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
-            MainDivider()
+            MainDivider().padding(.horizontal, -24)
             if let error = env.agenda.error {
                 Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
                 Button("再読み込み") { env.refreshAgenda() }
@@ -206,13 +201,36 @@ struct AgendaSidebar: View {
             if env.calendar.access != .authorized {
                 Button("カレンダーのアクセスを設定…") { openSettings(.calendar) }.buttonStyle(.link)
             }
-            HStack {
-                Text("Kikimimi").font(.system(size: 17, weight: .semibold))
-                Spacer()
+            HStack(spacing: 14) {
+                Text("Kikimimi").font(.system(size: 17, weight: .bold))
+                Spacer(minLength: 0)
+                if env.activeRef == nil {
+                    NewRecordingButton(env: env)
+                        .keyboardShortcut("n", modifiers: .command)
+                        .focused($newRecordingFocused)
+                }
                 AgendaOptions()
-            }.frame(minHeight: 44)
+            }.frame(minHeight: 56)
+                .onChange(of: navigation.detail) { previous, current in
+                    if previous == .prepare && current != .prepare && !env.recordingUnavailable {
+                        newRecordingFocused = true
+                    }
+                }
         }
-        .padding(.horizontal, 22).padding(.bottom, 12)
+        .padding(.horizontal, 24).padding(.bottom, 10)
+    }
+}
+
+struct NewRecordingButton: View {
+    let env: AppEnvironment
+    var body: some View {
+        Button { env.navigation.prepare() } label: {
+            Label("新しい録音", systemImage: "plus")
+        }
+        .buttonStyle(AgendaButtonStyle(minWidth: 139))
+        .disabled(env.recordingUnavailable || env.navigation.detail == .prepare)
+        .help("予定なしの録音を準備")
+        .accessibilityHint("録音名と入力元を確認する画面を開きます")
     }
 }
 

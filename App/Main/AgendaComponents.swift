@@ -2,19 +2,25 @@ import RecorderCore
 import SwiftUI
 
 extension KikimimiColor {
-    static let agendaPanel = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.14, green: 0.14, blue: 0.16, alpha: 1)
-            : NSColor(srgbRed: 244/255, green: 244/255, blue: 246/255, alpha: 1)
-    })
-    static let recordFill = Color(red: 198/255, green: 64/255, blue: 24/255)
-    static let stopFill = Color(red: 195/255, green: 51/255, blue: 44/255)
-    static let recordingMark = Color(red: 238/255, green: 86/255, blue: 43/255)
-    static let eventMark = Color(red: 67/255, green: 121/255, blue: 194/255)
+    static let agendaInk = adaptive(0x20232B, 0xF5F5F4)
+    static let agendaPanel = adaptive(0xF4F4F6, 0x242429)
+    static let agendaBorder = adaptive(0xDADBE0, 0x64646C)
+    static let recordFill = Color(red: 196/255, green: 71/255, blue: 33/255)
+    static let stopFill = Color(red: 203/255, green: 55/255, blue: 51/255)
+    static let recordingMark = adaptive(0xEE562B, 0xFF8254)
+    static let eventMark = adaptive(0x4379C2, 0x93BAF7)
     static let nowLine = Color(red: 232/255, green: 68/255, blue: 60/255)
 }
 
-/// The three menu states share one palette. Accent text and filled buttons have separate
+private func adaptive(_ light: Int, _ dark: Int) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+        let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    })
+}
+
+/// The menu states share one palette. Accent text and filled buttons have separate
 /// dark variants so that text remains readable on both the paper and the tinted rows.
 enum AgendaMenuColor {
     static let header = LinearGradient(colors: [adaptive(0xE9E4FD, 0x39304F), adaptive(0xF5F4FF, 0x29253B)],
@@ -30,16 +36,24 @@ enum AgendaMenuColor {
     static let scheduled = adaptive(0x5073B4, 0x93B6F6)
     static let live = adaptive(0xFFF0E9, 0x482F2D)
     static let liveText = adaptive(0xBE401D, 0xFFB699)
-    static let record = adaptive(0xC44721, 0xC44721)
-    static let stop = adaptive(0xD83C36, 0xD83C36)
     static let noteBorder = adaptive(0xCDC8DD, 0x69617F)
+}
 
-    private static func adaptive(_ light: Int, _ dark: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
-                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
-        })
+struct AgendaButtonStyle: ButtonStyle {
+    var menu = false
+    var minWidth: CGFloat = 0
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: menu ? .semibold : .medium))
+            .foregroundStyle(menu ? AgendaMenuColor.accent : KikimimiColor.agendaInk)
+            .lineLimit(1).fixedSize().padding(.horizontal, 15)
+            .frame(minWidth: minWidth, minHeight: 36)
+            .background(menu ? AgendaMenuColor.selected : KikimimiColor.surface, in: Capsule())
+            .overlay { Capsule().strokeBorder(menu ? AgendaMenuColor.line : KikimimiColor.agendaBorder) }
+            .clipShape(Capsule()).contentShape(Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.48)
     }
 }
 
@@ -49,11 +63,10 @@ struct RecordButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let fill = menu ? (stop ? AgendaMenuColor.stop : AgendaMenuColor.record)
-                        : (stop ? KikimimiColor.stopFill : KikimimiColor.recordFill)
+        let fill = stop ? KikimimiColor.stopFill : KikimimiColor.recordFill
         configuration.label.font(.system(size: menu ? 13 : 14, weight: .bold))
             .lineLimit(1).fixedSize()
-            .foregroundStyle(.white).padding(.horizontal, 16).frame(minHeight: 36)
+            .foregroundStyle(.white).padding(.horizontal, 16).frame(minHeight: menu ? 36 : 40)
             .background(fill, in: Capsule())
             .contentShape(Capsule()).opacity(enabled ? (configuration.isPressed ? 0.78 : 1) : 0.5)
     }
@@ -71,8 +84,8 @@ struct AgendaWeek: View {
     @State private var pages = Self.mondays(around: .now)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let reach = 520
-    private var accent: Color { menu ? AgendaMenuColor.accent : KikimimiColor.recordFill }
-    private var ink: Color { menu ? AgendaMenuColor.ink : KikimimiColor.ink }
+    private var accent: Color { menu ? AgendaMenuColor.accent : AgendaMenuColor.liveText }
+    private var ink: Color { menu ? AgendaMenuColor.ink : KikimimiColor.agendaInk }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -124,7 +137,7 @@ struct AgendaWeek: View {
             guard page != new else { return }
             if !pages.contains(new) { pages = Self.mondays(around: new) }
             // One week over slides there; a jump to a distant date does not run through the weeks between
-            let near = abs(new.timeIntervalSince(old)) < 8 * 86400
+            let near = abs(Calendar.current.dateComponents([.day], from: old, to: new).day ?? 8) < 8
             withAnimation(page != nil && near && !reduceMotion ? .smooth(duration: 0.3) : nil) { page = new }
         }
         .onScrollPhaseChange { _, phase in
@@ -151,7 +164,7 @@ struct AgendaWeek: View {
         let cal = Calendar.current
         let selected = cal.isDate(date, inSameDayAs: day)
         // Compared as dates: asking the calendar about every row for each of the seven days took most of a redraw
-        let end = cal.date(byAdding: .day, value: 1, to: date) ?? date
+        let end = cal.dateInterval(of: .day, for: date)?.end ?? date
         let items = rows.filter { date <= $0.start && $0.start < end }
         let count = items.count { $0.session != nil }
         return Button { select(date) } label: {
@@ -160,7 +173,7 @@ struct AgendaWeek: View {
                     .foregroundStyle(menu ? AgendaMenuColor.secondary : KikimimiColor.secondary)
                 Text(SessionDate.formatted(date, "d")).font(.system(size: 17, weight: selected ? .bold : .medium))
                     .foregroundStyle(selected ? Color.white : cal.isDateInToday(date) ? accent
-                                     : menu && cal.isDateInWeekend(date) ? AgendaMenuColor.secondary : ink)
+                                     : cal.isDateInWeekend(date) ? (menu ? AgendaMenuColor.secondary : KikimimiColor.secondary) : ink)
                     .frame(width: 34, height: 34)
                     .background(selected ? (menu ? AgendaMenuColor.accentFill : KikimimiColor.recordFill) : .clear, in: Circle())
                 HStack(spacing: 3) {
@@ -184,7 +197,7 @@ struct AgendaDayLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             if Calendar.current.isDateInToday(day) {
-                Text("今日").bold().foregroundStyle(menu ? AgendaMenuColor.accent : KikimimiColor.recordFill)
+                Text("今日").bold().foregroundStyle(menu ? AgendaMenuColor.accent : AgendaMenuColor.liveText)
             } else if Calendar.current.isDateInTomorrow(day) {
                 Text("明日").bold()
             } else if Calendar.current.isDateInYesterday(day) {
@@ -216,9 +229,11 @@ struct AgendaNow: View {
 }
 
 extension CalendarEvent {
-    var meetingName: String {
-        if let app = EventRemoteApp.expected(for: meetingURL) { return app.rawValue }
-        return meetingURL?.host == "meet.google.com" ? "Google Meet" : meetingURL?.host ?? calendarTitle
+    var meetingName: String { Self.meetingName(for: meetingURL) ?? calendarTitle }
+
+    static func meetingName(for url: URL?) -> String? {
+        if let app = EventRemoteApp.expected(for: url) { return app.rawValue }
+        return url?.host == "meet.google.com" ? "Google Meet" : url?.host
     }
 }
 
@@ -229,10 +244,10 @@ struct AgendaRow: View {
     var menu = false
     var selected = false
     let open: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let past = row.event.map { $0.end <= now } ?? false
+        let live = row.session.map { env.activeRef?.id == $0.id } ?? false
         let muted = menu ? AgendaMenuColor.secondary : KikimimiColor.secondary
         Button(action: open) {
             HStack(spacing: 12) {
@@ -242,14 +257,14 @@ struct AgendaRow: View {
                 Capsule().fill(mark).frame(width: 3, height: 42).opacity(past ? 0.6 : 1)
                 VStack(alignment: .leading, spacing: 6) {
                     Text(row.title).lineLimit(1).font(.system(size: menu ? 14 : 15, weight: .semibold))
-                        .foregroundStyle(past ? muted : menu ? AgendaMenuColor.ink : KikimimiColor.ink)
+                        .foregroundStyle(past ? muted : menu ? AgendaMenuColor.ink : KikimimiColor.agendaInk)
                     HStack(spacing: 6) {
                         Image(systemName: row.session == nil ? "calendar" : "waveform")
                             .foregroundStyle(mark).accessibilityHidden(true)
                         subtitle
                     }
                     .font(.system(size: 12)).lineLimit(1)
-                    .foregroundStyle(menu && selected ? AgendaMenuColor.liveText : muted)
+                    .foregroundStyle(live ? AgendaMenuColor.liveText : muted)
                 }
                 Spacer(minLength: 0)
             }
@@ -257,8 +272,8 @@ struct AgendaRow: View {
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 12)
-                        .fill(menu ? AgendaMenuColor.live : KikimimiColor.surface)
-                        .shadow(color: .black.opacity(menu ? 0 : 0.08), radius: 5, y: 2)
+                        .fill(live ? AgendaMenuColor.live : menu ? AgendaMenuColor.selected : KikimimiColor.surface)
+                        .shadow(color: .black.opacity(menu || live ? 0 : 0.08), radius: 5, y: 2)
                 }
             }
             .contentShape(Rectangle())
@@ -278,15 +293,12 @@ struct AgendaRow: View {
 
     private var mark: Color {
         if menu { return row.session == nil ? AgendaMenuColor.scheduled : KikimimiColor.recordingMark }
-        if scheme == .dark {
-            return row.session == nil ? Color(red: 0.57, green: 0.73, blue: 0.97) : Color(red: 1, green: 0.51, blue: 0.33)
-        }
         return row.session == nil ? KikimimiColor.eventMark : KikimimiColor.recordingMark
     }
 
     @ViewBuilder private var subtitle: some View {
         if case .recording(let live) = env.recorder.phase, row.session?.id == live.ref.id {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+            TimelineView(.periodic(from: live.startedAt, by: 1)) { context in
                 Text("\(status) · \(RecordingElapsed.string(startedAt: live.startedAt, now: context.date))").monospacedDigit()
             }
         } else { Text(status) }

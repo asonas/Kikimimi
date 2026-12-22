@@ -10,7 +10,7 @@ struct MainPage<Content: View>: View {
                 .padding(.horizontal, 40).padding(.vertical, 24)
                 .frame(maxWidth: .infinity, alignment: .top)
         }
-        .foregroundStyle(KikimimiColor.ink).background(KikimimiColor.surface)
+        .foregroundStyle(KikimimiColor.agendaInk).background(KikimimiColor.surface)
     }
 }
 

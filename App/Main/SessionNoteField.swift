@@ -68,7 +68,9 @@ struct SessionNoteField: View {
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AgendaMenuColor.noteBorder) }
                         .help("Returnでメモを保存").accessibilityHint("Returnでメモを保存")
                 } else {
-                    TextField("URLかメモを入力してReturn", text: text).kikimimiField()
+                    TextField("メモやURLを入力してReturnで保存", text: text)
+                        .kikimimiField().accessibilityLabel("メモやURL")
+                        .accessibilityHint("Returnでメモを保存")
                 }
             }.onSubmit {
                 guard let kind = SessionNote.classify(notes.drafts[ref] ?? "") else { return }
@@ -132,17 +134,17 @@ struct RecordingNotesList: View {
 
     var body: some View {
         if !entries.isEmpty {
-            ScrollViewReader { proxy in
-                ViewThatFits(in: .vertical) {
-                    rows.fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .vertical) {
+                rows.fixedSize(horizontal: false, vertical: true)
+                ScrollViewReader { proxy in
                     ScrollView { rows }.frame(height: maxHeight)
-                }
-                .frame(maxHeight: maxHeight)
-                .textSelection(.enabled)
-                .onChange(of: entries.last?.id, initial: true) { _, id in
-                    if let id { proxy.scrollTo(id, anchor: .bottom) }
+                        .onChange(of: entries.last?.id, initial: true) { _, id in
+                            if let id { proxy.scrollTo(id, anchor: .bottom) }
+                        }
                 }
             }
+            .frame(maxHeight: maxHeight)
+            .textSelection(.enabled)
         }
     }
 

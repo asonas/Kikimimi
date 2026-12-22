@@ -143,10 +143,10 @@ struct KikimimiTabStyle: ButtonStyle {
         let selected: Bool
         @Environment(\.isFocused) private var focused
         var body: some View {
-            configuration.label.font(KikimimiFont.label.font)
-                .foregroundStyle(selected ? KikimimiColor.ink : KikimimiColor.secondary)
-                .padding(.horizontal, 4).frame(minHeight: 40)
-                .overlay(alignment: .bottom) { if selected { Rectangle().fill(KikimimiColor.ink).frame(height: 3) } }
+            configuration.label.font(.system(size: 15, weight: selected ? .bold : .medium))
+                .foregroundStyle(selected ? KikimimiColor.agendaInk : KikimimiColor.secondary)
+                .padding(.horizontal, 8).frame(minHeight: 44)
+                .overlay(alignment: .bottom) { if selected { Rectangle().fill(KikimimiColor.recordingMark).frame(height: 2) } }
                 .contentShape(Rectangle())
                 .opacity(configuration.isPressed ? 0.75 : 1)
                 .kikimimiFocusRing(focused)

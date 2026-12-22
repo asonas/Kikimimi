@@ -137,10 +137,35 @@ final class AppEnvironment {
 
     enum RecordingOrigin { case main, menu }
 
+    func cancelPreparation() {
+        guard !inputs.starting else { return }
+        inputs.clear(nil)
+        navigation.cancelPreparation(in: agenda.value)
+    }
+
+    // The same spot in the menu footer changes from prepare to start to stop.
+    // Only the first press of a multi-click or held key should act on it.
+    private var isRepeatedPress: Bool {
+        guard let event = NSApp.currentEvent else { return false }
+        switch event.type {
+        case .leftMouseDown, .leftMouseUp: return event.clickCount > 1
+        case .keyDown: return event.isARepeat
+        default: return false
+        }
+    }
+
+    func stopRecording() {
+        guard !isRepeatedPress, case .recording(let recording) = recorder.phase else { return }
+        Task {
+            guard case .recording(let current) = recorder.phase, current.ref == recording.ref else { return }
+            await recorder.stop()
+        }
+    }
+
     /// Claim the start before the first suspension so two surfaces cannot both pass the preflight.
     func startRecording(event: CalendarEvent?, origin: RecordingOrigin, fromPrompt: Bool = false) {
         let draft = inputs.draft(for: event)
-        guard !recordingUnavailable, let mic = draft.mic(in: self),
+        guard !isRepeatedPress, !recordingUnavailable, let mic = draft.mic(in: self),
               let source = draft.source(for: event, in: self), draft.readiness(in: self).canRecord else { return }
         let title = (draft.title ?? event?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let previous = navigation.detail
@@ -170,26 +195,18 @@ final class AppEnvironment {
                 draft.error = "音声の入力元とアクセス許可を確認してください。"
                 return
             }
-            do {
+            do throws(StartError) {
                 try await recorder.start(.init(title: title, remote: source, event: event.map(SessionEvent.init)))
                 settings.settings.remote = source
                 settings.settings.mic = mic
                 if let event { calendar.dismissPrompt(event) }
-                inputs.clear(event)
                 guard case .recording(let recording) = recorder.phase else { return }
                 calendar.browse(event?.start, in: .recording)
                 agenda.started(recording, event: event, title: title)
-                if navigation.detail == previous {
-                    let sameRow = event.map { previous == .event($0) } ?? false
-                    navigation.showSession(recording.ref, reveal: !sameRow)
-                    if origin == .main { recorderWindows.showMini() }
-                }
-            } catch StartError.remoteAppNotRunning(let name) {
-                draft.error = "\(name)が終了しました。相手の音声を選び直してください。"
-            } catch StartError.insufficientDisk {
-                draft.error = "録音には5 GB以上の空き容量が必要です。"
+                inputs.clear(event)
+                navigation.recordingStarted(recording.ref, event: event, previous: previous, fromMain: origin == .main)
             } catch {
-                draft.error = "録音を開始できませんでした。入力元とアクセス許可を確認してください。\(error.localizedDescription)"
+                draft.error = error.preparationMessage
             }
         }
     }

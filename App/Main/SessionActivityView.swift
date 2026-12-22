@@ -14,12 +14,12 @@ struct SessionActivityView: View {
                 RecordingSessionView(env: env, recording: recording, meta: state.meta)
             }
         case .saving:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("録音を保存しています").kikimimiText(.label)
-                ProgressView().progressViewStyle(.linear).tint(KikimimiColor.ink)
+            VStack(alignment: .leading, spacing: 20) {
+                StatusIndicator(text: "録音を保存しています", tone: .progress)
+                ProgressView().progressViewStyle(.linear).tint(KikimimiColor.ink).accessibilityLabel("保存中")
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-            .background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(24)
+            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 14))
         case .transcribing:
             SavedSessionView(env: env, session: session, job: job)
         case .needsAttention:

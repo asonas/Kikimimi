@@ -5,8 +5,10 @@ struct PrepareRecordingView: View {
     let env: AppEnvironment
     let event: CalendarEvent?
     @Environment(\.openSettings) private var openSettings
-
+    @Environment(\.appearsActive) private var active
+    @Environment(\.isEnabled) private var enabled
     @State private var inputsVisible = false
+    @State private var checking = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -21,17 +23,36 @@ struct PrepareRecordingView: View {
             if let event {
                 EventDetailView(event: event)
                 MainDivider()
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("録音の準備").kikimimiText(.title).accessibilityAddTraits(.isHeader)
+                    Text("予定なしの録音です。録音名が空欄の場合は開始日時を使います。")
+                        .kikimimiText(.label).foregroundStyle(KikimimiColor.secondary)
+                }
             }
             if readiness.screen == .grantedNeedsRelaunch { PermissionRelaunchNotice(env: env) }
-            VStack(alignment: .leading, spacing: 14) {
-                Text("録音の準備").kikimimiText(event == nil ? .title : .heading)
+            VStack(alignment: .leading, spacing: event == nil ? 24 : 14) {
+                if event != nil {
+                    HStack {
+                        Text("録音の準備").kikimimiText(.heading).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        previewButton(readiness)
+                    }
+                }
                 RecordingInputControls(env: env, event: event, draft: draft)
                     .id("recording-inputs")
                     .onScrollVisibilityChange(threshold: 0.85) { inputsVisible = $0 }
-                HStack(spacing: 16) {
-                    HStack { Text("マイク"); MicrophonePermissionControl(env: env) }
-                    HStack { Text("画面収録"); ScreenPermissionControl(env: env) }
-                }.kikimimiText(.small)
+                if event == nil {
+                    HStack(spacing: 16) {
+                        previewButton(readiness)
+                        Text("相手の音声は録音開始後に確認できます。")
+                            .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    }
+                }
+                if checking && enabled {
+                    MicrophonePreview(env: env, microphone: readiness.micDevice)
+                }
+                permissions(readiness)
                 if !readiness.canRecord {
                     Notice(tone: .warning, title: readiness.setupMessage,
                            action: .init(label: "設定を開く") { openSettings(.recording) })
@@ -39,12 +60,13 @@ struct PrepareRecordingView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                MainDivider()
+            VStack(alignment: .leading, spacing: 16) {
+                MainDivider().opacity(event == nil || !inputsVisible ? 1 : 0)
+                if let error = draft.error {
+                    Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
+                }
                 HStack(spacing: 12) {
-                    if let error = draft.error {
-                        Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
-                    } else if !inputsVisible, event != nil {
+                    if !inputsVisible, event != nil {
                         Button {
                             proxy.scrollTo("recording-inputs", anchor: .center)
                         } label: {
@@ -56,20 +78,54 @@ struct PrepareRecordingView: View {
                         }.buttonStyle(.plain)
                     } else if let event {
                         Text(event.meetingURL == nil ? "この予定に録音を保存します。" : "この予定に録音を保存します。会議に参加しても録音は始まりません。")
+                            .foregroundStyle(KikimimiColor.secondary)
                     } else {
                         Button("キャンセル") {
-                            env.inputs.clear(nil)
-                            env.navigation.showList()
-                        }.buttonStyle(KikimimiButtonStyle.secondary).keyboardShortcut(.cancelAction)
+                            checking = false
+                            env.cancelPreparation()
+                        }.buttonStyle(AgendaButtonStyle()).keyboardShortcut(.cancelAction)
                             .disabled(env.inputs.starting)
                     }
                     Spacer(minLength: 0)
                     StartRecordingButton(env: env, event: event, origin: .main)
-                }.kikimimiText(.small).padding(.horizontal, 40).padding(.bottom, 20)
-            }.background(KikimimiColor.surface)
+                }.kikimimiText(.small)
+            }
+            .frame(maxWidth: 992, alignment: .leading)
+            .padding(.horizontal, 40).padding(.bottom, 32)
+            .frame(maxWidth: .infinity).background(KikimimiColor.surface)
         }
+        .onChange(of: active) { _, active in if !active { checking = false } }
+        .onChange(of: enabled) { _, enabled in if !enabled { checking = false } }
+        .onChange(of: env.recordingUnavailable) { _, busy in if busy { checking = false } }
+        .onChange(of: readiness.micDevice) { _, _ in checking = false }
+        .onChange(of: readiness.mic) { _, _ in checking = false }
+        .onChange(of: draft.source(for: event, in: env)) { _, _ in checking = false }
         .onAppear { env.inputs.observe(env) }
-        .onDisappear { env.inputs.stopObserving() }
+        .onDisappear { checking = false; env.inputs.stopObserving() }
+    }
+
+    private func previewButton(_ readiness: Readiness) -> some View {
+        let connected = if case .use = readiness.micDevice { true } else { false }
+        return Button { checking.toggle() } label: {
+            Label(checking ? "確認を終了" : "マイクの入力を確認", systemImage: "mic")
+        }
+        .buttonStyle(AgendaButtonStyle())
+        .disabled(env.recordingUnavailable || readiness.mic != .authorized || !connected)
+    }
+
+    private func permissions(_ readiness: Readiness) -> some View {
+        HStack(spacing: 28) {
+            if readiness.mic == .authorized {
+                StatusIndicator(text: "マイク：許可済み", tone: .ready)
+            } else {
+                HStack { Text("マイク"); MicrophonePermissionControl(env: env) }
+            }
+            if readiness.screen == .ready {
+                StatusIndicator(text: "画面収録：許可済み", tone: .ready)
+            } else {
+                HStack { Text("画面収録"); ScreenPermissionControl(env: env) }
+            }
+        }.kikimimiText(.small)
     }
 }
 
@@ -96,15 +152,13 @@ struct RecordingInputControls: View {
     let event: CalendarEvent?
     let draft: RecordingPreparation
     var compact = false
+    @Environment(\.isEnabled) private var enabled
+    @FocusState private var titleFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 8 : 14) {
+        VStack(alignment: .leading, spacing: compact ? 8 : event == nil ? 24 : 14) {
             if !compact || event == nil || draft.title != nil {
-                LabeledContent("録音名") {
-                    TextField("空欄なら開始日時", text: Binding(
-                        get: { draft.title ?? event?.title ?? "" }, set: { draft.title = $0 }))
-                        .labelsHidden().textFieldStyle(.roundedBorder).accessibilityLabel("録音名")
-                }
+                titleField
             }
             if compact {
                 VStack(spacing: 8) {
@@ -113,10 +167,9 @@ struct RecordingInputControls: View {
                 }.buttonStyle(.borderless).tint(AgendaMenuColor.ink).font(.system(size: 13))
             } else {
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { micCard; remoteCard }.frame(minWidth: 640)
+                    HStack(alignment: .top, spacing: 16) { micCard; remoteCard }.frame(minWidth: 670)
                     VStack(spacing: 12) { micCard; remoteCard }
                 }
-                MicrophonePreview(env: env, draft: draft)
             }
             if let message = warning {
                 Text(message).font(.callout).foregroundStyle(KikimimiColor.warning)
@@ -130,6 +183,35 @@ struct RecordingInputControls: View {
         }
     }
 
+    private var titleField: some View {
+        let inline = compact || event != nil
+        let border = compact ? AgendaMenuColor.noteBorder : KikimimiColor.agendaBorder
+        let focus = compact ? AgendaMenuColor.accent : KikimimiColor.focus
+        return VStack(alignment: .leading, spacing: 8) {
+            if !inline { Text("録音名").kikimimiText(.label).accessibilityHidden(true) }
+            HStack(spacing: compact ? 12 : 18) {
+                if inline {
+                    Text("録音名").kikimimiText(compact ? .small : .label)
+                        .foregroundStyle(compact ? AgendaMenuColor.secondary : KikimimiColor.secondary)
+                        .fixedSize().accessibilityHidden(true)
+                }
+                TextField("空欄なら開始日時", text: Binding(
+                    get: { draft.title ?? event?.title ?? "" }, set: { draft.title = $0 }))
+                    .labelsHidden().textFieldStyle(.plain).accessibilityLabel("録音名")
+                    .font(.system(size: compact ? 14 : inline ? 15 : 16))
+                    .focused($titleFocused)
+                    .onAppear { if event == nil, enabled, !env.recordingUnavailable { titleFocused = true } }
+            }
+            .padding(.horizontal, compact ? 10 : 12)
+            .frame(minHeight: compact ? 42 : inline ? 45 : 52)
+            .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(titleFocused ? focus : border, lineWidth: titleFocused ? 2 : 1)
+            }
+            .contentShape(Rectangle()).onTapGesture { titleFocused = true }
+        }
+    }
+
     private func sourceLine(_ label: String, @ViewBuilder picker: () -> some View) -> some View {
         HStack(spacing: 12) {
             Text(label).foregroundStyle(AgendaMenuColor.secondary).fixedSize()
@@ -139,27 +221,34 @@ struct RecordingInputControls: View {
     }
 
     private var micCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("自分のマイク", systemImage: "mic").kikimimiText(.label)
-            microphone
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 12))
+        sourceCard("自分のマイク", icon: "mic") { microphone }
     }
 
     private var remoteCard: some View {
+        sourceCard("相手の音声を録音するアプリ", icon: "display") { remote }
+    }
+
+    private func sourceCard(_ title: String, icon: String, @ViewBuilder picker: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("相手の音声を録音するアプリ", systemImage: "display").kikimimiText(.label)
-            remote
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 12))
+            if event == nil { Text(title).kikimimiText(.label) }
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.system(size: 17)).frame(width: 20)
+                    .foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
+                picker().lineLimit(1).buttonStyle(.borderless).font(KikimimiFont.label.font)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 55)
+            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 10))
+            .help(title)
+        }
     }
 
     private var microphone: some View {
         VStack(alignment: compact ? .trailing : .leading, spacing: 6) {
-            MicrophoneDevicePicker(env: env, devices: env.inputs.devices, preparation: draft)
+            MicrophoneDevicePicker(env: env, devices: env.inputs.devices, preparation: draft) { draft.error = nil }
             if let mic = draft.mic(in: env), let device = env.inputs.devices.first(where: { $0.uid == mic.deviceUID }),
                device.inputChannels > 1 || (mic.channel ?? 0) > device.inputChannels {
-                MicrophoneChannelPicker(env: env, device: device, preparation: draft)
+                MicrophoneChannelPicker(env: env, device: device, preparation: draft) { draft.error = nil }
             }
         }
     }
@@ -188,29 +277,25 @@ struct RecordingInputControls: View {
 }
 
 /// Opening a calendar item must not open the microphone. The meter is an explicit, cancellable check.
-private struct MicrophonePreview: View {
+struct MicrophonePreview: View {
     let env: AppEnvironment
-    let draft: RecordingPreparation
+    let microphone: MicResolution
+    var compact = false
     @Environment(\.appearsActive) private var active
-    @State private var requested = false
     @State private var level: MeterSample?
     @State private var failure: String?
 
     var body: some View {
-        let readiness = draft.readiness(in: env)
-        HStack {
-            Button(requested ? "確認を終了" : "マイクの入力を確認") { requested.toggle() }
-                .disabled(readiness.mic != .authorized || draft.mic(in: env) == nil)
-            Text("相手の入力は録音開始後に確認できます。")
-                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
-        }
-        .onChange(of: active) { _, value in if !value { requested = false } }
-        .onChange(of: env.recordingUnavailable) { _, busy in if busy { requested = false } }
-        .onChange(of: readiness.micDevice) { _, _ in requested = false }
-        if requested {
-            LiveLevelMeter(channel: "マイクの入力", sample: level, failed: failure != nil)
+        VStack(alignment: .leading, spacing: 8) {
+            LiveLevelMeter(channel: "マイクの入力", sample: level, failed: failure != nil, compact: compact)
                 .task {
-                    let task = Task { await preview() }
+                    guard !Task.isCancelled else { return }
+                    let previous = env.inputs.preview
+                    previous?.cancel()
+                    let task = Task {
+                        await previous?.value
+                        if !Task.isCancelled { await preview() }
+                    }
                     env.inputs.preview = task
                     await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
                 }
@@ -222,7 +307,7 @@ private struct MicrophonePreview: View {
         level = nil
         failure = nil
         guard active, !env.recordingUnavailable, env.readiness.readiness.mic == .authorized,
-              case let .use(device, channel) = draft.readiness(in: env).micDevice else {
+              case let .use(device, channel) = microphone else {
             failure = "マイクとアクセス許可を確認してください。"
             return
         }

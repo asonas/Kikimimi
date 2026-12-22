@@ -6,54 +6,62 @@ struct RecordingSessionView: View {
     let recording: RecordingPhase.Recording
     let meta: SessionMeta?
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            // At the window's default width the detail column is too narrow for one row, and the time would wrap.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 24) { elapsed; Spacer(minLength: 0); actions }
-                VStack(alignment: .leading, spacing: 16) { elapsed; actions }
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 14) {
+                StatusIndicator(text: "録音中", tone: .recording)
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                    .background(KikimimiColor.dangerBg, in: Capsule())
+                TimelineView(.periodic(from: recording.startedAt, by: 1)) { context in
+                    let elapsed = RecordingElapsed.string(startedAt: recording.startedAt, now: context.date)
+                    Text(elapsed)
+                        .font(.system(size: 32, weight: .medium).monospacedDigit())
+                        .lineLimit(1).fixedSize().accessibilityLabel("経過時間").accessibilityValue(elapsed)
+                }
+                Spacer()
+                Button { env.recorderWindows.showMini() } label: {
+                    Label("小さく表示", systemImage: "pip.enter")
+                }.buttonStyle(AgendaButtonStyle())
             }
-            VStack(alignment: .leading, spacing: 16) {
-                track(.me)
-                track(.remote)
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 16) { meter(.me); meter(.remote) }
+                        .frame(minWidth: 650)
+                    VStack(spacing: 12) { meter(.me); meter(.remote) }
+                }
+                trackStatus(.me)
+                trackStatus(.remote)
             }
-            LiveTranscriptPane(live: env.live, meta: meta, offReason: env.settings.settings.liveModel == .off
+            LiveTranscriptPane(live: env.live, meta: meta, health: recording.health, offReason: env.settings.settings.liveModel == .off
                 ? "録音中のモデルが「使わない」になっています。" : "録音を始めた時、モデルの準備ができていませんでした。")
-            SessionNoteField(env: env, ref: recording.ref)
-            RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
-                               meta: meta, maxHeight: 180)
-            if recording.health.me == .live, recording.health.remote == .live {
-                StatusIndicator(text: "両方の音声を受信しています", tone: .ready)
-            }
-            if !hasFailure {
-                MainDivider()
-                Text("ウィンドウを閉じても録音は続きます")
-                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                SessionNoteField(env: env, ref: recording.ref)
+                RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
+                                   meta: meta, maxHeight: 180)
+                if !hasFailure {
+                    Text("ウィンドウを閉じても録音は続きます。")
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                }
             }
         }
     }
-    private var elapsed: some View {
-        HStack(spacing: 24) {
-            StatusIndicator(text: "録音中", tone: .recording)
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(RecordingElapsed.string(startedAt: recording.startedAt, now: context.date)).kikimimiText(.time)
-                    .lineLimit(1).fixedSize()
-            }
+
+    private func meter(_ track: Track) -> some View {
+        let label = track == .me ? "自分" : "相手"
+        let source = meta?.tracks[track]?.source
+        let name = if case let .mic(_, device, _, 1) = source {
+            device
+        } else {
+            source?.displayName ?? (track == .me ? "マイク" : "音声アプリ")
         }
+        return LiveLevelMeter(channel: "\(label)  ·  \(name)", sample: env.recorder.meterLevels?[track],
+                              failed: isFailed(recording.health[track]))
     }
-    private var actions: some View {
-        HStack(spacing: 12) {
-            Button("小さく表示") { env.recorderWindows.showMini() }.buttonStyle(KikimimiButtonStyle.secondary)
-        }
-        .fixedSize()
-    }
-    @ViewBuilder private func track(_ track: Track) -> some View {
+
+    @ViewBuilder private func trackStatus(_ track: Track) -> some View {
         let health = recording.health[track]
         let other = recording.health[track == .me ? .remote : .me]
         let label = track == .me ? "自分" : "相手"
-        let name = meta?.tracks[track]?.source.displayName ?? (track == .me ? "マイク" : "音声アプリ")
-        let failed = isFailed(health)
-        LiveLevelMeter(channel: "\(label)  ·  \(name)", sample: env.recorder.meterLevels?[track], failed: failed)
-        if failed {
+        if isFailed(health) {
             Notice(tone: .warning, title: "\(label)の音声が途切れました",
                    message: (track == .me
                        ? "この録音では再開できません。録音を止めて、マイクの接続を確認してください。"

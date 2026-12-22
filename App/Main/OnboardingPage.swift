@@ -8,11 +8,8 @@ struct OnboardingPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appearsActive) private var appearsActive
     @State private var devices: [InputDeviceInfo] = []
-    @State private var level: MeterSample?
     @State private var previewing = false
-    @State private var previewFailed = false
     @State private var devicesError: String?
-    @State private var previewError: String?
 
     var body: some View {
         MainPage {
@@ -32,13 +29,17 @@ struct OnboardingPage: View {
                 MainDivider()
                 row(3, title: "使用するマイク", description: "意図したマイクに声が届くか、メーターで確認します。") { microphoneControl }
                 if case .use = micDevice, env.readiness.readiness.mic == .authorized {
-                    LiveLevelMeter(channel: "マイクの入力", sample: level, expectedLive: previewing, failed: previewFailed, compact: true)
-                        .padding(.bottom, 20)
+                    Button(previewing ? "確認を終了" : "マイクの入力を確認") { previewing.toggle() }
+                        .disabled(env.recordingUnavailable).padding(.bottom, 16)
+                    if previewing {
+                        MicrophonePreview(env: env, microphone: micDevice, compact: true)
+                            .padding(.bottom, 20)
+                    }
                 }
             }
             .padding(24).background(KikimimiColor.paper, in: RoundedRectangle(cornerRadius: 8))
             .buttonStyle(KikimimiButtonStyle.secondary)
-            if let message = devicesError ?? previewError {
+            if let message = devicesError {
                 Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
             }
             Text("あとから設定できること").kikimimiText(.heading)
@@ -47,7 +48,7 @@ struct OnboardingPage: View {
             HStack(spacing: 12) {
                 if env.readiness.readiness.canRecord {
                     Button("録音を準備") { env.navigation.prepare() }
-                        .buttonStyle(KikimimiButtonStyle.primary).disabled(env.recorder.phase.isCapturing || env.termination.requested)
+                        .buttonStyle(KikimimiButtonStyle.primary).disabled(env.recordingUnavailable)
                 }
                 Button("設定で確認する") { openSettings(.recording) }.buttonStyle(KikimimiButtonStyle.secondary)
             }
@@ -65,17 +66,22 @@ struct OnboardingPage: View {
                 do { try await Task.sleep(for: .seconds(1)) } catch { break }
             }
         }
-        .task(id: previewKey) { await preview() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { previewing = false } }
+        .onChange(of: appearsActive) { _, active in if !active { previewing = false } }
+        .onChange(of: env.recordingUnavailable) { _, busy in if busy { previewing = false } }
+        .onChange(of: env.readiness.readiness.mic) { _, _ in previewing = false }
+        .onChange(of: micDevice) { _, _ in previewing = false }
+        .onDisappear { previewing = false }
     }
 
     private var micDevice: MicResolution { env.readiness.readiness.micDevice }
 
     private var microphoneControl: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            MicrophoneDevicePicker(env: env, devices: devices, changed: { previewError = nil })
+            MicrophoneDevicePicker(env: env, devices: devices, changed: { previewing = false })
                 .frame(minHeight: 40).fixedSize()
             if let device = channelPickerDevice {
-                MicrophoneChannelPicker(env: env, device: device, changed: { previewError = nil })
+                MicrophoneChannelPicker(env: env, device: device, changed: { previewing = false })
                     .frame(minHeight: 40).fixedSize()
             }
             switch micDevice {
@@ -118,36 +124,5 @@ struct OnboardingPage: View {
             }
         }
         .padding(.vertical, 20)
-    }
-
-    private struct PreviewKey: Equatable {
-        let active: Bool
-        let capturing: Bool
-        let mic: MicAccess
-        let device: MicResolution
-    }
-    private var previewKey: PreviewKey {
-        PreviewKey(active: scenePhase == .active && appearsActive, capturing: env.recorder.phase.isCapturing,
-                   mic: env.readiness.readiness.mic, device: micDevice)
-    }
-
-    private func preview() async {
-        level = nil
-        previewFailed = false
-        previewing = false
-        guard previewKey.active, !env.recorder.phase.isCapturing, env.readiness.readiness.mic == .authorized,
-              case .use(let device, let channel) = micDevice else { return }
-        previewError = nil
-        previewing = true
-        // A cancelled preview ends after its successor started; only the current one may clear this
-        defer { if !Task.isCancelled { previewing = false } }
-        do {
-            for try await value in try await env.microphoneLevels(device: device, channel: channel) {
-                guard !Task.isCancelled else { break }
-                level = value
-            }
-        } catch is CancellationError {} catch {
-            if !Task.isCancelled { previewFailed = true; previewError = "入力の確認に失敗しました: \(error.localizedDescription)" }
-        }
     }
 }
