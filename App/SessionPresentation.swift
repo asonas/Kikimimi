@@ -1,14 +1,28 @@
 import SwiftUI
 import RecorderCore
+import Synchronization
 
 enum SessionDate {
+    private struct Format: Hashable {
+        let pattern: String
+        let timeZone: TimeZone
+    }
+    /// Making a DateFormatter costs far more than using one, and every row of the agenda writes several dates each time
+    /// it is drawn. The patterns are the few written in the views, so the cache stays small.
+    private static let formatters = Mutex<[Format: DateFormatter]>([:])
+
     static func formatted(_ date: Date, _ pattern: String, timeZone: TimeZone? = nil) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone ?? .current
-        formatter.dateFormat = pattern
-        return formatter.string(from: date)
+        let format = Format(pattern: pattern, timeZone: timeZone ?? .current)
+        return formatters.withLock { formatters in
+            if let formatter = formatters[format] { return formatter.string(from: date) }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "ja_JP")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = format.timeZone
+            formatter.dateFormat = pattern
+            formatters[format] = formatter
+            return formatter.string(from: date)
+        }
     }
     static func day(_ date: Date) -> String { formatted(date, "M月d日") }
     static func detail(_ date: Date, timeZone: TimeZone? = nil) -> String { formatted(date, "yyyy年M月d日 HH:mm", timeZone: timeZone) }
@@ -22,20 +36,12 @@ enum SessionDate {
         return String(format: "%d分%02d秒", total / 60, total % 60)
     }
     static func range(start: Date, end: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = Calendar.current.isDate(start, inSameDayAs: end) ? "HH:mm" : "yyyy/MM/dd HH:mm"
-        return "\(string(start))〜\(formatter.string(from: end))"
+        let pattern = Calendar.current.isDate(start, inSameDayAs: end) ? "HH:mm" : "yyyy/MM/dd HH:mm"
+        return "\(string(start))〜\(formatted(end, pattern))"
     }
 
     static func string(_ date: Date, timeZone: TimeZone? = nil) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "ja_JP")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone ?? .current
-        formatter.dateFormat = "yyyy/MM/dd HH:mm"
-        return formatter.string(from: date)
+        formatted(date, "yyyy/MM/dd HH:mm", timeZone: timeZone)
     }
 }
 

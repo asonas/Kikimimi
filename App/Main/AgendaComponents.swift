@@ -106,7 +106,9 @@ struct AgendaWeek: View {
     private func dayButton(_ date: Date) -> some View {
         let cal = Calendar.current
         let selected = cal.isDate(date, inSameDayAs: day)
-        let items = rows.filter { cal.isDate(date, inSameDayAs: $0.start) }
+        // Compared as dates: asking the calendar about every row for each of the seven days took most of a redraw
+        let end = cal.date(byAdding: .day, value: 1, to: date) ?? date
+        let items = rows.filter { date <= $0.start && $0.start < end }
         let count = items.count { $0.session != nil }
         return Button { select(date) } label: {
             VStack(spacing: 4) {

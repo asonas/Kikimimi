@@ -8,13 +8,19 @@ struct AgendaSidebar: View {
     @FocusState private var searching: Bool
     @State private var showingSearch = false
     @State private var now = Date()
-    @State private var top: Anchor?
-    @State private var scrolling = false
+    @State private var position = ListPosition()
 
     private enum Anchor: Hashable {
         case day(Date)
         case row(Agenda.Row.ID)
         case now
+    }
+
+    /// Not observed on purpose: the first visible row changes many times in one scroll, and as view state each change
+    /// would draw the week and every visible row again.
+    private final class ListPosition {
+        var top: Anchor?
+        var scrolling = false
     }
 
     private struct Entry: Identifiable {
@@ -153,12 +159,12 @@ struct AgendaSidebar: View {
             .padding(.horizontal, 14).padding(.bottom, 36)
         }
         // An identity anchor keeps the first visible row when an earlier week is inserted.
-        .scrollPosition(id: $top, anchor: .top)
+        .scrollPosition(id: Binding(get: { position.top }, set: { position.top = $0 }), anchor: .top)
         .onScrollPhaseChange { _, phase in
-            if phase == .interacting { scrolling = true }
-            if phase == .idle, scrolling {
-                scrolling = false
-                if let entry = entries.first(where: { $0.id == top }) { navigation.day = entry.day }
+            if phase == .interacting { position.scrolling = true }
+            if phase == .idle, position.scrolling {
+                position.scrolling = false
+                if let entry = entries.first(where: { $0.id == position.top }) { navigation.day = entry.day }
             }
         }
     }
