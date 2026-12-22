@@ -202,7 +202,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got == [.text("金曜です。[00:00:10]"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: true))])
         let argv = try #require(setup.terminal.started.first)
-        #expect(argv.dropLast() == ["/usr/local/bin/claude", "--model", "sonnet", "--permission-mode", "acceptEdits"])
+        #expect(argv.dropLast() == ["/usr/local/bin/claude", "--model", "sonnet", "--allowedTools=Edit(outbox/**)"])
         #expect(argv.last?.hasPrefix(LiveChatPrompt.system) == true)
         #expect(argv.last?.contains("inbox/001.md") == true)
         #expect(setup.inbox("001.md").contains("金曜までにお願いします。"))
@@ -392,7 +392,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)], model: nil)
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got.last == .finished(AgentTurnEnd(model: "Herdr", keepsInput: true)))
-        #expect(setup.terminal.started.first?.dropLast() == ["/usr/local/bin/claude", "--permission-mode", "acceptEdits"])
+        #expect(setup.terminal.started.first?.dropLast() == ["/usr/local/bin/claude", "--allowedTools=Edit(outbox/**)"])
         await setup.chat.shutdown()
     }
 

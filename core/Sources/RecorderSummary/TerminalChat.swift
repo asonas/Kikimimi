@@ -131,8 +131,9 @@ public actor TerminalChat: LiveChatAgent {
                 turnTimeout: Duration = .seconds(180), poll: Duration = .milliseconds(300),
                 trustSettle: Duration = .milliseconds(300), trustRetry: Duration = .seconds(1), trustWait: Duration = .seconds(10)) {
         self.control = control; self.pages = pages; self.folder = folder
-        // acceptEdits lets it write the reply without asking; everything else it would do still asks
-        command = [claude.path] + (model.map { ["--model", $0] } ?? []) + ["--permission-mode", "acceptEdits"]
+        // No --permission-mode: it would replace the mode of the user's own settings, and a tool they never have to
+        // allow elsewhere would ask here. Written with "=" because the option otherwise takes the prompt after it too.
+        command = [claude.path] + (model.map { ["--model", $0] } ?? []) + ["--allowedTools=Edit(outbox/**)"]
         label = model.map { "\(control.app.name)（\($0)）" } ?? control.app.name
         self.turnTimeout = turnTimeout; self.poll = poll; self.trustSettle = trustSettle
         self.trustRetry = trustRetry; self.trustWait = trustWait
