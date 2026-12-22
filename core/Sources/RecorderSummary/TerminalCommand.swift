@@ -2,35 +2,18 @@ import Foundation
 
 /// One short run of a terminal app's own command, `hc`, `herdr-app` or `rex`.
 enum TerminalCommand {
-    /// Runs to the end and returns what was written, which is small. A cancelled task ends the run.
-    static func run(_ executable: URL, _ arguments: [String]) async throws -> (Int32, Data) {
-        let process = Process()
-        process.executableURL = executable
-        process.arguments = arguments
-        let output = Pipe()
-        process.standardOutput = output
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        let box = ProcessBox(process)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<(Int32, Data), any Error>) in
-                process.terminationHandler = { ended in
-                    let data = (try? output.fileHandleForReading.readToEnd()) ?? Data()
-                    continuation.resume(returning: (ended.terminationStatus, data))
-                }
-                do { try process.run() } catch {
-                    process.terminationHandler = nil
-                    continuation.resume(throwing: error)
-                }
-            }
-        } onCancel: {
-            box.terminate()
-        }
-    }
+    /// They answer in well under a second. One that does not, such as when its server hangs, must not hold the chat up.
+    static let limit = Duration.seconds(10)
+    /// For what the app's quitting waits on, which has 10 s for all of it.
+    static let endLimit = Duration.seconds(3)
 
-    private final class ProcessBox: @unchecked Sendable {
-        private let process: Process
-        init(_ process: Process) { self.process = process }
-        func terminate() { if process.isRunning { process.terminate() } }
+    /// Runs to the end and returns what was written. Past `limit`, or when the task is cancelled, the run is ended and
+    /// this throws.
+    static func run(_ executable: URL, _ arguments: [String], limit: Duration = limit) async throws -> (Int32, Data) {
+        let output = try await ChildProcess.run(
+            executable: executable, arguments: arguments, environment: ProcessInfo.processInfo.environment,
+            workingDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath), timeout: limit,
+            outputLimit: 20_000_000)
+        return (output.status, output.stdout)
     }
 }

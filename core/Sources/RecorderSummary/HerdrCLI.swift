@@ -37,41 +37,47 @@ public struct HerdrCLI: TerminalControl {
     private let executable: URL
     /// Herdr's own command, `herdr-app`, which places terminals in its window. nil: terminals run without a pane.
     private let window: URL?
+    private let limit: Duration
 
-    public init(executable: URL, window: URL? = nil) { self.executable = executable; self.window = window }
+    public init(executable: URL, window: URL? = nil) { self.init(executable: executable, window: window, limit: TerminalCommand.limit) }
+
+    init(executable: URL, window: URL? = nil, limit: Duration) { self.executable = executable; self.window = window; self.limit = limit }
 
     public func run(name: String, folder: URL, argv: [String]) async throws {
         try await call(["run", "--bg", "--no-parent", "--name", name, "--cwd", folder.path, "--"] + argv)
     }
 
-    public func send(_ text: String, to name: String) async throws { try await call(["send", name, text]) }
+    public func send(_ text: String, to name: String) async throws {
+        // hc holds the text back while the person has an unfinished draft in the terminal
+        try await call(["send", name, text], limit: limit * 6)
+    }
 
     public func terminal(_ name: String) async throws -> TerminalState? {
-        let (status, output) = try await TerminalCommand.run(executable, ["get", "--json", name])
+        let (status, output) = try await TerminalCommand.run(executable, ["get", "--json", name], limit: limit)
         guard status == 0 else { return nil }
         return Self.terminal(from: output)
     }
 
     public func wait(for name: String, seconds: Int) async {
-        _ = try? await TerminalCommand.run(executable, ["wait", name, "--timeout", String(seconds)])
+        _ = try? await TerminalCommand.run(executable, ["wait", name, "--timeout", String(seconds)], limit: .seconds(seconds) + limit)
     }
 
     public func press(_ keys: [String], in name: String) async throws { try await call(["keys", name] + keys) }
 
     public func screen(_ name: String) async -> String? {
-        guard let (status, output) = try? await TerminalCommand.run(executable, ["read", name]), status == 0 else { return nil }
+        guard let (status, output) = try? await TerminalCommand.run(executable, ["read", name], limit: limit), status == 0 else { return nil }
         return String(decoding: output, as: UTF8.self)
     }
 
     public func show(_ name: String) async {
         // herdr-app knows a terminal by its address, not its name
-        guard let window, let (status, output) = try? await TerminalCommand.run(executable, ["get", "--json", name]), status == 0,
+        guard let window, let (status, output) = try? await TerminalCommand.run(executable, ["get", "--json", name], limit: limit), status == 0,
               let address = Self.address(from: output) else { return }
         // Herdr learns of a terminal hc has started about 0.4 s later (measured with hc 0.1.23); until then it says it
         // has none
         let keep = ["do", "terminal.keep", "--terminal", address, "--place", "tab"]
         for _ in 0..<20 {
-            guard let (status, output) = try? await TerminalCommand.run(window, keep),
+            guard let (status, output) = try? await TerminalCommand.run(window, keep, limit: limit),
                   status != 0, String(decoding: output, as: UTF8.self).contains("no running terminal") else { return }
             try? await Task.sleep(for: .milliseconds(150))
         }
@@ -80,9 +86,9 @@ public struct HerdrCLI: TerminalControl {
     /// Only on a click. Resolve the address again in case the terminal closed or the user already answered in Herdr.
     public func focusPendingChat() async -> Bool {
         guard let window, !Task.isCancelled,
-              let (status, output) = try? await TerminalCommand.run(executable, ["get", "--json", TerminalChat.terminalName]),
+              let (status, output) = try? await TerminalCommand.run(executable, ["get", "--json", TerminalChat.terminalName], limit: limit),
               status == 0, let arguments = Self.focusArguments(from: output), !Task.isCancelled,
-              let (result, _) = try? await TerminalCommand.run(window, arguments) else { return false }
+              let (result, _) = try? await TerminalCommand.run(window, arguments, limit: limit) else { return false }
         return result == 0
     }
 
@@ -93,11 +99,11 @@ public struct HerdrCLI: TerminalControl {
         return ["do", "agent.focus", "--terminal", address]
     }
 
-    public func interrupt(_ name: String) async { _ = try? await TerminalCommand.run(executable, ["interrupt", name]) }
+    public func interrupt(_ name: String) async { _ = try? await TerminalCommand.run(executable, ["interrupt", name, "--timeout", "5"], limit: limit) }
 
     public func end(_ name: String) async {
-        _ = try? await TerminalCommand.run(executable, ["kill", name])
-        _ = try? await TerminalCommand.run(executable, ["rm", name])
+        _ = try? await TerminalCommand.run(executable, ["kill", name], limit: min(limit, TerminalCommand.endLimit))
+        _ = try? await TerminalCommand.run(executable, ["rm", name], limit: min(limit, TerminalCommand.endLimit))
     }
 
     static func address(from output: Data) -> String? {
@@ -117,8 +123,8 @@ public struct HerdrCLI: TerminalControl {
         return TerminalState(isLive: reply.state == "live", status: reply.status?.state, message: reply.status?.msg, turn: reply.turn ?? 0)
     }
 
-    private func call(_ arguments: [String]) async throws {
-        let (status, _) = try await TerminalCommand.run(executable, arguments)
+    private func call(_ arguments: [String], limit: Duration? = nil) async throws {
+        let (status, _) = try await TerminalCommand.run(executable, arguments, limit: limit ?? self.limit)
         guard status == 0 else { throw Failed(arguments: Array(arguments.prefix(2)), status: status) }
     }
 }

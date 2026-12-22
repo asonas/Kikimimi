@@ -121,6 +121,8 @@ public actor TerminalChat: LiveChatAgent {
 
     private var context = LiveChatContext()
     private var isRunning = false
+    /// A terminal was asked for. It may be there though `isRunning` is false: a command that hung says nothing of it.
+    private var mayHaveTerminal = false
     private var sequence = 0
     private var lastTurn: Task<Void, Never>?
     private var isEnded = false
@@ -155,9 +157,11 @@ public actor TerminalChat: LiveChatAgent {
 
     public func shutdown() async {
         isEnded = true
+        lastTurn?.cancel()
         await lastTurn?.value
-        if isRunning { await control.end(Self.terminalName) }
+        if mayHaveTerminal { await control.end(Self.terminalName) }
         isRunning = false
+        mayHaveTerminal = false
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -168,7 +172,7 @@ public actor TerminalChat: LiveChatAgent {
     private func enqueue(_ message: LiveChatMessage, stop: StopSignal, output: Output) {
         let previous = lastTurn
         lastTurn = Task {
-            await previous?.value
+            await withTaskCancellationHandler { await previous?.value } onCancel: { previous?.cancel() }
             do {
                 let final = try await self.answer(message, stop: stop, output: output)
                 let reply = TerminalReply(final)
@@ -186,7 +190,14 @@ public actor TerminalChat: LiveChatAgent {
         guard !isEnded else { throw TerminalChatError.ended(control.app) }
         guard !stop.isRaised else { throw CancellationError() }
         // A terminal the user closed is started again, and given everything again
-        if isRunning, (try? await control.terminal(Self.terminalName))?.isLive != true { isRunning = false }
+        var startTurn = 0
+        if isRunning {
+            if let terminal = try? await control.terminal(Self.terminalName), terminal.isLive {
+                startTurn = terminal.turn
+            } else {
+                isRunning = false
+            }
+        }
         let fresh = !isRunning
         if fresh {
             context = LiveChatContext()
@@ -198,7 +209,6 @@ public actor TerminalChat: LiveChatAgent {
         let delta = context.delta(for: message.snapshot)
         let text = LiveChatPrompt.message(delta, input: message.input, pages: message.pages, snapshot: message.snapshot)
         let reply = folder.appendingPathComponent("outbox/\(name)")
-        var startTurn = 0
         do {
             for sub in ["inbox", "outbox"] {
                 try FileManager.default.createDirectory(at: folder.appendingPathComponent(sub), withIntermediateDirectories: true)
@@ -206,12 +216,12 @@ public actor TerminalChat: LiveChatAgent {
             try Data(text.utf8).write(to: folder.appendingPathComponent("inbox/\(name)"), options: .atomic)
             if fresh {
                 await control.end(Self.terminalName)
+                mayHaveTerminal = true
                 try await control.run(name: Self.terminalName, folder: folder, argv: command + [TerminalChatPrompt.opening(file: name)])
                 isRunning = true
                 await control.show(Self.terminalName)
                 Logger.liveChat.info("Started Claude Code in \(self.control.app.name, privacy: .public) for the live chat")
             } else {
-                startTurn = try await control.terminal(Self.terminalName)?.turn ?? 0
                 try await control.send(TerminalChatPrompt.next(file: name), to: Self.terminalName)
             }
         } catch {
@@ -226,8 +236,11 @@ public actor TerminalChat: LiveChatAgent {
         } catch {
             // What the stopped or failed turn took in is unknown, so the next message gives everything again
             context = LiveChatContext()
-            if error is CancellationError || error as? TerminalChatError == .timedOut(control.app) { await control.interrupt(Self.terminalName) }
-            if error as? TerminalChatError == .ended(control.app) { isRunning = false }
+            switch error {
+            case is CancellationError, TerminalChatError.timedOut: await control.interrupt(Self.terminalName)
+            case TerminalChatError.ended: isRunning = false
+            default: break
+            }
             throw error
         }
     }

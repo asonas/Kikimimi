@@ -79,10 +79,10 @@ public actor RexCLI: TerminalControl {
     }
 
     public func end(_ name: String) async {
-        var ending = await blocks(named: name)
+        var ending = await blocks(named: name, limit: TerminalCommand.endLimit)
         // The user may have given it another label
         if let block, !ending.contains(block) { ending.append(block) }
-        for block in ending { _ = try? await call(["block", "close", "-s", block.session, block.id]) }
+        for block in ending { _ = try? await call(["block", "close", "-s", block.session, block.id], limit: TerminalCommand.endLimit) }
         block = nil
     }
 
@@ -198,19 +198,19 @@ public actor RexCLI: TerminalControl {
         return try JSONDecoder().decode(Reply.self, from: try await call(["new", "--json"])).session_id
     }
 
-    private func blocks(named name: String) async -> [Block] {
-        guard let output = try? await call(["ls", "--json"]) else { return [] }
+    private func blocks(named name: String, limit: Duration = TerminalCommand.limit) async -> [Block] {
+        guard let output = try? await call(["ls", "--json"], limit: limit) else { return [] }
         var found: [Block] = []
         for session in Self.sessions(from: output) {
-            guard let output = try? await call(["block", "ls", "-s", session, "--json"]) else { continue }
+            guard let output = try? await call(["block", "ls", "-s", session, "--json"], limit: limit) else { continue }
             found += Self.blocks(named: name, in: session, from: output)
         }
         return found
     }
 
     @discardableResult
-    private func call(_ arguments: [String]) async throws -> Data {
-        let (status, output) = try await TerminalCommand.run(executable, arguments)
+    private func call(_ arguments: [String], limit: Duration = TerminalCommand.limit) async throws -> Data {
+        let (status, output) = try await TerminalCommand.run(executable, arguments, limit: limit)
         guard status == 0 else { throw Failed(arguments: Array(arguments.prefix(2)), status: status) }
         return output
     }
