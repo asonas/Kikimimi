@@ -162,7 +162,10 @@ private func recoverySession(_ store: SessionStore) async throws -> (SessionRef,
 @Test func launchRecoveryRerendersTranscribedWithoutEngineAndLeavesNewerSchemaUntouched() async throws {
     let (root, store, audio) = try recoverySetup(); defer { try? FileManager.default.removeItem(at: root) }
     let (ref, lease) = try await recoverySession(store)
-    try await store.update(ref) { $0.capture = .finished(endedAt: recoveryStart, reason: .user) }
+    try await store.update(ref) {
+        $0.capture = .finished(endedAt: recoveryStart, reason: .user)
+        $0.tracks.me?.audio = .init(file: "audio-self.m4a", sampleRate: 48_000, frames: 48_000, peakDBFS: -6)
+    }
     try Data([1]).write(to: ref.folder.audio(.me))
     let segments = SegmentsFile(schemaVersion: 1, createdAt: recoveryStart,
         transcriber: .init(engine: "fake", engineVersion: nil, model: "fake", language: "ja", chunking: "none"),

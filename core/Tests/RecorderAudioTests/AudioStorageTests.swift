@@ -174,3 +174,62 @@ private func readPCM(_ url: URL) throws -> [Int16] {
         try finalizer.verify(url: folder.audio(.me), expectedFrames: 4800)
     }
 }
+
+/// The spool as it is on disk when the app dies before the first samples are in it: copied while it is still open.
+private func spoolWithoutSamples(_ url: URL) throws {
+    let open = url.deletingLastPathComponent().appendingPathComponent("open.caf")
+    let writer = try SpoolWriter(url: open, sampleRate: 48_000)
+    try FileManager.default.copyItem(at: open, to: url)
+    writer.close()
+    try FileManager.default.removeItem(at: open)
+}
+
+@Test func aSpoolWithoutSamplesIsNoAudioAndTheOtherTrackIsConverted() async throws {
+    for empty in Track.allCases {
+        for zeroBytes in [false, true] {
+            let folder = try folder(); defer { try? FileManager.default.removeItem(at: folder.url) }
+            let other: Track = empty == .me ? .remote : .me
+            if zeroBytes { try Data().write(to: folder.spool(empty)) } else { try spoolWithoutSamples(folder.spool(empty)) }
+            try spool(folder.spool(other))
+            let result = try await AACFinalizer().finalize(folder, clockTolerance: 0.1)
+            #expect(result.tracks[empty] == nil)
+            #expect(result.tracks[other] != nil)
+            for file in [folder.spool(empty), folder.audio(empty), folder.audioPart(empty), folder.spool(other)] {
+                #expect(!FileManager.default.fileExists(atPath: file.path))
+            }
+        }
+    }
+}
+
+@Test func aSpoolThatCannotBeReadStaysAndTheOtherTrackIsConverted() async throws {
+    for broken in Track.allCases {
+        let folder = try folder(); defer { try? FileManager.default.removeItem(at: folder.url) }
+        let other: Track = broken == .me ? .remote : .me, bytes = Data("not a CAF file".utf8)
+        try bytes.write(to: folder.spool(broken))
+        try spool(folder.spool(other))
+        await #expect(throws: (any Error).self) { try await AACFinalizer().finalize(folder, clockTolerance: 0.1) }
+        #expect(try Data(contentsOf: folder.spool(broken)) == bytes)
+        #expect(FileManager.default.fileExists(atPath: folder.audio(other).path))
+    }
+}
+
+/// The app died while one track was starting. The recording opens at the next launch with the other track.
+@Test func launchRecoveryOpensARecordingWhoseOtherTrackNeverGotSound() async throws {
+    for hasFile in [true, false] {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SessionStore(root: root)
+        let (ref, lease) = try await store.create(SessionDraft(title: "定例", remote: .allSystemAudio),
+            mic: .mic(deviceUID: "uid", deviceName: "Mic", channel: 1, deviceChannels: 1), remote: .allSystemAudio,
+            app: AppInfo(version: "1", build: "1", os: "test"))
+        for track in Track.allCases { try await store.update(ref) { $0.tracks[track]?.firstSampleHostSeconds = 100 } }
+        if hasFile { try spoolWithoutSamples(ref.folder.spool(.me)) }
+        try spool(ref.folder.spool(.remote))
+        lease.release()
+        let finalizer = SessionFinalizer(store: store, audio: AACFinalizer())
+        #expect(try await LaunchRecovery.run(store: store, finalizer: finalizer).map(\.id) == [ref.id])
+        #expect(try await store.state(of: ref) == .readyToTranscribe)
+        #expect(try await store.meta(of: ref).tracks.me?.failure?.code == .noAudioEver)
+        #expect(try await LaunchRecovery.run(store: store, finalizer: finalizer).isEmpty)
+    }
+}

@@ -119,11 +119,13 @@ enum SessionClassifier {
     /// Rules, in order:
     ///  1. meta unreadable/newer-schema                              -> .unusable
     ///  2. lockHeld                                                  -> .capturing   (live, whoever owns it)
-    ///  3. meta.capture == .inProgress, or any spool exists, or a track with firstSample but no final audio -> .needsFinalize
+    ///  3. meta.capture == .inProgress, or any spool exists, or a final audio that meta knows nothing of -> .needsFinalize
     ///     (lock is free, so whatever was capturing is dead: interrupted, or stopped with the encode deferred)
     ///  4. no final audio for any track                              -> .unusable("no audio")
     ///  5. segmentsDecodes                                           -> .transcribed
     ///  6. otherwise                                                 -> .readyToTranscribe
+    ///     A track with firstSample but no file at all is not: the app died as the track was starting, and nothing can
+    ///     bring its audio back. It must not keep the other track from being opened.
     /// "both spool and m4a exist" is .needsFinalize: the spool is deleted only after the m4a was renamed into place,
     /// so a surviving spool means the previous finalize did not finish; re-running it is idempotent.
     static func classify(_ inventory: FolderInventory) -> SessionState {
@@ -140,7 +142,7 @@ enum SessionClassifier {
         if meta.capture == .inProgress
             || inventory.spoolExists.present.contains(where: { $0.1 })
             || meta.tracks.present.contains(where: {
-                $0.1.firstSampleHostSeconds != nil && inventory.finalAudioExists[$0.0] != true
+                $0.1.audio == nil && inventory.finalAudioExists[$0.0] == true
             }) {
             return .needsFinalize
         }

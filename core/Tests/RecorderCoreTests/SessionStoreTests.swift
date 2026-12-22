@@ -267,19 +267,23 @@ private func segments(version: Int = 1) -> SegmentsFile {
         for held in [false, true] {
             for spoolMask in 0..<4 {
                 for audioMask in 0..<4 {
-                    for anchorMask in 0..<4 {
+                    // Which tracks meta.json has the audio's facts of
+                    for factsMask in 0..<4 {
                         for validSegments in [false, true] {
                             var value = meta()
                             if finished { value.capture = .finished(endedAt: start, reason: .user) }
-                            if anchorMask & 1 != 0 { value.tracks.me?.firstSampleHostSeconds = 100 }
-                            if anchorMask & 2 != 0 { value.tracks.remote?.firstSampleHostSeconds = 101 }
+                            // A track that was starting when the app died has a time and no audio, and never will
+                            value.tracks.me?.firstSampleHostSeconds = 100
+                            let facts = TrackAudio(file: "a.m4a", sampleRate: 48_000, frames: 48_000, peakDBFS: -6)
+                            value.tracks.me?.audio = factsMask & 1 != 0 ? facts : nil
+                            value.tracks.remote?.audio = factsMask & 2 != 0 ? facts : nil
                             let inventory = FolderInventory(meta: .success(value), lockHeld: held,
                                 spoolExists: .init(me: spoolMask & 1 != 0, remote: spoolMask & 2 != 0),
                                 finalAudioExists: .init(me: audioMask & 1 != 0, remote: audioMask & 2 != 0),
                                 segmentsDecodes: validSegments)
                             let expected: SessionState
                             if held { expected = .capturing }
-                            else if !finished || spoolMask != 0 || (anchorMask & ~audioMask) != 0 { expected = .needsFinalize }
+                            else if !finished || spoolMask != 0 || (audioMask & ~factsMask) != 0 { expected = .needsFinalize }
                             else if audioMask == 0 { expected = .unusable("no audio") }
                             else { expected = validSegments ? .transcribed : .readyToTranscribe }
                             #expect(SessionClassifier.classify(inventory) == expected)
@@ -415,6 +419,11 @@ private func segments(version: Int = 1) -> SegmentsFile {
     try await store.update(ref) { $0.capture = .finished(endedAt: start, reason: .user) }
     #expect(try await store.state(of: ref) == .unusable("no audio"))
     try Data().write(to: ref.folder.audio(.remote))
+    // The app died before meta.json got the facts: transcribed now, the track would be skipped as one without audio
+    #expect(try await store.state(of: ref) == .needsFinalize)
+    try await store.update(ref) {
+        $0.tracks.remote?.audio = .init(file: "audio-remote.m4a", sampleRate: 48_000, frames: 48_000, peakDBFS: -6)
+    }
     #expect(try await store.state(of: ref) == .readyToTranscribe)
     try write(segments(), to: ref.folder.segments)
     #expect(try await store.state(of: ref) == .transcribed)

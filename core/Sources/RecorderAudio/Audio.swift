@@ -394,31 +394,51 @@ struct SpoolWriter: ~Copyable {
 /// spool.caf -> (AVAudioConverter to 48 kHz if the spool is above 48 kHz) -> .m4a.part (AAC 64 kbps mono) -> verify -> rename.
 /// Peak scan happens during the same read pass. Verify compares the m4a's frames with the spool's frames converted to the
 /// output rate (spoolFrames * outRate / spoolRate), tolerance 2048 frames (AAC priming). meta's `audio.sampleRate`/`frames`
-/// are the m4a's.
+/// are the m4a's. Each track is converted whatever becomes of the other; the first error is thrown once both were tried.
+/// A spool that no sample reached, left when the app died as the track was starting, is no audio and goes.
 struct AACFinalizer: AudioFinalizer {
     func finalize(_ folder: SessionFolder, clockTolerance: Double) async throws -> FinalizedAudio {
-        let manager = FileManager.default
         var tracks = PerTrack<TrackAudio>()
+        var failure: (any Error)?
         for track in Track.allCases {
-            let spool = folder.spool(track), final = folder.audio(track), part = folder.audioPart(track)
-            if manager.fileExists(atPath: part.path) { try manager.removeItem(at: part) }
-            if manager.fileExists(atPath: final.path) {
-                tracks[track] = try facts(final)
-                if manager.fileExists(atPath: spool.path) { try manager.removeItem(at: spool) }
-            } else if manager.fileExists(atPath: spool.path) {
-                try repairSpoolTail(spool)
-                let input = try AVAudioFile(forReading: spool)
-                let rate = Self.outputSampleRate(forSpoolRate: input.processingFormat.sampleRate)
-                let expected = Double(input.length) * rate / input.processingFormat.sampleRate
-                try encode(input, to: part, rate: rate)
-                let audio = try verify(url: part, expectedFrames: expected)
-                try manager.moveItem(at: part, to: final)
-                try manager.removeItem(at: spool)
-                var value = audio; value.file = final.lastPathComponent
-                tracks[track] = value
-            }
+            do { tracks[track] = try finalize(track, in: folder) }
+            catch is CancellationError { throw CancellationError() }
+            catch { failure = failure ?? error }
         }
+        if let failure { throw failure }
         return FinalizedAudio(tracks: tracks)
+    }
+
+    /// nil: the track has no audio.
+    private func finalize(_ track: Track, in folder: SessionFolder) throws -> TrackAudio? {
+        let manager = FileManager.default
+        let spool = folder.spool(track), final = folder.audio(track), part = folder.audioPart(track)
+        if manager.fileExists(atPath: part.path) { try manager.removeItem(at: part) }
+        if manager.fileExists(atPath: final.path) {
+            let audio = try facts(final)
+            if manager.fileExists(atPath: spool.path) {
+                try manager.removeItem(at: spool)
+            }
+            return audio
+        }
+        guard manager.fileExists(atPath: spool.path) else { return nil }
+        guard let input = try openSpool(spool) else { try manager.removeItem(at: spool); return nil }
+        let rate = Self.outputSampleRate(forSpoolRate: input.processingFormat.sampleRate)
+        let expected = Double(input.length) * rate / input.processingFormat.sampleRate
+        try encode(input, to: part, rate: rate)
+        var audio = try verify(url: part, expectedFrames: expected)
+        try manager.moveItem(at: part, to: final)
+        try manager.removeItem(at: spool)
+        audio.file = final.lastPathComponent
+        return audio
+    }
+
+    /// nil: no sample was written to it.
+    private func openSpool(_ url: URL) throws -> AVAudioFile? {
+        guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize != 0 else { return nil }
+        try repairSpoolTail(url)
+        let input = try AVAudioFile(forReading: url)
+        return input.length > 0 ? input : nil
     }
 
     func verify(url: URL, expectedFrames: Double) throws -> TrackAudio {

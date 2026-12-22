@@ -408,21 +408,23 @@ Transcription does not take the session's `CaptureLease`. The classifier reads a
 |---|---|
 | meta unreadable, or schemaVersion newer than supported | `.unusable(reason)` (never touched) |
 | `capture.lock` is held (`CaptureLease.isHeld`) by any process | `.capturing` (live; recovery never touches it, whichever instance owns it) |
-| lock free, and (`capture == .inProgress`, or any spool file exists, or a track has `firstSampleHostSeconds` but no final m4a) | `.needsFinalize` (interrupted, or stopped with the encode deferred) |
+| lock free, and (`capture == .inProgress`, or any spool file exists, or a final m4a exists that meta.json has no `audio` of) | `.needsFinalize` (interrupted, or stopped with the encode deferred) |
 | no final audio at all | `.unusable("no audio")` |
 | final audio and a valid segments.json | `.transcribed` |
 | final audio, no valid segments.json | `.readyToTranscribe` |
 
-`SessionFinalizer.run` is the one path from "capture ended" to "final m4a plus finished meta", used by `stop()` and `LaunchRecovery`. Per track it decides only from which files exist: m4a present means complete by construction (it is renamed into place only after the encode was verified), so delete any leftover spool; spool only means truncate to whole frames, encode to `.m4a.part` (converting to 48 kHz first if the spool is above 48 kHz), verify, rename, then delete the spool; `.part` present means stale, delete and redo. Crash at every point:
+`SessionFinalizer.run` is the one path from "capture ended" to "final m4a plus finished meta", used by `stop()` and `LaunchRecovery`. Per track it decides only from which files exist: m4a present means complete by construction (it is renamed into place only after the encode was verified), so delete any leftover spool; spool only means truncate to whole frames, encode to `.m4a.part` (converting to 48 kHz first if the spool is above 48 kHz), verify, rename, then delete the spool; a spool without samples means no audio, delete it; `.part` present means stale, delete and redo. Crash at every point:
 
 | Crash point | On disk | What the next launch does |
 |---|---|---|
 | after `create`, before capture starts | meta `.inProgress`, no audio, lock free | no audio at all: the folder is removed, unless it has memos or live chat inputs. Never when the lock is held. |
+| while a track is starting (anchor written, spool missing or without samples) | meta `.inProgress`, no audio of that track | the track is `noAudioEver`; the other one is converted and the recording opens |
 | during capture, process dead | meta `.inProgress` + anchors, spools, lock free | recovery takes the lease, then `finalize(.recovered)`: encode, `endedAt = startedAt + max(offset + duration)` |
 | during capture, process ALIVE (second instance launching, Xcode Debug next to an installed copy, a headless run) | same files, lock held | `.capturing`: skipped untouched |
 | after capture stop, before finalize (or quit) | meta finished, spools | finalize |
 | during encode | spool + `.part` | delete `.part`, re-encode |
 | after rename, before spool delete | spool + m4a | delete spool |
+| after spool delete, before meta.json has the facts | m4a, no `audio` in meta | finalize again: the facts are read from the m4a |
 | after finalize | m4a, meta finished | `readyToTranscribe`, listed in the menu; **not auto-transcribed** (decided: a model crash must not become a crash loop, and a launch right before an interview must not start a CPU/ANE-heavy job) |
 | during transcription | no segments.json (or the old one) | unchanged; `saveTranscription` writes only at the end |
 | between segments.json and transcript.md | valid segments.json, stale/missing transcript.md | `rerenderTranscript` (no engine) |
