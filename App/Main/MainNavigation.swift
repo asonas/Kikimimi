@@ -34,6 +34,9 @@ final class MainNavigation {
             case .event(let event): detail = .event(event)
             case .session(let session): detail = .session(session.id)
             }
+            // The list was placed before the calendar and the recordings were read
+            day = row.start
+            revealRequest += 1
         }
     }
 

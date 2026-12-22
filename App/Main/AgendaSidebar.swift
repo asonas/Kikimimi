@@ -8,27 +8,10 @@ struct AgendaSidebar: View {
     @FocusState private var searching: Bool
     @State private var showingSearch = false
     @State private var now = Date()
-    @State private var position = ListPosition()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private enum Anchor: Hashable {
-        case day(Date)
-        case row(Agenda.Row.ID)
-        case now
-    }
-
-    /// Not observed on purpose: the first visible row changes many times in one scroll, and as view state each change
-    /// would draw the week and every visible row again.
-    private final class ListPosition {
-        var top: Anchor?
-        var scrolling = false
-    }
-
-    private struct Entry: Identifiable {
-        let id: Anchor
-        let day: Date
-        var row: Agenda.Row?
-        var empty = false
-    }
+    private typealias Anchor = AgendaList.Anchor
+    private typealias Entry = AgendaList.Entry
 
     private var navigation: MainNavigation { env.navigation }
     private var filtering: Bool { navigation.filter != .all || !navigation.query.isEmpty }
@@ -53,7 +36,7 @@ struct AgendaSidebar: View {
                     jump(to: date, anchor: .day(Calendar.current.startOfDay(for: date)), proxy: proxy)
                 }, today: {
                     now = Date()
-                    jump(to: now, anchor: .now, proxy: proxy)
+                    jump(to: now, anchor: upcoming, proxy: proxy)
                 })
                 .padding(.horizontal, 22).padding(.bottom, 20)
                 MainDivider().padding(.horizontal, 22)
@@ -67,14 +50,16 @@ struct AgendaSidebar: View {
                 if filtering && rows.isEmpty {
                     ContentUnavailableView("該当する項目がありません", systemImage: "magnifyingglass")
                 } else {
-                    list(entries: entries(rows))
+                    AgendaList(env: env, entries: entries(rows), now: now, trashing: $trashing) { row in
+                        select(row, proxy: proxy)
+                    }
                 }
                 Color.clear.frame(height: 0)
                     .onChange(of: navigation.revealRequest, initial: true) { _, _ in
                         if let row = env.agenda.value.rows.first(where: navigation.selected) {
                             jump(to: row.start, anchor: .row(row.id), proxy: proxy)
                         } else {
-                            jump(to: navigation.day, anchor: .now, proxy: proxy)
+                            jump(to: navigation.day, anchor: upcoming, proxy: proxy)
                         }
                     }
                     .onChange(of: filtering) { _, active in
@@ -124,52 +109,15 @@ struct AgendaSidebar: View {
         return result
     }
 
-    private func list(entries: [Entry]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(entries) { entry in
-                    Group {
-                        if let row = entry.row {
-                            AgendaRow(env: env, row: row, now: now, selected: navigation.selected(row)) {
-                                select(row)
-                            }
-                            .contextMenu {
-                                if let session = row.session {
-                                    if session.hasChat { Button("チャットを開く") { navigation.showChat(session.ref) } }
-                                    Button("録音を削除…") { trashing = session }.disabled(!env.canTrash(session))
-                                }
-                            }
-                        } else if entry.id == .now {
-                            AgendaNow(now: now)
-                        } else {
-                            HStack {
-                                AgendaDayLabel(day: entry.day)
-                                Spacer(minLength: 4)
-                                if entry.empty, Calendar.current.isDate(navigation.day, inSameDayAs: entry.day) {
-                                    Text("予定と録音はありません").kikimimiText(.small)
-                                        .foregroundStyle(KikimimiColor.secondary)
-                                }
-                            }
-                            .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 12)
-                        }
-                    }.id(entry.id)
-                }
-            }
-            .scrollTargetLayout()
-            .padding(.horizontal, 14).padding(.bottom, 36)
+    /// Today's next meeting, or the current time when there is none left.
+    private var upcoming: Anchor {
+        let next = env.agenda.value.rows.first {
+            $0.event != nil && $0.start > now && Calendar.current.isDate($0.start, inSameDayAs: now)
         }
-        // An identity anchor keeps the first visible row when an earlier week is inserted.
-        .scrollPosition(id: Binding(get: { position.top }, set: { position.top = $0 }), anchor: .top)
-        .onScrollPhaseChange { _, phase in
-            if phase == .interacting { position.scrolling = true }
-            if phase == .idle, position.scrolling {
-                position.scrolling = false
-                if let entry = entries.first(where: { $0.id == position.top }) { navigation.day = entry.day }
-            }
-        }
+        return next.map { .row($0.id) } ?? .now
     }
 
-    private func jump(to date: Date, anchor: Anchor, proxy: ScrollViewProxy) {
+    private func jump(to date: Date, anchor: Anchor, proxy: ScrollViewProxy, animated: Bool = false) {
         navigation.day = date
         env.calendar.browse(date, in: .main)
         let destination: Anchor
@@ -178,26 +126,31 @@ struct AgendaSidebar: View {
             let rows = visibleRows
             guard let row = rows.first(where: { $0.start >= day }) ?? rows.last else { return }
             destination = .day(Calendar.current.startOfDay(for: row.start))
-        } else if case .row = anchor, let selected = env.agenda.value.rows.first(where: navigation.selected) {
+        } else if case .row(let id) = anchor, !env.agenda.value.rows.contains(where: { $0.id == id }),
+                  let selected = env.agenda.value.rows.first(where: navigation.selected) {
             // Loading a distant week can reattach a restored Session to its original calendar slot.
             destination = .row(selected.id)
         } else { destination = anchor }
         Task { @MainActor in
             await Task.yield()
             guard navigation.day == date else { return }
-            if case .day = destination { proxy.scrollTo(destination, anchor: .top) }
-            else { proxy.scrollTo(destination, anchor: .center) }
+            withAnimation(animated && !reduceMotion ? .smooth(duration: 0.3) : nil) {
+                if case .day = destination { proxy.scrollTo(destination, anchor: .top) }
+                else { proxy.scrollTo(destination, anchor: .center) }
+            }
         }
     }
 
-    private func select(_ row: Agenda.Row) {
-        navigation.day = row.start
+    /// The chosen row moves to the middle, so it is in the same place whatever loading its week adds or removes.
+    private func select(_ row: Agenda.Row, proxy: ScrollViewProxy) {
         switch row.content {
         case .session(let session):
             if navigation.filter == .chats { navigation.showChat(session.ref) }
             else { navigation.showSession(session.ref, reveal: false) }
         case .event(let event): navigation.showEvent(event)
         }
+        if filtering { navigation.day = row.start }
+        else { jump(to: row.start, anchor: .row(row.id), proxy: proxy, animated: true) }
     }
 
     private var filterTitle: String {
@@ -260,6 +213,98 @@ struct AgendaSidebar: View {
             }.frame(minHeight: 44)
         }
         .padding(.horizontal, 22).padding(.bottom, 12)
+    }
+}
+
+/// Apart from the sidebar: the first visible row changes many times in one scroll, and only this view depends on it.
+private struct AgendaList: View {
+    enum Anchor: Hashable {
+        case day(Date)
+        case row(Agenda.Row.ID)
+        case now
+    }
+
+    struct Entry: Identifiable {
+        let id: Anchor
+        let day: Date
+        var row: Agenda.Row?
+        var empty = false
+    }
+
+    let env: AppEnvironment
+    let entries: [Entry]
+    let now: Date
+    @Binding var trashing: SessionListing?
+    let select: (Agenda.Row) -> Void
+    @State private var top: Anchor?
+    @State private var scrolling = false
+    private var navigation: MainNavigation { env.navigation }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(entries) { entry in
+                    Group {
+                        if let row = entry.row {
+                            AgendaListRow(env: env, row: row, now: now, selected: navigation.selected(row),
+                                          trashing: $trashing, select: select).equatable()
+                        } else if entry.id == .now {
+                            AgendaNow(now: now)
+                        } else {
+                            HStack {
+                                AgendaDayLabel(day: entry.day)
+                                Spacer(minLength: 4)
+                                if entry.empty, Calendar.current.isDate(navigation.day, inSameDayAs: entry.day) {
+                                    Text("予定と録音はありません").kikimimiText(.small)
+                                        .foregroundStyle(KikimimiColor.secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 12)
+                        }
+                    }.id(entry.id)
+                }
+            }
+            .scrollTargetLayout()
+            .padding(.horizontal, 14).padding(.bottom, 36)
+        }
+        // An identity anchor keeps the first visible row when an earlier week is inserted. It has to be view state: read
+        // from anywhere else, a later redraw takes the row it finds for a request to scroll there.
+        .scrollPosition(id: $top, anchor: .top)
+        .onScrollPhaseChange { _, phase in
+            switch phase {
+            case .interacting: scrolling = true
+            // Choosing a row or a day while the list still coasts decides the day; coming to rest must not change it
+            case .animating: scrolling = false
+            case .idle where scrolling:
+                scrolling = false
+                if let entry = entries.first(where: { $0.id == top }) { navigation.day = entry.day }
+            default: break
+            }
+        }
+    }
+}
+
+/// Compared by what it shows, so a scroll draws only the rows that come in.
+private struct AgendaListRow: View, Equatable {
+    let env: AppEnvironment
+    let row: Agenda.Row
+    let now: Date
+    let selected: Bool
+    @Binding var trashing: SessionListing?
+    let select: (Agenda.Row) -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.row == rhs.row && lhs.now == rhs.now && lhs.selected == rhs.selected
+    }
+
+    var body: some View {
+        AgendaRow(env: env, row: row, now: now, selected: selected) { select(row) }
+            .contextMenu {
+                if let session = row.session {
+                    if session.hasChat { Button("チャットを開く") { env.navigation.showChat(session.ref) } }
+                    Button("録音を削除…") { trashing = session }.disabled(!env.canTrash(session))
+                }
+            }
     }
 }
 
