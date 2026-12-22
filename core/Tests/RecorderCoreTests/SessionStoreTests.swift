@@ -26,6 +26,21 @@ private func meta() -> SessionMeta {
                 app: app, tracks: .init(me: .init(source: mic), remote: .init(source: .allSystemAudio)))
 }
 
+@Test func listingThroughASymlinkKeepsTheLiveRecordingAndItsMemoKey() async throws {
+    let root = try temporaryRoot()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let recordings = root.appendingPathComponent("Recordings", isDirectory: true)
+    let link = root.appendingPathComponent("Shortcut", isDirectory: false)
+    try FileManager.default.createDirectory(at: recordings, withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: recordings)
+    let store = store(link.appendingPathComponent("Sessions", isDirectory: true))
+    let (ref, lease) = try await create(store)
+    defer { lease.release() }
+    let listing = try #require(try await store.list().first)
+    #expect(listing.ref == ref)
+    #expect(listing.state == .capturing)
+}
+
 @Test func sessionStorePersistsEventSnapshotAndNamesFolderFromEventTitle() async throws {
     let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
     let store = store(root)

@@ -221,6 +221,12 @@ public actor SessionStore {
         self.atomicWrite = atomicWrite; self.moveToTrash = moveToTrash
     }
 
+    // Directory enumeration can resolve symlinks in the recordings root. Use the same
+    // URL as create so a refresh cannot change the SessionRef used by capture and notes.
+    private func sessionFolder(named name: String) -> SessionFolder {
+        SessionFolder(url: root.appendingPathComponent(name, isDirectory: true))
+    }
+
     /// Allocates the folder (FolderNamer + collision handling), writes the initial meta.json
     /// (`capture: .inProgress`, tracks[*].source set, no audio) atomically. Idempotency: the folder name is
     /// reserved with `createDirectory(withIntermediateDirectories: false)`; on EEXIST pick the next suffix.
@@ -238,7 +244,7 @@ public actor SessionStore {
         }
         while true {
             let name = FolderNamer.name(company: draft.company ?? draft.title ?? "", startedAt: startedAt, timeZone: zone, taken: taken)
-            let folder = SessionFolder(url: root.appendingPathComponent(name, isDirectory: true))
+            let folder = sessionFolder(named: name)
             // FileManager accepts an existing directory; mkdir reserves the name exclusively.
             guard mkdir(folder.url.path, 0o755) == 0 else {
                 if errno == EEXIST {
@@ -417,7 +423,7 @@ public actor SessionStore {
         var listings: [SessionListing] = []
         for url in folders {
             guard (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
-            let folder = SessionFolder(url: url)
+            let folder = sessionFolder(named: url.lastPathComponent)
             guard let value = try? decoder().decode(SessionMeta.self, from: Data(contentsOf: folder.meta)) else { continue }
             let ref = SessionRef(id: value.id, folder: folder)
             let hasAudio = value.tracks.present.contains { $0.1.audio != nil }
