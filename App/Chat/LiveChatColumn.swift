@@ -39,7 +39,7 @@ struct LiveChatColumn<Unsaved: View>: View {
     let close: () -> Void
     let consent: () -> Void
     let openSettings: () -> Void
-    let openHerdr: @MainActor () async -> Bool
+    let openTerminal: @MainActor (TerminalApp) async -> Bool
     /// Where notes that could not be saved are shown, right above the composer.
     @ViewBuilder let unsaved: Unsaved
     @State private var reveal = StreamingReveal()
@@ -91,7 +91,7 @@ struct LiveChatColumn<Unsaved: View>: View {
                             Text(LiveChatCopy.empty).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         }
                         ForEach(turns) { turn in
-                            LiveChatTurnView(turn: turn, seconds: seconds(turn.input), reveal: reveal, openHerdr: openHerdr)
+                            LiveChatTurnView(turn: turn, seconds: seconds(turn.input), reveal: reveal, openTerminal: openTerminal)
                                 .id(turn.id).agentAppears()
                         }
                     }
@@ -138,12 +138,12 @@ struct LiveChatTurnView: View {
     let turn: LiveChatTurn
     let seconds: Double
     let reveal: StreamingReveal
-    let openHerdr: @MainActor () async -> Bool
+    let openTerminal: @MainActor (TerminalApp) async -> Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             LiveChatBubble(text: turn.input.text, seconds: seconds, queued: turn.phase == .queued)
-            LiveChatReply(turn: turn, reveal: reveal, openHerdr: openHerdr)
+            LiveChatReply(turn: turn, reveal: reveal, openTerminal: openTerminal)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -196,7 +196,7 @@ private struct LiveChatTrailingShare: Layout {
 private struct LiveChatReply: View {
     let turn: LiveChatTurn
     let reveal: StreamingReveal
-    let openHerdr: @MainActor () async -> Bool
+    let openTerminal: @MainActor (TerminalApp) async -> Bool
 
     var body: some View {
         let segments = AgentReplySegment.segments(of: turn.reply)
@@ -219,7 +219,7 @@ private struct LiveChatReply: View {
         case .thinking(_, let thinking):
             AgentThinkingLine(thinking: thinking, live: turn.isOpen, turnEndedAt: turn.finishedAt)
         case .tools(let calls):
-            AgentToolGroup(calls: calls, live: turn.isOpen, openHerdr: openHerdr)
+            AgentToolGroup(calls: calls, live: turn.isOpen, openTerminal: openTerminal)
         case .text(let index, let text):
             AgentAnswerText(id: AgentAnswerText.revealID(turn: turn.id, block: index), text: text,
                             streaming: turn.isOpen, reveal: reveal)

@@ -102,12 +102,12 @@ let scenarios: [Scenario] = [
     Scenario(name: "permission", turns: [
         pending("esa の記事にある見積もりの条件を教えて。\n\(wikiURL)", ago: 15, sentAgo: 14, blocks: [
             tool("url", .keepURL, wikiURL), tool("read", .readPage, wikiURL, .pageUnavailable(.loginRequired)),
-            tool("ask", .herdrPermission, "mcp__esa__read_post", .running),
+            tool("ask", .terminalPermission(.herdr), "mcp__esa__read_post", .running),
         ]),
     ]),
     Scenario(name: "sources", turns: [
         answered("来週の打ち合わせまでに何を用意する？", ago: 32, blocks: [
-            tool("h1", .herdrRead, "見積もりの前提"), tool("h2", .herdrRead, "打ち合わせメモ"),
+            tool("h1", .terminalRead, "見積もりの前提"), tool("h2", .terminalRead, "打ち合わせメモ"),
             .text("**見積もりと配色案** を用意します。\n\n- 見積もりは火曜までに先方へ送ります。\n- 配色案は背景色を2色に絞って、当日見せます。"),
         ], model: "Herdr（opus）", basis: 722, sources: [
             AgentSource(title: "見積もりの前提", url: URL(string: wikiURL)), AgentSource(title: "打ち合わせメモ", url: nil)
@@ -237,7 +237,7 @@ struct ColumnHarness: View {
     var body: some View {
         LiveChatColumn(state: scenario.state, subtitle: "Claude Code", turns: scenario.turns,
                        seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft,
-                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}, openHerdr: { false }) {
+                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}, openTerminal: { _ in false }) {
             if scenario.unsaved { StandInUnsavedNotes() }
         }
         .environment(\.agentReducedMotion, scenario.reducedMotion ? true : nil)
@@ -343,7 +343,7 @@ struct WindowHarness: View {
 
 _ = NSApplication.shared
 for state in [AgentToolCall.State.done, .failed(nil)] {
-    let reply = AgentReply(blocks: [tool("asked", .herdrPermission, "mcp__esa__read_post", state)])
+    let reply = AgentReply(blocks: [tool("asked", .terminalPermission(.herdr), "mcp__esa__read_post", state)])
     check(AgentReplySegment.segments(of: reply).isEmpty, "a closed request leaves no permission button")
 }
 let settle = 0.6
@@ -402,7 +402,7 @@ struct StagedColumn: View {
     var body: some View {
         LiveChatColumn(state: .ready, subtitle: "Claude Code", turns: stage.turns,
                        seconds: { $0.at.timeIntervalSince(recordingStart) }, draft: $draft,
-                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}, openHerdr: { false }) { EmptyView() }
+                       send: {}, stop: {}, close: {}, consent: {}, openSettings: {}, openTerminal: { _ in false }) { EmptyView() }
             .frame(width: columnSize.width, height: columnSize.height)
     }
 }

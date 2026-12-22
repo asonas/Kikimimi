@@ -9,7 +9,8 @@ struct SummaryPane: View {
     @State private var jevKey = ""
     /// Where `claude` is, looked for when the pane opens and when asked: an app has no shell to search a PATH with.
     @State private var claudeCode = ClaudeCodeLocator.find()
-    @State private var herdr = HerdrLocator.find()
+    /// The terminal apps found on this Mac, which can run the chat beside a recording.
+    @State private var terminals = Self.findTerminals()
     private var sendContents: String { SendContents.phrase(.summary, env.settings.settings) }
     private var chatContents: String { SendContents.phrase(.chat, env.settings.settings) }
     /// The line under the settings names the main things a summary sends; the earlier summary is another recording's.
@@ -73,7 +74,7 @@ struct SummaryPane: View {
         }
         .task {
             claudeCode = ClaudeCodeLocator.find()
-            herdr = HerdrLocator.find()
+            terminals = Self.findTerminals()
             env.summaryCredentials.refresh(); env.jevCredentials.refresh(); await env.chatGPT.refresh()
         }
         .onDisappear { key = ""; jevKey = "" }
@@ -236,41 +237,68 @@ struct SummaryPane: View {
         }
     }
 
-    /// What the Herdr model's menu holds: Claude Code's own model, each alias, or a name typed below the menu.
-    private enum HerdrModelChoice: Hashable {
+    /// What the terminal model's menu holds: Claude Code's own model, each alias, or a name typed below the menu.
+    private enum TerminalModelChoice: Hashable {
         case own, alias(String), other
 
         init(_ stored: String?) {
             guard let stored else { self = .own; return }
-            self = HerdrModel.aliases.contains(stored) ? .alias(stored) : .other
+            self = TerminalModel.aliases.contains(stored) ? .alias(stored) : .other
         }
     }
 
-    private var herdrModelRow: some View {
-        let stored = env.settings.settings.liveChatHerdrModel
-        let choice = HerdrModelChoice(stored)
-        let typedNothingUsable = choice == .other && HerdrModel.argument(stored) == nil
+    private static func findTerminals() -> Set<TerminalApp> {
+        TerminalApp.allCases.reduce(into: []) { found, app in
+            let command = switch app {
+            case .herdr: HerdrLocator.find()
+            }
+            if command != nil { found.insert(app) }
+        }
+    }
+
+    /// Where the chat runs in effect: an app that is not installed leaves it in this one.
+    private var chatHost: LiveChatHost {
+        let host = env.settings.settings.liveChatHost
+        return host.terminal.map(terminals.contains) == false ? .headless : host
+    }
+
+    private var chatHostDescription: String {
+        if let app = chatHost.terminal {
+            return "録音ごとに\(app.name)でClaude Codeを起動します。調査を頼んだ時やアプリがページを読めなかった時に、自分の設定でMCPやウェブ検索などを使います。許可を求められたら\(app.name)のタブで確認してください。回答は書き終わってから届きます。"
+        }
+        if let missing = env.settings.settings.liveChatHost.terminal {
+            return "\(missing.name)が見つからないので、アプリの中で動かします。"
+        }
+        return terminals.isEmpty
+            ? "Herdrを入れると、その端末でも動かせます。"
+            : "端末を選ぶと、録音ごとにその端末でClaude Codeを起動し、やり取りを見たり直接話しかけたりできます。"
+    }
+
+    private func terminalModelRow(_ app: TerminalApp) -> some View {
+        let stored = env.settings.settings.liveChatTerminalModel
+        let choice = TerminalModelChoice(stored)
+        let typedNothingUsable = choice == .other && TerminalModel.argument(stored) == nil
         return VStack(alignment: .leading, spacing: 8) {
-            SettingsRow("Herdrで使うモデル", description: "HerdrのClaude Codeは自分のアカウントで動くので、使えるモデルを自由に選べます。「Claude Codeの既定」は、モデルを指定せずに起動します。変えたモデルは、次の録音か、チャットを切って入れ直した後から使います。") {
-                Picker("Herdrで使うモデル", selection: Binding(
+            SettingsRow("\(app.name)で使うモデル", description: "\(app.name)のClaude Codeは自分のアカウントで動くので、使えるモデルを自由に選べます。「Claude Codeの既定」は、モデルを指定せずに起動します。変えたモデルは、次の録音か、チャットを切って入れ直した後から使います。") {
+                Picker("\(app.name)で使うモデル", selection: Binding(
                     get: { choice },
                     set: { new in
                         switch new {
-                        case .own: env.settings.settings.liveChatHerdrModel = nil
-                        case .alias(let name): env.settings.settings.liveChatHerdrModel = name
+                        case .own: env.settings.settings.liveChatTerminalModel = nil
+                        case .alias(let name): env.settings.settings.liveChatTerminalModel = name
                         // An empty name: the field below is shown, and until it holds one the model is Claude Code's own
-                        case .other: if choice != .other { env.settings.settings.liveChatHerdrModel = "" }
+                        case .other: if choice != .other { env.settings.settings.liveChatTerminalModel = "" }
                         }
                     })) {
-                    Text("Claude Codeの既定").tag(HerdrModelChoice.own)
-                    ForEach(HerdrModel.aliases, id: \.self) { Text($0.capitalized).tag(HerdrModelChoice.alias($0)) }
-                    Text("名前を入力").tag(HerdrModelChoice.other)
+                    Text("Claude Codeの既定").tag(TerminalModelChoice.own)
+                    ForEach(TerminalModel.aliases, id: \.self) { Text($0.capitalized).tag(TerminalModelChoice.alias($0)) }
+                    Text("名前を入力").tag(TerminalModelChoice.other)
                 }
                 .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
             }
             if choice == .other {
                 TextField("claude-opus-5-5 や sonnet[1m] など", text: Binding(
-                    get: { stored ?? "" }, set: { env.settings.settings.liveChatHerdrModel = $0 }))
+                    get: { stored ?? "" }, set: { env.settings.settings.liveChatTerminalModel = $0 }))
                     .labelsHidden().kikimimiField().accessibilityLabel("モデルの名前")
                     .autocorrectionDisabled()
                 if typedNothingUsable {
@@ -304,8 +332,8 @@ struct SummaryPane: View {
                     .labelsHidden().toggleStyle(.switch)
             }
             SettingsDivider()
-            if herdr != nil, settings.liveChatHost == .herdr {
-                herdrModelRow
+            if let app = chatHost.terminal {
+                terminalModelRow(app)
             } else {
                 SettingsRow("Claude Codeのモデル", description: "録音中のチャットは、最初に答えた時のモデルで答え続けます。変えたモデルは、次の録音か、チャットを切って入れ直した後から使います。Haiku、Sonnet、Opusの順に、答えは確かになり、遅く、費用は増えます。") {
                     Picker("Claude Codeのモデル", selection: Binding(
@@ -316,11 +344,9 @@ struct SummaryPane: View {
                 }
             }
             SettingsDivider()
-            SettingsRow("Claude Codeを動かす場所", description: herdr == nil
-                            ? "Herdr（hcコマンド）が見つからないので、アプリの中で動かします。"
-                            : "「Herdrの端末」にすると、録音ごとにHerdrでClaude Codeを起動します。調査を頼んだ時やアプリがページを読めなかった時に、自分の設定でMCPやウェブ検索などを使います。許可を求められたらHerdrのタブで確認してください。回答は書き終わってから届きます。") {
+            SettingsRow("Claude Codeを動かす場所", description: chatHostDescription) {
                 Picker("Claude Codeを動かす場所", selection: Binding(
-                    get: { herdr == nil ? .headless : env.settings.settings.liveChatHost },
+                    get: { chatHost },
                     set: { host in
                         guard host != env.settings.settings.liveChatHost else { return }
                         env.settings.settings.liveChatHost = host
@@ -328,7 +354,11 @@ struct SummaryPane: View {
                         env.liveChat.disconnect()
                     })) {
                     Text("アプリの中").tag(LiveChatHost.headless)
-                    Text("Herdrの端末").tag(LiveChatHost.herdr).disabled(herdr == nil)
+                    ForEach(LiveChatHost.allCases, id: \.self) { host in
+                        if let app = host.terminal {
+                            Text("\(app.name)の端末").tag(host).disabled(!terminals.contains(app))
+                        }
+                    }
                 }
                 .pickerStyle(.menu).labelsHidden().frame(minHeight: 40).fixedSize()
             }

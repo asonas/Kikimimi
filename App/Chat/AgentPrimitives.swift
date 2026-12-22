@@ -34,7 +34,7 @@ enum AgentReplySegment: Identifiable {
             case .text(let text): segments.append(.text(index: index, text))
             case .tool(let call):
                 // A permission request is transient. Its disappearance is not evidence the tool ran or was allowed.
-                if call.kind == .herdrPermission && call.state != .running { continue }
+                if case .terminalPermission = call.kind, call.state != .running { continue }
                 if case .tools(let calls)? = segments.last { segments[segments.count - 1] = .tools(calls + [call]) }
                 else { segments.append(.tools([call])) }
             }
@@ -212,12 +212,12 @@ struct AgentThinkingLine: View {
 struct AgentToolGroup: View {
     let calls: [AgentToolCall]
     let live: Bool
-    let openHerdr: @MainActor () async -> Bool
+    let openTerminal: @MainActor (TerminalApp) async -> Bool
 
     private func summary(_ done: [AgentToolCall]) -> String {
         if done.allSatisfy({ $0.kind == .keepMemo }) { return "メモを保存しました" }
         if done.allSatisfy({ $0.kind == .keepURL }) { return "URLを保存しました" }
-        if done.allSatisfy({ $0.kind == .readPage || $0.kind == .herdrRead }) {
+        if done.allSatisfy({ $0.kind == .readPage || $0.kind == .terminalRead }) {
             return "資料を\(done.count)件読みました"
         }
         return "完了した操作 \(done.count)件"
@@ -233,12 +233,14 @@ struct AgentToolGroup: View {
                     Text(summary(done)).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                 }
             }
-            let asking = calls.contains { $0.kind == .herdrPermission && $0.state == .running }
+            let asking = calls.contains {
+                if case .terminalPermission = $0.kind { $0.state == .running } else { false }
+            }
             ForEach(calls.filter { $0.state != .done }) { call in
-                if call.kind == .herdrPermission {
-                    AgentPermissionRow(tool: AgentToolCall.displayName(call.target), openHerdr: openHerdr).id(call.target)
+                if case .terminalPermission(let app) = call.kind {
+                    AgentPermissionRow(app: app, tool: AgentToolCall.displayName(call.target), openTerminal: openTerminal).id(call.target)
                 } else if case .pageUnavailable(let reason) = call.state {
-                    // Herdr may still recover the page. Don't ask the user to paste it while they can grant access.
+                    // The terminal may still recover the page. Don't ask the user to paste it while they can grant access.
                     if !asking { AgentPageNotice(reason: reason, target: call.target) }
                 } else {
                     AgentToolRow(call: call, live: live)
@@ -249,22 +251,23 @@ struct AgentToolGroup: View {
 }
 
 private struct AgentPermissionRow: View {
+    let app: TerminalApp
     let tool: String
-    let openHerdr: @MainActor () async -> Bool
+    let openTerminal: @MainActor (TerminalApp) async -> Bool
     @State private var opening = false
     @State private var failed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label("Herdr のタブで許可を待っています", systemImage: "hand.raised")
+            Label("\(app.name) のタブで許可を待っています", systemImage: "hand.raised")
                 .kikimimiText(.label)
             Text(tool).kikimimiText(.small).fixedSize(horizontal: false, vertical: true)
-            Button("Herdr で確認する") { opening = true }
+            Button("\(app.name) で確認する") { opening = true }
                 .buttonStyle(KikimimiButtonStyle.compactSecondary)
                 .disabled(opening)
-                .accessibilityHint("タブを開きます。許可するかどうかは Herdr で選べます。")
+                .accessibilityHint("タブを開きます。許可するかどうかは \(app.name) で選べます。")
             if failed {
-                Text("タブを開けませんでした。Herdr で kikimimi-chat を確認してください。")
+                Text("タブを開けませんでした。\(app.name) で kikimimi-chat を確認してください。")
                     .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
             }
         }
@@ -272,7 +275,7 @@ private struct AgentPermissionRow: View {
         .background(KikimimiColor.selected, in: RoundedRectangle(cornerRadius: 8))
         .task(id: opening) {
             guard opening else { return }
-            failed = !(await openHerdr())
+            failed = !(await openTerminal(app))
             opening = false
         }
     }
@@ -328,8 +331,8 @@ private struct AgentToolRow: View {
     private var action: (icon: String, verb: String) {
         switch call.kind {
         case .readPage: ("doc.text", "ページを読む")
-        case .herdrRead: ("doc.text", "Herdr で読む")
-        case .herdrPermission: ("hand.raised", "許可を確認する")
+        case .terminalRead: ("doc.text", "端末で読む")
+        case .terminalPermission: ("hand.raised", "許可を確認する")
         case .keepMemo: ("square.and.pencil", "メモに残す")
         case .keepURL: ("link", "URLを残す")
         case .other(let name): ("wrench.and.screwdriver", AgentToolCall.displayName(name))
@@ -365,7 +368,7 @@ enum AgentTarget {
         case .readPage, .keepURL:
             guard let url = URL(string: target), let host = url.host else { return target }
             return host + (url.path == "/" ? "" : url.path)
-        case .keepMemo, .other, .herdrRead, .herdrPermission:
+        case .keepMemo, .other, .terminalRead, .terminalPermission:
             return target
         }
     }
@@ -481,8 +484,8 @@ struct AgentSourceChips: View {
 enum AgentModelName {
     /// "claude-sonnet-4-5-20250929" as "Sonnet", as the settings name it; an id of no family this knows is shown as it is.
     static func short(_ id: String) -> String {
-        // Herdr's Claude Code is named with the model the user chose or typed, which may be of no family this knows
-        if id.hasPrefix("Herdr") { return id }
+        // A terminal's Claude Code is named with the model the user chose or typed, which may be of no family this knows
+        if TerminalApp.allCases.contains(where: { id.hasPrefix($0.name) }) { return id }
         let lowered = id.lowercased()
         return ["opus", "sonnet", "haiku"].first { lowered.contains($0) }?.capitalized ?? id
     }

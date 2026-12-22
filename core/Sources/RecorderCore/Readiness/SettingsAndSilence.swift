@@ -58,14 +58,15 @@ public struct Settings: Sendable, Equatable, Codable {
     public var liveChatModel = ClaudeCodeModel.sonnet
     /// Where the Claude Code that answers the chat runs.
     public var liveChatHost = LiveChatHost.headless
-    /// The model of the Claude Code in Herdr's terminal, as the user chose or typed it. See `HerdrModel`.
-    public var liveChatHerdrModel: String?
+    /// The model of the Claude Code in Herdr's terminal, as the user chose or typed it. See `TerminalModel`.
+    public var liveChatTerminalModel: String?
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
         case referenceReader
-        case liveChat, liveChatConsent, liveChatModel, liveChatHost, liveChatHerdrModel
+        case liveChat, liveChatConsent, liveChatModel, liveChatHost
+        case liveChatTerminalModel = "liveChatHerdrModel"
         case legacyModelVariant = "modelVariant"
     }
     /// Read only, to derive the live model from a blob written before per-role models.
@@ -106,7 +107,7 @@ public struct Settings: Sendable, Equatable, Codable {
         liveChatConsent = try c.decodeIfPresent(Bool.self, forKey: .liveChatConsent) ?? false
         liveChatModel = (try? c.decodeIfPresent(ClaudeCodeModel.self, forKey: .liveChatModel)) ?? .sonnet
         liveChatHost = (try? c.decodeIfPresent(LiveChatHost.self, forKey: .liveChatHost)) ?? .headless
-        liveChatHerdrModel = try? c.decodeIfPresent(String.self, forKey: .liveChatHerdrModel)
+        liveChatTerminalModel = try? c.decodeIfPresent(String.self, forKey: .liveChatTerminalModel)
     }
 }
 

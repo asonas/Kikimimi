@@ -85,7 +85,7 @@ private func note(_ seconds: Double, _ kind: SessionNote.Kind) -> SessionNote {
     let message = LiveChatPrompt.message(LiveChatDelta(), input: input, pages: pages, snapshot: snapshot)
     #expect(message.contains("取得しない設定です</ページ>"))
     #expect(!message.contains("読めませんでした"))
-    #expect(HerdrChatPrompt.opening(file: "001.md").contains("「取得しない設定です」のURLは、この場合も取得しません"))
+    #expect(TerminalChatPrompt.opening(file: "001.md").contains("「取得しない設定です」のURLは、この場合も取得しません"))
 }
 
 @Test func nothingInsideABlockCanCloseItOrPoseAsTheInput() {

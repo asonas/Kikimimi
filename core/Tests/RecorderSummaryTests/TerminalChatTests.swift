@@ -3,9 +3,10 @@ import RecorderCore
 import Testing
 @testable import RecorderSummary
 
-/// Stands in for herdr-core and the Claude Code in its terminal: records what it is asked, and answers each message
+/// Stands in for the terminal app and the Claude Code in its terminal: records what it is asked, and answers each message
 /// the way the test says, by writing the reply's file or not, and by what the terminal then looks like.
-private final class FakeHerdr: HerdrControl, @unchecked Sendable {
+private final class FakeTerminal: TerminalControl, @unchecked Sendable {
+    let app: TerminalApp
     enum Answer {
         /// The turn ends with this in the reply's file.
         case writes(String)
@@ -22,7 +23,7 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
     private let lock = NSLock()
     private let folder: URL
     private var answers: [Answer]
-    private var current: HerdrTerminal?
+    private var current: TerminalState?
     private var asksTrust: Bool
     private let trustScreen: String
     private let reportsTrust: Bool
@@ -36,9 +37,9 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
     private(set) var launches: [[String]] = []
     private(set) var sent: [String] = []
 
-    init(folder: URL, answers: [Answer], asksTrust: Bool = false, trustScreen: String = noFirstScreen, reportsTrust: Bool = true,
+    init(app: TerminalApp, folder: URL, answers: [Answer], asksTrust: Bool = false, trustScreen: String = noFirstScreen, reportsTrust: Bool = true,
          dropsKeys: Int = 0) {
-        self.folder = folder; self.answers = answers; self.asksTrust = asksTrust
+        self.app = app; self.folder = folder; self.answers = answers; self.asksTrust = asksTrust
         self.trustScreen = trustScreen; self.reportsTrust = reportsTrust; self.dropsKeys = dropsKeys
     }
 
@@ -55,15 +56,15 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
         switch answers.isEmpty ? .hangs : answers.removeFirst() {
         case .writes(let text):
             try? Data(text.utf8).write(to: folder.appendingPathComponent("outbox/\(name)"))
-            current = HerdrTerminal(status: "done", turn: turn)
+            current = TerminalState(status: "done", turn: turn)
         case .writesNothing:
-            current = HerdrTerminal(status: "done", turn: turn)
+            current = TerminalState(status: "done", turn: turn)
         case .blocks(let what):
-            current = HerdrTerminal(status: "blocked", message: what, turn: turn - 1)
+            current = TerminalState(status: "blocked", message: what, turn: turn - 1)
         case .hangs:
-            current = HerdrTerminal(status: "working", turn: turn - 1)
+            current = TerminalState(status: "working", turn: turn - 1)
         case .asksThenWrites(let what, let looks, let text):
-            current = HerdrTerminal(status: "blocked", message: what, turn: turn - 1)
+            current = TerminalState(status: "blocked", message: what, turn: turn - 1)
             afterAsking = (text, looks, name)
         }
     }
@@ -73,9 +74,9 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
             calls.append("run")
             launches.append(argv)
             if asksTrust {
-                current = reportsTrust ? HerdrTerminal(status: "blocked", message: "trust this folder", turn: 0) : HerdrTerminal()
+                current = reportsTrust ? TerminalState(status: "blocked", message: "trust this folder", turn: 0) : TerminalState()
             } else {
-                current = HerdrTerminal()
+                current = TerminalState()
                 take(argv.last ?? "")
             }
         }
@@ -89,7 +90,7 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
         }
     }
 
-    func terminal(_ name: String) async throws -> HerdrTerminal? {
+    func terminal(_ name: String) async throws -> TerminalState? {
         lock.withLock {
             let seen = current
             if let asking = afterAsking {
@@ -98,12 +99,12 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
                 } else {
                     afterAsking = nil
                     try? Data(asking.text.utf8).write(to: folder.appendingPathComponent("outbox/\(asking.file)"))
-                    current = HerdrTerminal(status: "done", turn: (current?.turn ?? 0) + 1)
+                    current = TerminalState(status: "done", turn: (current?.turn ?? 0) + 1)
                 }
             }
             if let instruction = afterTrust {
                 afterTrust = nil
-                current = HerdrTerminal()
+                current = TerminalState()
                 take(instruction)
             }
             return seen
@@ -130,7 +131,7 @@ private final class FakeHerdr: HerdrControl, @unchecked Sendable {
     func interrupt(_ name: String) async {
         lock.withLock {
             calls.append("interrupt")
-            if let terminal = current { current = HerdrTerminal(status: "idle", turn: terminal.turn + 1) }
+            if let terminal = current { current = TerminalState(status: "idle", turn: terminal.turn + 1) }
         }
     }
 
@@ -173,15 +174,16 @@ private func events(_ stream: AsyncThrowingStream<AgentEvent, any Error>) async 
 
 private struct Setup {
     let folder: URL
-    let herdr: FakeHerdr
-    let chat: HerdrChat
+    let terminal: FakeTerminal
+    let chat: TerminalChat
 
-    init(_ answers: [FakeHerdr.Answer], asksTrust: Bool = false, trustScreen: String = noFirstScreen, reportsTrust: Bool = true,
-         dropsKeys: Int = 0, turnTimeout: Duration = .seconds(5), model: String? = "sonnet") {
+    init(_ answers: [FakeTerminal.Answer], asksTrust: Bool = false, trustScreen: String = noFirstScreen, reportsTrust: Bool = true,
+         dropsKeys: Int = 0, turnTimeout: Duration = .seconds(5), model: String? = "sonnet",
+         app: TerminalApp = .herdr) {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("herdr-chat-\(UUID().uuidString)")
-        herdr = FakeHerdr(folder: folder, answers: answers, asksTrust: asksTrust, trustScreen: trustScreen, reportsTrust: reportsTrust,
+        terminal = FakeTerminal(app: app, folder: folder, answers: answers, asksTrust: asksTrust, trustScreen: trustScreen, reportsTrust: reportsTrust,
                           dropsKeys: dropsKeys)
-        chat = HerdrChat(model: model, claude: URL(fileURLWithPath: "/usr/local/bin/claude"), control: herdr, folder: folder,
+        chat = TerminalChat(model: model, claude: URL(fileURLWithPath: "/usr/local/bin/claude"), control: terminal, folder: folder,
                          pages: nil, turnTimeout: turnTimeout, poll: .milliseconds(5), trustSettle: .milliseconds(1),
                          trustRetry: .milliseconds(20), trustWait: .milliseconds(200))
     }
@@ -194,12 +196,12 @@ private struct Setup {
 private let kept = "金曜です。[00:00:10]\n\n\(LiveChatReplyTail.heading)\n\(LiveChatReplyTail.keep)\n"
 private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveChatReplyTail.skip)\n"
 
-@Suite struct HerdrChatTests {
+@Suite struct TerminalChatTests {
     @Test func theFirstMessageStartsClaudeCodeInATerminalAndTheReplyIsReadFromItsFile() async throws {
         let setup = Setup([.writes(kept)])
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got == [.text("金曜です。[00:00:10]"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: true))])
-        let argv = try #require(setup.herdr.started.first)
+        let argv = try #require(setup.terminal.started.first)
         #expect(argv.dropLast() == ["/usr/local/bin/claude", "--model", "sonnet", "--permission-mode", "acceptEdits"])
         #expect(argv.last?.hasPrefix(LiveChatPrompt.system) == true)
         #expect(argv.last?.contains("inbox/001.md") == true)
@@ -207,7 +209,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         #expect(setup.inbox("001.md").contains("締め切りは？"))
         // A terminal a crashed app left under the same name is ended before the new one starts, and the new one is
         // shown in Herdr
-        #expect(setup.herdr.log == ["end", "run", "show"])
+        #expect(setup.terminal.log == ["end", "run", "show"])
         await setup.chat.shutdown()
     }
 
@@ -216,8 +218,8 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         let got = try await events(setup.chat.reply(to: message("誰が言った？", lines: [first, second])))
         #expect(got == [.text("相手です。"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: false))])
-        #expect(setup.herdr.started.count == 1)
-        #expect(setup.herdr.messages == [HerdrChatPrompt.next(file: "002.md")])
+        #expect(setup.terminal.started.count == 1)
+        #expect(setup.terminal.messages == [TerminalChatPrompt.next(file: "002.md")])
         #expect(setup.inbox("002.md").contains("わかりました。"))
         #expect(!setup.inbox("002.md").contains("金曜までにお願いします。"))
         await setup.chat.shutdown()
@@ -227,7 +229,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)], asksTrust: true)
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got.first == .text("金曜です。[00:00:10]"))
-        #expect(setup.herdr.log == ["end", "run", "show", "press down enter"])
+        #expect(setup.terminal.log == ["end", "run", "show", "press down enter"])
         await setup.chat.shutdown()
     }
 
@@ -236,16 +238,16 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)], asksTrust: true, dropsKeys: 1)
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got.first == .text("金曜です。[00:00:10]"))
-        #expect(setup.herdr.log == ["end", "run", "show", "press down enter", "press down enter"])
+        #expect(setup.terminal.log == ["end", "run", "show", "press down enter", "press down enter"])
         await setup.chat.shutdown()
     }
 
     @Test func anAnswerLostEveryTimeLeavesTheQuestionToThePerson() async throws {
         let setup = Setup([.writes(kept)], asksTrust: true, dropsKeys: 9)
-        await #expect(throws: HerdrChatError.blocked("trust this folder")) {
+        await #expect(throws: TerminalChatError.blocked(.herdr, "trust this folder")) {
             _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         }
-        #expect(setup.herdr.log.filter { $0.hasPrefix("press") }.count == 3)
+        #expect(setup.terminal.log.filter { $0.hasPrefix("press") }.count == 3)
         await setup.chat.shutdown()
     }
 
@@ -253,7 +255,7 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)], asksTrust: true, trustScreen: yesFirstScreen)
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got.first == .text("金曜です。[00:00:10]"))
-        #expect(setup.herdr.log == ["end", "run", "show", "press enter"])
+        #expect(setup.terminal.log == ["end", "run", "show", "press enter"])
         await setup.chat.shutdown()
     }
 
@@ -261,33 +263,33 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)], asksTrust: true, reportsTrust: false)
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got.first == .text("金曜です。[00:00:10]"))
-        #expect(setup.herdr.log == ["end", "run", "show", "press down enter"])
+        #expect(setup.terminal.log == ["end", "run", "show", "press down enter"])
         await setup.chat.shutdown()
     }
 
     @Test func aQuestionTheScreenDoesNotShowIsLeftToThePerson() async throws {
         let setup = Setup([.writes(kept)], asksTrust: true, trustScreen: "Is this a folder you trust?\n  (y/n)")
-        await #expect(throws: HerdrChatError.blocked("trust this folder")) {
+        await #expect(throws: TerminalChatError.blocked(.herdr, "trust this folder")) {
             _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         }
-        #expect(!setup.herdr.log.contains { $0.hasPrefix("press") })
+        #expect(!setup.terminal.log.contains { $0.hasPrefix("press") })
         await setup.chat.shutdown()
     }
 
     @Test func trustQuestionKeysFollowTheChosenLine() {
-        #expect(HerdrTrustQuestion.keys(on: noFirstScreen) == ["down", "enter"])
-        #expect(HerdrTrustQuestion.keys(on: yesFirstScreen) == ["enter"])
-        #expect(HerdrTrustQuestion.keys(on: "   1. Yes, proceed\n ❯ 2. No, exit\n trust") == ["up", "enter"])
-        #expect(HerdrTrustQuestion.keys(on: "❯ Yes, allow Bash\n  No, and tell Claude what to do") == nil)
-        #expect(HerdrTrustQuestion.keys(on: "> ") == nil)
+        #expect(FolderTrustQuestion.keys(on: noFirstScreen) == ["down", "enter"])
+        #expect(FolderTrustQuestion.keys(on: yesFirstScreen) == ["enter"])
+        #expect(FolderTrustQuestion.keys(on: "   1. Yes, proceed\n ❯ 2. No, exit\n trust") == ["up", "enter"])
+        #expect(FolderTrustQuestion.keys(on: "❯ Yes, allow Bash\n  No, and tell Claude what to do") == nil)
+        #expect(FolderTrustQuestion.keys(on: "> ") == nil)
     }
 
     /// A tool Claude Code asks to use is the person's to allow in Herdr: the reply says so and waits for them.
     @Test func aQuestionInTheTerminalIsShownAndTheReplyWaitsForThePerson() async throws {
         let setup = Setup([.asksThenWrites("mcp__esa__read_post", looks: 3, kept)])
         let got = try await events(setup.chat.reply(to: message("この記事は？", lines: [first])))
-        let row = AgentToolCall(id: "herdr-ask-0", kind: .herdrPermission, target: "mcp__esa__read_post")
-        #expect(got.prefix(2) == [.toolStarted(row), .toolEnded(id: "herdr-ask-0", failure: nil)])
+        let row = AgentToolCall(id: "terminal-ask-0", kind: .terminalPermission(.herdr), target: "mcp__esa__read_post")
+        #expect(got.prefix(2) == [.toolStarted(row), .toolEnded(id: "terminal-ask-0", failure: nil)])
         #expect(got.contains(.text("金曜です。[00:00:10]")))
         await setup.chat.shutdown()
     }
@@ -303,12 +305,12 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
             メモとして残す
             """)], asksTrust: true)
         let got = try await events(setup.chat.reply(to: message("この記事の締め切りは？", lines: [first])))
-        let row = AgentToolCall(id: "herdr-ask-0", kind: .herdrPermission, target: "mcp__esa__read_post")
+        let row = AgentToolCall(id: "terminal-ask-0", kind: .terminalPermission(.herdr), target: "mcp__esa__read_post")
         #expect(got == [.toolStarted(row), .toolEnded(id: row.id, failure: nil),
                         .source(AgentSource(title: "予定", url: URL(string: "https://example.org/posts/1"))),
                         .text("金曜です。"), .finished(AgentTurnEnd(model: "Herdr（sonnet）", keepsInput: true))])
-        #expect(setup.herdr.log.filter { $0.hasPrefix("press") } == ["press down enter"])
-        #expect(setup.herdr.started.first?.last?.contains(HerdrReply.instructions) == true)
+        #expect(setup.terminal.log.filter { $0.hasPrefix("press") } == ["press down enter"])
+        #expect(setup.terminal.started.first?.last?.contains(TerminalReply.instructions) == true)
         await setup.chat.shutdown()
     }
 
@@ -316,25 +318,25 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let tool = "mcp__trusted_docs__read"
         let setup = Setup([.asksThenWrites(tool, looks: 1, skipped)])
         let got = try await events(setup.chat.reply(to: message("この記事は？", lines: [first])))
-        #expect(got.first == .toolStarted(AgentToolCall(id: "herdr-ask-0", kind: .herdrPermission, target: tool)))
-        #expect(!setup.herdr.log.contains { $0.hasPrefix("press") })
+        #expect(got.first == .toolStarted(AgentToolCall(id: "terminal-ask-0", kind: .terminalPermission(.herdr), target: tool)))
+        #expect(!setup.terminal.log.contains { $0.hasPrefix("press") })
         await setup.chat.shutdown()
     }
 
     @Test func aTerminalThatWaitsOnThePersonTooLongFailsTheReplyAndSaysWhy() async throws {
         let setup = Setup([.blocks("Bash")], turnTimeout: .milliseconds(200))
         var got: [AgentEvent] = []
-        await #expect(throws: HerdrChatError.blocked("Bash")) {
+        await #expect(throws: TerminalChatError.blocked(.herdr, "Bash")) {
             for try await event in setup.chat.reply(to: message("締め切りは？", lines: [first])) { got.append(event) }
         }
-        #expect(got.last == .toolEnded(id: "herdr-ask-0", failure: "時間内に答えがありませんでした"))
-        #expect(!setup.herdr.log.contains { $0.hasPrefix("press") })
+        #expect(got.last == .toolEnded(id: "terminal-ask-0", failure: "時間内に答えがありませんでした"))
+        #expect(!setup.terminal.log.contains { $0.hasPrefix("press") })
         await setup.chat.shutdown()
     }
 
     @Test func aTurnThatWritesNoReplyFails() async throws {
         let setup = Setup([.writesNothing])
-        await #expect(throws: HerdrChatError.noAnswer) {
+        await #expect(throws: TerminalChatError.noAnswer(.herdr)) {
             _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         }
         await setup.chat.shutdown()
@@ -342,12 +344,12 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
 
     @Test func aReplyThatTakesTooLongIsInterruptedAndTheNextMessageGivesEverythingAgain() async throws {
         let setup = Setup([.hangs, .writes(skipped)], turnTimeout: .milliseconds(60))
-        await #expect(throws: HerdrChatError.timedOut) {
+        await #expect(throws: TerminalChatError.timedOut(.herdr)) {
             _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         }
-        #expect(setup.herdr.log.last == "interrupt")
+        #expect(setup.terminal.log.last == "interrupt")
         _ = try await events(setup.chat.reply(to: message("誰が言った？", lines: [first, second])))
-        #expect(setup.herdr.started.count == 1)
+        #expect(setup.terminal.started.count == 1)
         #expect(setup.inbox("002.md").contains("金曜までにお願いします。"))
         await setup.chat.shutdown()
     }
@@ -356,20 +358,20 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.hangs])
         let stream = setup.chat.reply(to: message("締め切りは？", lines: [first]))
         let reading = Task { try await events(stream) }
-        while !setup.herdr.log.contains("run") { try await Task.sleep(for: .milliseconds(5)) }
+        while !setup.terminal.log.contains("run") { try await Task.sleep(for: .milliseconds(5)) }
         reading.cancel()
         _ = await reading.result
-        while !setup.herdr.log.contains("interrupt") { try await Task.sleep(for: .milliseconds(5)) }
+        while !setup.terminal.log.contains("interrupt") { try await Task.sleep(for: .milliseconds(5)) }
         await setup.chat.shutdown()
     }
 
-    @Test func aTerminalClosedInHerdrIsStartedAgainAndGivenEverything() async throws {
+    @Test func aTerminalThePersonClosedIsStartedAgainAndGivenEverything() async throws {
         let setup = Setup([.writes(kept), .writes(skipped)])
         _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
-        setup.herdr.closeTerminal()
+        setup.terminal.closeTerminal()
         _ = try await events(setup.chat.reply(to: message("誰が言った？", lines: [first, second])))
-        #expect(setup.herdr.started.count == 2)
-        #expect(setup.herdr.started.last?.last?.contains("inbox/001.md") == true)
+        #expect(setup.terminal.started.count == 2)
+        #expect(setup.terminal.started.last?.last?.contains("inbox/001.md") == true)
         #expect(setup.inbox("001.md").contains("金曜までにお願いします。"))
         #expect(setup.inbox("001.md").contains("誰が言った？"))
         await setup.chat.shutdown()
@@ -379,9 +381,9 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)])
         _ = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         await setup.chat.shutdown()
-        #expect(setup.herdr.log.last == "end")
+        #expect(setup.terminal.log.last == "end")
         #expect(!FileManager.default.fileExists(atPath: setup.folder.path))
-        await #expect(throws: HerdrChatError.ended) {
+        await #expect(throws: TerminalChatError.ended(.herdr)) {
             _ = try await events(setup.chat.reply(to: message("もう一度", lines: [first])))
         }
     }
@@ -390,18 +392,18 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
         let setup = Setup([.writes(kept)], model: nil)
         let got = try await events(setup.chat.reply(to: message("締め切りは？", lines: [first])))
         #expect(got.last == .finished(AgentTurnEnd(model: "Herdr", keepsInput: true)))
-        #expect(setup.herdr.started.first?.dropLast() == ["/usr/local/bin/claude", "--permission-mode", "acceptEdits"])
+        #expect(setup.terminal.started.first?.dropLast() == ["/usr/local/bin/claude", "--permission-mode", "acceptEdits"])
         await setup.chat.shutdown()
     }
 
     @Test(arguments: [("fable", "fable"), (" claude-opus-5-5 ", "claude-opus-5-5"), ("sonnet[1m]", "sonnet[1m]")])
     func aModelsNameBecomesTheArgument(stored: String, argument: String) {
-        #expect(HerdrModel.argument(stored) == argument)
+        #expect(TerminalModel.argument(stored) == argument)
     }
 
     @Test(arguments: [nil, "", "  ", "--dangerously-skip-permissions", "opus --resume", "opus\n--x", String(repeating: "a", count: 81)])
     func whatIsNotAModelsNameNamesNothing(stored: String?) {
-        #expect(HerdrModel.argument(stored) == nil)
+        #expect(TerminalModel.argument(stored) == nil)
     }
 
     /// herdr-app is given the terminal's address, which `hc get` says.
@@ -412,21 +414,21 @@ private let skipped = "相手です。\n\n\(LiveChatReplyTail.heading)\n\(LiveCh
 
     @Test func whatHcSaysOfATerminalIsRead() {
         let live = Data(#"{"address":"t1","state":"live","status":{"app":"claude-code","kind":"permission","msg":"trust this folder","state":"blocked"},"turn":2}"#.utf8)
-        #expect(HerdrCLI.terminal(from: live) == HerdrTerminal(isLive: true, status: "blocked", message: "trust this folder", turn: 2))
+        #expect(HerdrCLI.terminal(from: live) == TerminalState(isLive: true, status: "blocked", message: "trust this folder", turn: 2))
         let booting = Data(#"{"address":"t1","state":"live","status":null,"turn":0}"#.utf8)
-        #expect(HerdrCLI.terminal(from: booting) == HerdrTerminal())
+        #expect(HerdrCLI.terminal(from: booting) == TerminalState())
         #expect(HerdrCLI.terminal(from: Data(#"{"error":{"kind":"not_found"}}"#.utf8)) == nil)
     }
 
     @Test func aSettingsBlobFromBeforeTheChoiceRunsTheChatInTheApp() throws {
         var settings = Settings()
         #expect(settings.liveChatHost == .headless)
-        #expect(settings.liveChatHerdrModel == nil)
+        #expect(settings.liveChatTerminalModel == nil)
         settings.liveChatHost = .herdr
-        settings.liveChatHerdrModel = "fable"
+        settings.liveChatTerminalModel = "fable"
         let read = try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(settings))
         #expect(read.liveChatHost == .herdr)
-        #expect(read.liveChatHerdrModel == "fable")
+        #expect(read.liveChatTerminalModel == "fable")
     }
 
     @Test func aPendingChatOpensTheTerminalsTabWithoutAnswering() {

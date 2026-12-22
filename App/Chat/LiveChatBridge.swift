@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import RecorderCore
 import RecorderSummary
 
@@ -53,19 +53,41 @@ private struct CurrentPageReader: ReferenceReading {
         else { return nil }
         let settings = env.settings.settings
         let pages = CurrentPageReader { [weak self] in self?.pageReader() }
-        // Herdr that is not installed leaves the chat as it was without it, so the choice never takes the chat away
-        if settings.liveChatHost == .herdr, let hc = HerdrLocator.find() {
-            let control = HerdrCLI(executable: hc, window: HerdrLocator.findWindow())
-            return HerdrChat(model: HerdrModel.argument(settings.liveChatHerdrModel), claude: claude, control: control,
-                             folder: Self.herdrFolder, pages: pages)
+        // A terminal app that is not installed leaves the chat as it was without it, so the choice never takes the chat away
+        if let app = settings.liveChatHost.terminal, let control = Self.control(of: app) {
+            return TerminalChat(model: TerminalModel.argument(settings.liveChatTerminalModel), claude: claude, control: control,
+                                folder: Self.folder(of: app), pages: pages)
         }
         return ClaudeCodeChat(model: settings.liveChatModel, executable: claude, pages: pages)
     }
 
-    /// Where the messages to Herdr's Claude Code and its replies are, while a chat runs. Apart from the recordings, so
-    /// the terminal's folder holds nothing but them.
-    static let herdrFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Kikimimi/HerdrChat", isDirectory: true)
+    private static func control(of app: TerminalApp) -> (any TerminalControl)? {
+        switch app {
+        case .herdr: HerdrLocator.find().map { HerdrCLI(executable: $0, window: HerdrLocator.findWindow()) }
+        }
+    }
+
+    /// Where the messages to the terminal's Claude Code and its replies are, while a chat runs. Apart from the
+    /// recordings, so the terminal's folder holds nothing but them.
+    private static func folder(of app: TerminalApp) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Kikimimi/\(app.name)Chat", isDirectory: true)
+    }
+
+    /// Brings the tab where Claude Code waits for the person to the front. False when there is none any more.
+    static func openTerminal(_ app: TerminalApp) async -> Bool {
+        let shown: Bool
+        let bundleID: String
+        switch app {
+        case .herdr:
+            guard let hc = HerdrLocator.find(), let window = HerdrLocator.findWindow() else { return false }
+            shown = await HerdrCLI(executable: hc, window: window).focusPendingChat()
+            bundleID = "dev.herdr.app"
+        }
+        guard shown, !Task.isCancelled,
+              let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return false }
+        return running.isActive || running.activate(options: [])
+    }
 
     private func pageReader() -> (any ReferenceReading)? {
         guard let env = environment, env.settings.settings.fetchReferenceURLs else { return nil }

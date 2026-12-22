@@ -24,7 +24,7 @@ public struct LiveChatInput: Sendable, Equatable, Codable, Identifiable {
     }
 }
 
-/// A page the app supplied or a document Herdr's agent reported reading. A local note need not have a public link.
+/// A page the app supplied or a document the terminal's agent reported reading. A local note need not have a public link.
 public struct AgentSource: Sendable, Equatable {
     public let title: String
     public let url: URL?
@@ -75,7 +75,7 @@ public struct AgentReply: Sendable, Equatable {
         case .source(let source):
             guard !sources.contains(where: { source.url != nil ? $0.url == source.url : $0 == source }) else { return }
             sources.append(source)
-            let step = AgentBlock.tool(AgentToolCall(id: "herdr-source-\(sources.count)", kind: .herdrRead,
+            let step = AgentBlock.tool(AgentToolCall(id: "terminal-source-\(sources.count)", kind: .terminalRead,
                                                      target: source.title, state: .done))
             // A failed GET can be followed by a successful read through MCP. Keep one outcome for that URL.
             if let url = source.url, let index = blocks.firstIndex(where: {
@@ -162,7 +162,7 @@ public struct AgentToolCall: Sendable, Equatable, Identifiable {
         /// The app read the page of a link in the input before sending it.
         case readPage
         /// A document read by the terminal's agent, or a request for the person to review in its tab.
-        case herdrRead, herdrPermission
+        case terminalRead, terminalPermission(TerminalApp)
         /// The app kept the input as a memo of the recording.
         case keepMemo
         /// The app kept a link in the input as a URL of the recording.

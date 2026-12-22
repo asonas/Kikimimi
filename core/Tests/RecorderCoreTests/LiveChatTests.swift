@@ -431,7 +431,7 @@ enum LiveChatBreakdown: CaseIterable, Sendable {
     await rig.chat.settle()
     let turn = rig.turn(0)
     #expect(turn.reply.sources == [read])
-    #expect(steps(turn).filter { $0.kind == .herdrRead }.map(\.target) == ["仕様書"])
+    #expect(steps(turn).filter { $0.kind == .terminalRead }.map(\.target) == ["仕様書"])
     #expect(steps(turn).filter { $0.kind == .readPage }.map(\.target) == [gone.absoluteString])
     #expect(rig.notes.urls == [spec, gone])
     #expect(rig.notes.memos.isEmpty)

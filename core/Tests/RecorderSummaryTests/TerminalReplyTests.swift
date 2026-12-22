@@ -3,9 +3,9 @@ import RecorderCore
 import Testing
 @testable import RecorderSummary
 
-@Suite struct HerdrReplyTests {
+@Suite struct TerminalReplyTests {
     @Test func onlyTheAnswerIsVisibleAndEachSourceAppearsOnceInReadingOrder() {
-        let reply = HerdrReply("""
+        let reply = TerminalReply("""
             来週の金曜です。
 
             - 担当は田中さんです。
@@ -30,25 +30,25 @@ import Testing
     }
 
     @Test func eitherSectionCanBeMissingOrComeFirst() {
-        let old = HerdrReply("回答\n\n## 入力の扱い\n- **メモとして残す**。")
+        let old = TerminalReply("回答\n\n## 入力の扱い\n- **メモとして残す**。")
         #expect(old.answer == "回答")
         #expect(old.keepsInput)
         #expect(old.sources.isEmpty)
 
         let sources = "  ## 読んだ資料  \r\n{\"title\":\"ノート\",\"url\":null}"
-        let alone = HerdrReply("回答\r\n\(sources)\r\nメモとして残す")
+        let alone = TerminalReply("回答\r\n\(sources)\r\nメモとして残す")
         #expect(alone.answer == "回答")
         #expect(!alone.keepsInput)
         #expect(alone.sources == [AgentSource(title: "ノート", url: nil)])
 
-        let reversed = HerdrReply("回答\r\n## 入力の扱い\r\n残さない\r\n\(sources)")
+        let reversed = TerminalReply("回答\r\n## 入力の扱い\r\n残さない\r\n\(sources)")
         #expect(reversed.answer == "回答")
         #expect(!reversed.keepsInput)
         #expect(reversed.sources == alone.sources)
     }
 
     @Test func badLinesAndUnsafeLinksAreDroppedWithoutLosingTheNextSource() {
-        let reply = HerdrReply("""
+        let reply = TerminalReply("""
             回答
             ## 読んだ資料
             - 不明
@@ -75,7 +75,7 @@ import Testing
 
     @Test func theLimitCountsDistinctValidSourcesAndDoesNotLoseTheMemoDecision() {
         let lines = (0...ChatURLs.limit).map { "{\"title\":\"資料\($0)\",\"url\":null}" }.joined(separator: "\n")
-        let reply = HerdrReply("回答\n## 読んだ資料\n不正\n\(lines)\n## 入力の扱い\nメモとして残す")
+        let reply = TerminalReply("回答\n## 読んだ資料\n不正\n\(lines)\n## 入力の扱い\nメモとして残す")
         #expect(reply.sources.map(\.title) == (0..<ChatURLs.limit).map { "資料\($0)" })
         #expect(reply.keepsInput)
     }

@@ -203,18 +203,10 @@ private struct MiniChat: View {
             send: { chat.send() }, stop: { chat.stop() }, close: close,
             consent: { env.settings.settings.liveChatConsent = true },
             openSettings: { openSettings(.summary) },
-            openHerdr: Self.openHerdr
+            openTerminal: LiveChatBridge.openTerminal
         ) {
             NoteProblems(env: env, ref: ref)
         }
-    }
-
-    private static func openHerdr() async -> Bool {
-        guard let hc = HerdrLocator.find(), let window = HerdrLocator.findWindow(),
-              await HerdrCLI(executable: hc, window: window).focusPendingChat(), !Task.isCancelled,
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "dev.herdr.app").first
-        else { return false }
-        return app.isActive || app.activate(options: [])
     }
 }
 
