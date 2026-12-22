@@ -41,6 +41,16 @@ struct AgendaTests {
         #expect(after.rows.first?.session?.state == .transcribed)
     }
 
+    @Test func adHocRecordingNeedsNoCalendarAndUsesItsActualStartForTheName() {
+        let ref = take(1, at: now).ref
+        let live = SessionListing.recording(ref, startedAt: now, title: "")
+        let agenda = Agenda(events: [], sessions: [live])
+        #expect(agenda.rows.map(\.id) == [.session(ref.id)])
+        #expect(agenda.rows.first?.start == now)
+        #expect(agenda.rows.first?.title == FolderNamer.untitled(startedAt: now, timeZone: .current))
+        #expect(agenda.menuRows(day: now, now: now, calendar: calendar, active: ref.id, expanded: nil) == agenda.rows)
+    }
+
     @Test func recurrencesAndMultipleTakesAreNeverCollapsed() {
         let first = event("one", now)
         let next = event("two", calendar.date(byAdding: .day, value: 7, to: now)!)
@@ -122,10 +132,33 @@ struct AgendaTests {
         let soon = event("early", now.addingTimeInterval(120))
         let newest = take(1, at: now, for: soon)
         let previous = take(2, at: now.addingTimeInterval(-600))
+        let live = SessionListing.recording(newest.ref, startedAt: now, title: soon.title)
+        let links = [live.id: soon.id]
+        let recording = Agenda(events: [soon], sessions: [previous, live], links: links)
+        let during = recording.menuRows(day: now, now: now, calendar: calendar, active: live.id, expanded: nil)
+        #expect(during.map(\.id) == [.session(previous.id), .event(soon.id)])
+        #expect(during.last?.session == live)
+        #expect(during.last?.start == soon.start)
+        let revoked = Agenda(events: [], sessions: [previous, live], links: links)
+        #expect(revoked.rows.map(\.id) == [.session(previous.id), .session(live.id)])
+        #expect(revoked.rows.last?.start == now)
         let agenda = Agenda(events: [soon], sessions: [previous, newest])
         let menu = agenda.menuRows(day: now, now: now, calendar: calendar, active: nil, expanded: nil)
         #expect(menu.map(\.id) == [.event(soon.id)])
         #expect(menu.first?.session == newest)
+        #expect(menu.first?.start == soon.start)
+    }
+
+    @Test func midnightClockChangeKeepsDayAndWeekBoundariesStable() {
+        var local = calendar
+        local.timeZone = TimeZone(identifier: "America/Santiago")!
+        let monday = local.date(from: .init(year: 2026, month: 8, day: 31))!
+        let sunday = local.date(from: .init(year: 2026, month: 9, day: 6, hour: 12))!
+        let days = Agenda.week(of: sunday, calendar: local)
+        #expect(days == Agenda.week(of: monday, calendar: local))
+        #expect(days.first == monday)
+        #expect(days.last == local.startOfDay(for: sunday))
+        #expect(Agenda.browseRange(around: sunday, calendar: local) == Agenda.browseRange(around: monday, calendar: local))
     }
 
     @Test func localWeeksAndOvernightEventsRespectDaylightSaving() {

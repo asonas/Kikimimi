@@ -141,12 +141,16 @@ public struct Agenda: Sendable, Equatable {
     public static func week(of date: Date, calendar: Calendar) -> [Date] {
         let day = calendar.startOfDay(for: date)
         let offset = (calendar.component(.weekday, from: day) + 5) % 7
+        // A midnight clock change can make today start at 01:00. Do not carry that hour to other days.
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0 - offset, to: day) }
+            .map(calendar.startOfDay(for:))
     }
 
     public static func browseRange(around date: Date, calendar: Calendar) -> Range<Date> {
         let monday = week(of: date, calendar: calendar)[0]
-        return calendar.date(byAdding: .day, value: -7, to: monday)!..<calendar.date(byAdding: .day, value: 14, to: monday)!
+        let start = calendar.date(byAdding: .day, value: -7, to: monday)!
+        let end = calendar.date(byAdding: .day, value: 14, to: monday)!
+        return calendar.startOfDay(for: start)..<calendar.startOfDay(for: end)
     }
 
     /// An event spanning midnight belongs only to its starting day. Ended events remain browsable.
