@@ -417,6 +417,7 @@ struct AACFinalizer: AudioFinalizer {
         if manager.fileExists(atPath: final.path) {
             let audio = try facts(final)
             if manager.fileExists(atPath: spool.path) {
+                try flushToDisk(final); try flushToDisk(folder.url)
                 try manager.removeItem(at: spool)
             }
             return audio
@@ -427,7 +428,11 @@ struct AACFinalizer: AudioFinalizer {
         let expected = Double(input.length) * rate / input.processingFormat.sampleRate
         try encode(input, to: part, rate: rate)
         var audio = try verify(url: part, expectedFrames: expected)
+        // The spool is the only other copy. Without this a power cut could take both: the m4a just written may still be
+        // in memory only, and so may its new name.
+        try flushToDisk(part)
         try manager.moveItem(at: part, to: final)
+        try flushToDisk(folder.url)
         try manager.removeItem(at: spool)
         audio.file = final.lastPathComponent
         return audio
@@ -439,6 +444,14 @@ struct AACFinalizer: AudioFinalizer {
         try repairSpoolTail(url)
         let input = try AVAudioFile(forReading: url)
         return input.length > 0 ? input : nil
+    }
+
+    /// `fsync` alone leaves the data in the drive's own cache on macOS. A volume without F_FULLFSYNC gets `fsync`.
+    private func flushToDisk(_ url: URL) throws {
+        let fd = open(url.path, O_RDONLY)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        defer { close(fd) }
+        guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else { throw POSIXError(.EIO) }
     }
 
     func verify(url: URL, expectedFrames: Double) throws -> TrackAudio {

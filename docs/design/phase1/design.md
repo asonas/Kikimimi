@@ -413,7 +413,7 @@ Transcription does not take the session's `CaptureLease`. The classifier reads a
 | final audio and a valid segments.json | `.transcribed` |
 | final audio, no valid segments.json | `.readyToTranscribe` |
 
-`SessionFinalizer.run` is the one path from "capture ended" to "final m4a plus finished meta", used by `stop()` and `LaunchRecovery`. Per track it decides only from which files exist: m4a present means complete by construction (it is renamed into place only after the encode was verified), so delete any leftover spool; spool only means truncate to whole frames, encode to `.m4a.part` (converting to 48 kHz first if the spool is above 48 kHz), verify, rename, then delete the spool; a spool without samples means no audio, delete it; `.part` present means stale, delete and redo. Crash at every point:
+`SessionFinalizer.run` is the one path from "capture ended" to "final m4a plus finished meta", used by `stop()` and `LaunchRecovery`. Per track it decides only from which files exist: m4a present means complete by construction (it is renamed into place only after the encode was verified), so delete any leftover spool; spool only means truncate to whole frames, encode to `.m4a.part` (converting to 48 kHz first if the spool is above 48 kHz), verify, flush to disk, rename, then delete the spool; a spool without samples means no audio, delete it; `.part` present means stale, delete and redo. Crash at every point:
 
 | Crash point | On disk | What the next launch does |
 |---|---|---|

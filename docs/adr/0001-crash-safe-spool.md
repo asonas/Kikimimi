@@ -25,7 +25,7 @@ ffprobe -hide_banner -show_format -show_streams recordings/kill9-01/audio-self.m
 
 ## Decision
 
-各 Track を CAF・LPCM int16・mono の Spool に追記し、通常停止と起動時復元で同じ冪等な Finalize を使う。Spool はソースのサンプルレートを保持する。AAC変換は48 kHzを上限とする（[高レートの実験](../design/phase1/evidence-a/aac-sample-rates.swift)で96/192 kHzは失敗）。`.m4a.part` に変換・検証してから正式名へ rename し、その後に Spool を削除する。復元は Lease が空いている Session だけを対象とする。
+各 Track を CAF・LPCM int16・mono の Spool に追記し、通常停止と起動時復元で同じ冪等な Finalize を使う。Spool はソースのサンプルレートを保持する。AAC変換は48 kHzを上限とする（[高レートの実験](../design/phase1/evidence-a/aac-sample-rates.swift)で96/192 kHzは失敗）。`.m4a.part` に変換・検証してから正式名へ rename し、その後に Spool を削除する。rename の前に m4a を、削除の前にフォルダを `F_FULLFSYNC` で書き込む（2026-12-22 の変更。Spool を消した直後の電源断で両方を失わないため。電源断そのものは試していない）。復元は Lease が空いている Session だけを対象とする。
 
 AAC m4aへの直接書き込みは上の実測により却下する。CAF内AACとWAVも実験結果から採用しない。独自ヘッダー付きPCMは専用の読み出し・復元処理が増え、fragmented MP4は耐障害性が未検証なので採用しない（[design.md §15](../design/phase1/design.md#15-alternatives-considered)）。
 

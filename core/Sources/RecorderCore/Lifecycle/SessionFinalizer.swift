@@ -14,7 +14,7 @@ public struct SessionFinalizer: Sendable {
     ///                                      //   .m4a exists            => complete BY CONSTRUCTION (it is renamed into place only after the
     ///                                      //                             encode was verified). Delete a leftover spool; read facts from the m4a.
     ///                                      //   spool only             => truncate to whole frames, encode to .m4a.part, verify decodable and
-    ///                                      //                             |frames - spool frames| <= 2048 (AAC priming), rename .part -> .m4a, THEN delete spool.
+    ///                                      //                             |frames - spool frames| <= 2048 (AAC priming), flush to disk, rename .part -> .m4a, THEN delete spool.
     ///                                      //   spool without samples  => delete it, track absent.
     ///                                      //   .part only / .part+spool => stale partial: delete .part, treat as "spool only".
     ///                                      //   neither                => track absent.
