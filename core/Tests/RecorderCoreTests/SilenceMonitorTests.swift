@@ -51,3 +51,14 @@ import Testing
     #expect(monitor.ingest(.me, peakDBFS: -20, at: .infinity) == nil)
     #expect(monitor.ingest(.me, peakDBFS: -20, at: 0) == .live)
 }
+
+@Test func silenceMonitorReconnectingOutranksTheLevelAndFallsBackToIt() {
+    var monitor = SilenceMonitor()
+    #expect(monitor.interruption(.me, active: true) == .reconnecting)
+    #expect(monitor.interruption(.me, active: false) == .waitingForAudio)
+    #expect(monitor.ingest(.me, peakDBFS: -20, at: 0) == .live)
+    #expect(monitor.interruption(.me, active: true) == .reconnecting)
+    #expect(monitor.digitalSilence(.me, active: true) == nil)
+    #expect(monitor.digitalSilence(.me, active: false) == nil)
+    #expect(monitor.interruption(.me, active: false) == .live)
+}

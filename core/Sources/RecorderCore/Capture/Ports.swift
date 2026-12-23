@@ -90,6 +90,9 @@ public enum CaptureEvent: Sendable, Equatable {
     /// `DigitalSilenceDetector` changed state for this track (only `self` is watched). Computed on source samples,
     /// before gap padding. The controller feeds it to `SilenceMonitor`, the single owner of the resulting `TrackHealth`.
     case digitalSilence(Track, active: Bool)
+    /// The track's source stopped and is being opened again. The track goes on after `resumed`, with silence in between.
+    case interrupted(Track, TrackFailure)
+    case resumed(Track)
     /// One track died; the other continues. The backend has already closed that track's spool cleanly.
     case trackFailed(Track, TrackFailure)
 }

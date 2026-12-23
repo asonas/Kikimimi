@@ -28,6 +28,7 @@ public enum TrackHealth: Sendable, Equatable {
     case live
     case silent                   // peak < -75 dBFS for 20 s: informational (remote is normally silent before the call)
     case digitallySilent          // self only: >= 3 s of samples exactly 0.0 from the device (DigitalSilenceDetector): check the mic
+    case reconnecting             // self only: the mic stopped, or never delivered, and is being opened again
     case failed(TrackFailure)     // terminal for this session
 }
 

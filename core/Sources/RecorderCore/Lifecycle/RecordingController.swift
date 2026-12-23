@@ -291,16 +291,35 @@ public final class RecordingController {
             health = monitor.ingest(t, peakDBFS: peak, at: ProcessInfo.processInfo.systemUptime)
         case .digitalSilence(let t, let active):
             track = t; health = monitor.digitalSilence(t, active: active)
+        case .interrupted(let t, let reason):
+            track = t; health = monitor.interruption(t, active: true)
+            let at = deps.now()
+            await record(ref) { meta in
+                let earlier = meta.tracks[t]?.interruptions ?? []
+                guard earlier.count < TrackMeta.interruptionLimit else { return }
+                meta.tracks[t]?.interruptions = earlier + [TrackInterruption(at: at, reason: reason)]
+            }
+        case .resumed(let t):
+            track = t; health = monitor.interruption(t, active: false)
+            let at = deps.now()
+            await record(ref) { meta in
+                guard let last = meta.tracks[t]?.interruptions?.indices.last, meta.tracks[t]?.interruptions?[last].resumedAt == nil else { return }
+                meta.tracks[t]?.interruptions?[last].resumedAt = at
+            }
         case .trackFailed(let t, let failure):
             track = t
-            do { try await deps.store.update(ref) { $0.tracks[t]?.failure = failure } }
-            catch { FileHandle.standardError.write(Data("Could not persist track failure\n".utf8)) }
+            await record(ref) { $0.tracks[t]?.failure = failure }
             health = .failed(failure)
         }
         if let health {
             let effects = transition(.trackHealthChanged(track, health))
             if effects.contains(.stopCapture(reason: .captureLost)) { stoppingTask = Task { await finishStop() } }
         }
+    }
+
+    private func record(_ ref: SessionRef, _ change: @escaping @Sendable (inout SessionMeta) -> Void) async {
+        do { try await deps.store.update(ref, change) }
+        catch { FileHandle.standardError.write(Data("Could not persist a track's trouble\n".utf8)) }
     }
 
     private func startMeterDisplay() {

@@ -110,7 +110,7 @@ private final class RemoteOutput: NSObject, SCStreamOutput, SCStreamDelegate, Se
 /// AVAudioEngine input with kAudioOutputUnitProperty_CurrentDevice set from the device UID; format from inputFormat(forBus: 0);
 /// extracts one channel without downmix (Phase 0 `extractChannel`). Observes AVAudioEngineConfigurationChange:
 /// real changes or a stopped engine finish the stream with a track failure; unchanged, running input is preserved.
-/// No auto-restart in Phase 1.
+/// One engine, once: `ResumingSource` makes the next one.
 actor MicSource: AudioSource {
     private let device: InputDeviceInfo
     private let channel: Int?
@@ -673,15 +673,20 @@ struct TwoTrackCapture: CaptureBackend {
     func start(_ plan: CapturePlan) async throws -> any RunningCapture {
         await MicrophonePreview.shared.beginCapture()
         do {
-            return try await start(plan, mic: MicSource(device: plan.mic.device, channel: plan.mic.channel), remote: RemoteAppSource(plan.remote))
+            let events = AsyncStream<CaptureEvent>.makeStream(), mic = plan.mic
+            let source = ResumingSource(make: { MicSource(device: mic.device, channel: mic.channel) }) { failure in
+                events.continuation.yield(failure.map { .interrupted(.me, $0) } ?? .resumed(.me))
+            }
+            return try await start(plan, mic: source, remote: RemoteAppSource(plan.remote), events: events)
         } catch { await MicrophonePreview.shared.endCapture(); throw error }
     }
 
-    func start(_ plan: CapturePlan, mic: any AudioSource, remote: any AudioSource) async throws -> any RunningCapture {
+    func start(_ plan: CapturePlan, mic: any AudioSource, remote: any AudioSource,
+               events pair: (stream: AsyncStream<CaptureEvent>, continuation: AsyncStream<CaptureEvent>.Continuation)
+                   = AsyncStream.makeStream()) async throws -> any RunningCapture {
         do {
             let micStream = try await mic.start()
             let remoteStream = try await remote.start()
-            let pair = AsyncStream<CaptureEvent>.makeStream()
             let me = TrackRecorder(track: .me, source: StartedSource(source: mic, stream: micStream), folder: plan.folder,
                                    willWriteFirstSample: plan.willWriteFirstSample, live: plan.live,
                                    emit: { pair.continuation.yield($0) })

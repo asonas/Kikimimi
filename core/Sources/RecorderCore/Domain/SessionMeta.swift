@@ -96,11 +96,23 @@ public struct TrackMeta: Sendable, Equatable, Codable {
     /// Only known on the live stop path (the in-memory TrackClock). nil after crash recovery. Diagnostics, not truth.
     public var diagnostics: ClockDiagnostics?
     public var failure: TrackFailure?
+    /// When the source stopped and was opened again. nil: never. The first `interruptionLimit` are kept.
+    public var interruptions: [TrackInterruption]?
+    public static let interruptionLimit = 50
     public init(source: TrackSource, firstSampleHostSeconds: Double? = nil, audio: TrackAudio? = nil,
                 diagnostics: ClockDiagnostics? = nil, failure: TrackFailure? = nil) {
         self.source = source; self.firstSampleHostSeconds = firstSampleHostSeconds; self.audio = audio
         self.diagnostics = diagnostics; self.failure = failure
     }
+}
+
+/// A stretch in which a track had no source.
+public struct TrackInterruption: Sendable, Equatable, Codable {
+    public var at: Date
+    public var reason: TrackFailure
+    /// nil: the audio had not come back when the recording ended.
+    public var resumedAt: Date?
+    public init(at: Date, reason: TrackFailure, resumedAt: Date? = nil) { self.at = at; self.reason = reason; self.resumedAt = resumedAt }
 }
 
 /// What `TrackClock` did during capture. Useful for tuning `tolerance` with real recordings.

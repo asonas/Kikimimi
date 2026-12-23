@@ -77,7 +77,7 @@ extension Readiness {
 
 extension TrackHealth {
     var isProblem: Bool {
-        switch self { case .silent, .digitallySilent, .failed: true; default: false }
+        switch self { case .silent, .digitallySilent, .reconnecting, .failed: true; default: false }
     }
     /// What the capture reported when the track stopped. Shown as it is, so a report can quote it.
     var failureReason: String? {
@@ -89,6 +89,7 @@ extension TrackHealth {
         case .live: "正常"
         case .silent: "無音"
         case .digitallySilent: "入力を確認してください"
+        case .reconnecting: "接続し直しています"
         case .failed: "入力が停止しました"
         }
     }

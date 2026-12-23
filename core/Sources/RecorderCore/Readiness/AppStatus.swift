@@ -3,7 +3,7 @@ import Foundation
 /// What the menu bar icon and the first line of the menu say. DERIVED from the two independent machines; stored nowhere.
 /// Priority: a live recording always wins, because the user must never wonder whether it is recording.
 public enum AppStatus: Sendable, Equatable {
-    case recording(startedAt: Date, trackProblem: Bool)   // red icon; amber badge if a track failed, is silent, or is digitally silent
+    case recording(startedAt: Date, trackProblem: Bool)   // red icon; amber badge if a track failed, is silent, digitally silent or reconnecting
     case preparing
     case saving                                           // stopping: closing spools, encoding AAC
     case transcribing(fraction: Double, queued: Int)
@@ -14,7 +14,7 @@ public enum AppStatus: Sendable, Equatable {
         switch phase {
         case let .recording(r):
             let bad = [r.health.me, r.health.remote].contains { h in
-                switch h { case .failed, .silent, .digitallySilent: true; case .waitingForAudio, .live: false }
+                switch h { case .failed, .silent, .digitallySilent, .reconnecting: true; case .waitingForAudio, .live: false }
             }
             return .recording(startedAt: r.startedAt, trackProblem: bad)
         case .preparing: return .preparing

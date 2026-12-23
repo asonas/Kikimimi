@@ -96,7 +96,7 @@ private let session = SessionRef(id: UUID(), folder: SessionFolder(url: URL(file
 private let startedAt = Date(timeIntervalSince1970: 100)
 private let blocked = Readiness(screen: .grantedNeedsRelaunch, mic: .denied, micDevice: .notChosen)
 private func job(_ state: TranscriptionJobState) -> TranscriptionJob { .init(ref: session, state: state) }
-private let healths: [TrackHealth] = [.waitingForAudio, .live, .silent, .digitallySilent,
+private let healths: [TrackHealth] = [.waitingForAudio, .live, .silent, .digitallySilent, .reconnecting,
     .failed(.init(code: .deviceLost, message: "unplugged"))]
 
 @Test(arguments: healths, healths)

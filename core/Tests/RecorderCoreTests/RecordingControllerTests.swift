@@ -244,6 +244,27 @@ private actor FakeControllerAudio: AudioFinalizer {
     await controller.stop()
 }
 
+@Test @MainActor func controllerShowsAndRecordsAnInterruptionAndItsEnd() async throws {
+    let rig = try ControllerRig(); defer { rig.cleanup() }
+    let controller = rig.controller()
+    try await controller.start(controllerDraft)
+    let ref = try #require(try await rig.store.list().first?.ref)
+    func health() -> TrackHealth? { if case .recording(let r) = controller.phase { r.health.me } else { nil } }
+    let reason = TrackFailure(code: .formatChanged, message: "48000 Hz -> 44100 Hz")
+    rig.backend.capture.continuation.yield(.level(.me, peakDBFS: -20))
+    rig.backend.capture.continuation.yield(.interrupted(.me, reason))
+    await waitUntil { health() == .reconnecting }
+    #expect(try await rig.store.meta(of: ref).tracks.me?.interruptions?.map(\.reason) == [reason])
+    #expect(try await rig.store.meta(of: ref).tracks.me?.interruptions?.first?.resumedAt == nil)
+    // The remote track's end must not end a recording whose microphone may come back
+    rig.backend.capture.continuation.yield(.trackFailed(.remote, .init(code: .targetAppQuit, message: "quit")))
+    rig.backend.capture.continuation.yield(.resumed(.me))
+    await waitUntil { health() == .live }
+    #expect(try await rig.store.meta(of: ref).tracks.me?.interruptions?.first?.resumedAt != nil)
+    #expect(try await rig.store.meta(of: ref).tracks.me?.failure == nil)
+    await controller.stop()
+}
+
 @Test @MainActor func controllerDisplayPeaksDoNotFeedHealthAndClearOnStop() async throws {
     let rig = try ControllerRig(); defer { rig.cleanup() }
     let controller = rig.controller()

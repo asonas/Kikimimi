@@ -132,13 +132,14 @@ public final class SettingsStore {
 /// Pure silence/liveness tracking. The ONLY writer of a track's non-failure `TrackHealth`: it merges the 1 Hz level events
 /// and the digital-silence signal, so the controller never combines two monitors itself. Emits only on change.
 /// Level rule: waitingForAudio -> live when peak > -75 dBFS; live -> silent after `silentAfter` seconds below it; silent -> live when above.
-/// Precedence: digitallySilent (while the detector is active) > silent > live > waitingForAudio. When the detector clears,
+/// Precedence: reconnecting (between `interrupted` and `resumed`) > digitallySilent (while the detector is active) > silent > live > waitingForAudio. When the detector clears,
 /// the health falls back to what the level rule says at that moment.
 struct SilenceMonitor: Sendable {
     var thresholdDBFS: Float = -75
     var silentAfter: TimeInterval = 20
     private var lastAbove: [Track: TimeInterval] = [:]
     private var digital: Set<Track> = []
+    private var interrupted: Set<Track> = []
     private var current: [Track: TrackHealth] = [:]
     private var level: [Track: TrackHealth] = [:]
     /// `at` is any monotonic seconds value (host seconds). Returns the new health if it changed.
@@ -159,8 +160,14 @@ struct SilenceMonitor: Sendable {
         return emitIfChanged(track)
     }
 
+    /// From `CaptureEvent.interrupted` and `.resumed`. Returns the new health if it changed.
+    mutating func interruption(_ track: Track, active: Bool) -> TrackHealth? {
+        if active { interrupted.insert(track) } else { interrupted.remove(track) }
+        return emitIfChanged(track)
+    }
+
     private mutating func emitIfChanged(_ track: Track) -> TrackHealth? {
-        let health: TrackHealth = digital.contains(track) ? .digitallySilent : (level[track] ?? .waitingForAudio)
+        let health: TrackHealth = interrupted.contains(track) ? .reconnecting : digital.contains(track) ? .digitallySilent : (level[track] ?? .waitingForAudio)
         guard health != (current[track] ?? .waitingForAudio) else { return nil }
         current[track] = health
         return health

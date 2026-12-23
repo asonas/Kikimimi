@@ -37,17 +37,17 @@ final class LiveFeed: Sendable {
     func finish() { continuation.finish() }
 }
 
-/// Mono Float32 at the source rate to mono Float32 at 16 kHz. Keeps the converter's state across calls, so chunk
+/// Mono Float32 at the source rate to mono Float32 at another, 16 kHz unless told otherwise. Keeps the converter's state across calls, so chunk
 /// boundaries leave no clicks or lost frames.
 final class LiveResampler {
     private let converter: AVAudioConverter
     private let input: AVAudioFormat
     private let output: AVAudioFormat
 
-    init?(sourceRate: Double) {
+    init?(sourceRate: Double, outputRate: Double = LiveAudioFrames.sampleRate) {
         guard sourceRate.isFinite, sourceRate >= 1,
               let input = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sourceRate, channels: 1, interleaved: false),
-              let output = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: LiveAudioFrames.sampleRate,
+              let output = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: outputRate,
                                          channels: 1, interleaved: false),
               let converter = AVAudioConverter(from: input, to: output) else { return nil }
         self.input = input; self.output = output; self.converter = converter

@@ -67,6 +67,9 @@ struct RecordingSessionView: View {
                        ? "この録音では再開できません。録音を止めて、マイクの接続を確認してください。"
                        : "この録音では再開できません。録音を止めて、録音するアプリを確認してください。")
                        + (health.failureReason.map { "（理由: \($0)）" } ?? ""))
+        } else if health == .reconnecting {
+            Notice(tone: .warning, title: "\(label)の音声が届いていません",
+                   message: "マイクに接続し直しています。つながると、録音を自動で再開します。続く時は、マイクの接続を確認してください。")
         } else if isFailed(other), health == .live {
             StatusIndicator(text: "\(label)の音声は録音を続けています", tone: .ready)
         } else if health != .live {
