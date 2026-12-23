@@ -71,6 +71,21 @@ import Testing
     }
 }
 
+@Test func microphoneSaysWhetherTheFormatChangedOrTheEngineOnlyStopped() throws {
+    func configuration(_ rate: Double) throws -> MicrophoneConfiguration {
+        let format = try #require(AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false))
+        return MicrophoneConfiguration(deviceID: 110, format: format.streamDescription.pointee)
+    }
+    let before = try configuration(48_000), after = try configuration(44_100)
+    let stopped = before.failure(isPresent: true, isRunning: false, current: before)
+    #expect(stopped.code == .streamStopped)
+    #expect(stopped.message == "Microphone configuration changed: 48000 Hz 1 ch -> 48000 Hz 1 ch, engine stopped")
+    let changed = before.failure(isPresent: true, isRunning: false, current: after)
+    #expect(changed.code == .formatChanged)
+    #expect(changed.message.contains("48000 Hz 1 ch -> 44100 Hz 1 ch"))
+    #expect(before.failure(isPresent: false, isRunning: false, current: nil).code == .deviceLost)
+}
+
 private struct FailedDeviceSource: AudioSource {
     func start() async throws -> AsyncThrowingStream<AudioChunk, any Error> {
         throw AudioSourceFailure(code: .deviceLost, message: "Selected microphone was disconnected")

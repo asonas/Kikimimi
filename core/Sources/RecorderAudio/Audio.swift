@@ -152,13 +152,14 @@ actor MicSource: AudioSource {
                                                sampleRate: buffer.format.sampleRate, samples: samples))
             } catch { pair.continuation.finish(throwing: error) }
         }
-        do { try engine.start() }
-        catch { input.removeTap(onBus: 0); throw error }
-        self.engine = engine; continuation = pair.continuation
         let expected = MicrophoneConfiguration(deviceID: id, format: format.streamDescription.pointee)
+        // Before the engine starts, so a change during the start is not missed. It is looked at once this has returned.
         observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
             Task { await self?.configurationChanged(expected: expected) }
         }
+        do { try engine.start() }
+        catch { input.removeTap(onBus: 0); throw error }
+        self.engine = engine; continuation = pair.continuation
         pair.continuation.onTermination = { [weak self] _ in Task { await self?.stop() } }
         return pair.stream
     }
@@ -176,11 +177,10 @@ actor MicSource: AudioSource {
         }
         let current = status == noErr ? MicrophoneConfiguration(deviceID: actual,
             format: engine.inputNode.inputFormat(forBus: 0).streamDescription.pointee) : nil
-        let unchanged = expected.preservesInput(isRunning: engine.isRunning, current: current)
-        guard !unchanged else { return }
+        let isRunning = engine.isRunning
+        guard !expected.preservesInput(isRunning: isRunning, current: current) else { return }
         let present = (try? hardwareInputs().contains { $0.info.uid == device.uid }) == true
-        continuation?.finish(throwing: AudioSourceFailure(code: present ? .formatChanged : .deviceLost,
-            message: "Microphone configuration changed"))
+        continuation?.finish(throwing: expected.failure(isPresent: present, isRunning: isRunning, current: current))
     }
 }
 
@@ -197,6 +197,15 @@ struct MicrophoneConfiguration: Sendable {
     func preservesInput(isRunning: Bool, current: Self?) -> Bool {
         guard isRunning, let current else { return false }
         return deviceID == current.deviceID && hasSameFormat(as: current)
+    }
+    /// Says what changed, so that a report tells a new format from an engine that only stopped.
+    func failure(isPresent: Bool, isRunning: Bool, current: Self?) -> AudioSourceFailure {
+        func text(_ value: Self) -> String { "\(Int(value.format.mSampleRate)) Hz \(value.format.mChannelsPerFrame) ch" }
+        let sameFormat = current.map(hasSameFormat) ?? false
+        let code: TrackFailure.Code = !isPresent ? .deviceLost : sameFormat ? .streamStopped : .formatChanged
+        return AudioSourceFailure(code: code, message: "Microphone configuration changed: \(text(self)) -> "
+            + (current.map(text) ?? "unknown") + (current.map { $0.deviceID != deviceID } == true ? ", other device" : "")
+            + (isRunning ? ", engine running" : ", engine stopped"))
     }
 }
 
