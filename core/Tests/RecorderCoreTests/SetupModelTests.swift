@@ -32,6 +32,177 @@ import Testing
     #expect(!loaded.autoSummarizeAndExport)
 }
 
+private enum StoredSettingsKey: String, CaseIterable, Sendable {
+    case mic
+    case remote
+    case language
+    case screenCaptureRequested
+    case recordingsRoot
+    case calendarIDs
+    case promptToRecordEvents
+    case summaryModel
+    case chatModel
+    case summaryConsent
+    case summaryProvider
+    case exportFolder
+    case autoSummarizeAndExport
+    case fetchReferenceURLs
+    case liveModel
+    case afterModel
+    case liveSummary
+    case liveSummaryJudge
+    case includeEarlierSummary
+    case referenceReader
+    case liveChat
+    case liveChatConsent
+    case liveChatModel
+    case liveChatHost
+    case liveChatTerminalModel = "liveChatHerdrModel"
+
+    func reset(_ settings: inout Settings, saved: Settings) {
+        switch self {
+        case .mic: settings.mic = nil
+        case .remote: settings.remote = nil
+        case .language: settings.language = "ja"
+        case .screenCaptureRequested: settings.screenCaptureRequested = false
+        case .recordingsRoot: settings.recordingsRoot = nil
+        case .calendarIDs: settings.calendarIDs = nil
+        case .promptToRecordEvents: settings.promptToRecordEvents = true
+        case .summaryModel: settings.summaryModel = "gpt-6.1-sol"
+        case .chatModel: settings.chatModel = saved.summaryModel
+        case .summaryConsent: settings.summaryConsent = false
+        case .summaryProvider: settings.summaryProvider = .apiKey
+        case .exportFolder: settings.exportFolder = nil
+        case .autoSummarizeAndExport: settings.autoSummarizeAndExport = false
+        case .fetchReferenceURLs: settings.fetchReferenceURLs = true
+        case .liveModel: settings.liveModel = .model(.cohereNano)
+        case .afterModel: settings.afterModel = .whisperTurbo
+        case .liveSummary: settings.liveSummary = false
+        case .liveSummaryJudge: settings.liveSummaryJudge = .jev
+        case .includeEarlierSummary: settings.includeEarlierSummary = false
+        case .referenceReader: settings.referenceReader = .direct
+        case .liveChat: settings.liveChat = true
+        case .liveChatConsent: settings.liveChatConsent = false
+        case .liveChatModel: settings.liveChatModel = .sonnet
+        case .liveChatHost: settings.liveChatHost = .headless
+        case .liveChatTerminalModel: settings.liveChatTerminalModel = nil
+        }
+    }
+}
+
+private func nonDefaultSettings() -> Settings {
+    var saved = Settings()
+    saved.mic = .init(deviceUID: "uid", deviceName: "Mic", channel: 2)
+    saved.remote = .app(bundleID: "example.meeting", name: "Meeting")
+    saved.language = "en"
+    saved.screenCaptureRequested = true
+    saved.recordingsRoot = URL(fileURLWithPath: "/tmp/recordings")
+    saved.calendarIDs = ["calendar"]
+    saved.promptToRecordEvents = false
+    saved.summaryModel = "summary-model"
+    saved.chatModel = "chat-model"
+    saved.summaryConsent = true
+    saved.summaryProvider = .chatGPT
+    saved.exportFolder = "/tmp/notes"
+    saved.autoSummarizeAndExport = true
+    saved.fetchReferenceURLs = false
+    saved.liveModel = .model(.cohere2B)
+    saved.afterModel = .whisperLargeV3
+    saved.liveSummary = true
+    saved.liveSummaryJudge = .decisions
+    saved.includeEarlierSummary = true
+    saved.referenceReader = .claudeCode(.opus)
+    saved.liveChat = false
+    saved.liveChatConsent = true
+    saved.liveChatModel = .opus
+    saved.liveChatHost = .rex
+    saved.liveChatTerminalModel = "haiku"
+    return saved
+}
+
+private func settingsJSON(_ saved: Settings) throws -> [String: Any] {
+    try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any])
+}
+
+private func decodeSettingsJSON(_ json: [String: Any]) throws -> Settings {
+    try JSONDecoder().decode(Settings.self, from: JSONSerialization.data(withJSONObject: json))
+}
+
+@Test @MainActor func anUnknownSummaryProviderKeepsTheMicAndConsentsAcrossAnotherSave() throws {
+    let suite = "interview-recorder-tests-\(UUID().uuidString)"
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var expected = nonDefaultSettings()
+    var json = try settingsJSON(expected)
+    json["summaryProvider"] = "future"
+    defaults.set(try JSONSerialization.data(withJSONObject: json), forKey: SettingsStore.key)
+    let store = SettingsStore(defaults: defaults)
+    expected.summaryProvider = .apiKey
+    #expect(store.settings == expected)
+    store.settings.language = "fr"
+    expected.language = "fr"
+    #expect(SettingsStore(defaults: defaults).settings == expected)
+}
+
+@Test(arguments: StoredSettingsKey.allCases, ["wrongType", "missing", "null"])
+private func anUnreadableSettingsItemResetsOnlyThatItem(key: StoredSettingsKey, corruption: String) throws {
+    let saved = nonDefaultSettings()
+    var json = try settingsJSON(saved)
+    #expect(Set(StoredSettingsKey.allCases.map(\.rawValue)) == Set(json.keys).subtracting(["modelVariant"]))
+    var expected = saved
+    key.reset(&expected, saved: saved)
+    switch corruption {
+    case "missing":
+        json.removeValue(forKey: key.rawValue)
+        if key == .liveModel { expected.liveModel = .off }
+    case "null":
+        json[key.rawValue] = NSNull()
+    default:
+        json[key.rawValue] = ["unreadable": true]
+    }
+    #expect(try decodeSettingsJSON(json) == expected)
+}
+
+@Test(arguments: ["summaryConsent", "liveChatConsent", "autoSummarizeAndExport"], ["\"yes\"", "1", "null"])
+func anUnreadableConsentIsFalseAndKeepsTheMic(key: String, value: String) throws {
+    let saved = nonDefaultSettings()
+    var json = try settingsJSON(saved)
+    json[key] = try JSONSerialization.jsonObject(with: Data(value.utf8), options: .fragmentsAllowed)
+    var expected = saved
+    switch key {
+    case "summaryConsent": expected.summaryConsent = false
+    case "liveChatConsent": expected.liveChatConsent = false
+    default: expected.autoSummarizeAndExport = false
+    }
+    #expect(try decodeSettingsJSON(json) == expected)
+}
+
+@Test(arguments: ["mic", "calendarIDs", "remote"])
+func aPartlyUnreadableNestedItemIsDiscardedAndKeepsTheOtherSettings(key: String) throws {
+    let saved = nonDefaultSettings()
+    var json = try settingsJSON(saved)
+    var expected = saved
+    switch key {
+    case "mic":
+        var mic = try #require(json[key] as? [String: Any])
+        mic["channel"] = "unreadable"
+        json[key] = mic
+        expected.mic = nil
+    case "calendarIDs":
+        json[key] = ["calendar", 1] as [Any]
+        expected.calendarIDs = nil
+    default:
+        json[key] = ["future": [:]] as [String: [String: String]]
+        expected.remote = nil
+    }
+    #expect(try decodeSettingsJSON(json) == expected)
+}
+
+@Test(arguments: ["[]", "null", "1", "\"settings\""])
+func settingsStillRejectNonObjectJSON(json: String) {
+    #expect(throws: (any Error).self) { try settings(json: json) }
+}
+
 private func settings(json: String) throws -> Settings { try JSONDecoder().decode(Settings.self, from: Data(json.utf8)) }
 
 private let olderBlob = #""language":"ja","modelVariant":"openai_whisper-large-v3-v20240930_turbo","screenCaptureRequested":true"#

@@ -73,42 +73,48 @@ public struct Settings: Sendable, Equatable, Codable {
     /// Read only, to derive the live model from a blob written before per-role models.
     private enum LegacyKeys: String, CodingKey { case liveTranscription }
 
-    /// A model this build does not know never throws: SettingsStore falls back to `Settings()` on a throw, which would
-    /// reset the mic and every consent.
+    /// Missing or unreadable items fall back individually, so one incompatible value cannot reset the mic or consents.
+    /// Non-object data still throws so SettingsStore starts from `Settings()`.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        mic = try c.decodeIfPresent(MicPreference.self, forKey: .mic)
-        remote = try c.decodeIfPresent(RemoteSource.self, forKey: .remote)
-        language = try c.decode(String.self, forKey: .language)
-        screenCaptureRequested = try c.decode(Bool.self, forKey: .screenCaptureRequested)
-        recordingsRoot = try c.decodeIfPresent(URL.self, forKey: .recordingsRoot)
-        calendarIDs = try c.decodeIfPresent(Set<String>.self, forKey: .calendarIDs)
-        promptToRecordEvents = try c.decodeIfPresent(Bool.self, forKey: .promptToRecordEvents) ?? true
-        summaryModel = try c.decodeIfPresent(String.self, forKey: .summaryModel) ?? "gpt-6.1-sol"
+        mic = c.decodeReadable(MicPreference.self, forKey: .mic)
+        remote = c.decodeReadable(RemoteSource.self, forKey: .remote)
+        language = c.decodeReadable(String.self, forKey: .language) ?? "ja"
+        screenCaptureRequested = c.decodeReadable(Bool.self, forKey: .screenCaptureRequested) ?? false
+        recordingsRoot = c.decodeReadable(URL.self, forKey: .recordingsRoot)
+        calendarIDs = c.decodeReadable(Set<String>.self, forKey: .calendarIDs)
+        promptToRecordEvents = c.decodeReadable(Bool.self, forKey: .promptToRecordEvents) ?? true
+        summaryModel = c.decodeReadable(String.self, forKey: .summaryModel) ?? "gpt-6.1-sol"
         // A blob saved before the chat existed starts it on the model the user already chose for summaries.
-        chatModel = try c.decodeIfPresent(String.self, forKey: .chatModel) ?? summaryModel
-        summaryConsent = try c.decodeIfPresent(Bool.self, forKey: .summaryConsent) ?? false
-        summaryProvider = try c.decodeIfPresent(SummaryProvider.self, forKey: .summaryProvider) ?? .apiKey
-        exportFolder = try c.decodeIfPresent(String.self, forKey: .exportFolder)
-        autoSummarizeAndExport = try c.decodeIfPresent(Bool.self, forKey: .autoSummarizeAndExport) ?? false
-        fetchReferenceURLs = try c.decodeIfPresent(Bool.self, forKey: .fetchReferenceURLs) ?? true
+        chatModel = c.decodeReadable(String.self, forKey: .chatModel) ?? summaryModel
+        summaryConsent = c.decodeReadable(Bool.self, forKey: .summaryConsent) ?? false
+        summaryProvider = c.decodeReadable(SummaryProvider.self, forKey: .summaryProvider) ?? .apiKey
+        exportFolder = c.decodeReadable(String.self, forKey: .exportFolder)
+        autoSummarizeAndExport = c.decodeReadable(Bool.self, forKey: .autoSummarizeAndExport) ?? false
+        fetchReferenceURLs = c.decodeReadable(Bool.self, forKey: .fetchReferenceURLs) ?? true
         if c.contains(.liveModel) {
-            liveModel = (try? c.decode(LiveModelChoice.self, forKey: .liveModel)) ?? .model(.cohereNano)
+            liveModel = c.decodeReadable(LiveModelChoice.self, forKey: .liveModel) ?? .model(.cohereNano)
         } else {
             let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-            let wasOn = try? legacy.decodeIfPresent(Bool.self, forKey: .liveTranscription)
+            let wasOn = legacy.decodeReadable(Bool.self, forKey: .liveTranscription)
             liveModel = wasOn == true ? .model(.cohereNano) : .off
         }
-        afterModel = (try? c.decodeIfPresent(TranscriptionModel.self, forKey: .afterModel)) ?? .whisperTurbo
-        liveSummary = try c.decodeIfPresent(Bool.self, forKey: .liveSummary) ?? false
-        liveSummaryJudge = try c.decodeIfPresent(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
-        includeEarlierSummary = try c.decodeIfPresent(Bool.self, forKey: .includeEarlierSummary) ?? false
-        referenceReader = (try? c.decodeIfPresent(ReferenceReader.self, forKey: .referenceReader)) ?? .direct
-        liveChat = try c.decodeIfPresent(Bool.self, forKey: .liveChat) ?? true
-        liveChatConsent = try c.decodeIfPresent(Bool.self, forKey: .liveChatConsent) ?? false
-        liveChatModel = (try? c.decodeIfPresent(ClaudeCodeModel.self, forKey: .liveChatModel)) ?? .sonnet
-        liveChatHost = (try? c.decodeIfPresent(LiveChatHost.self, forKey: .liveChatHost)) ?? .headless
-        liveChatTerminalModel = try? c.decodeIfPresent(String.self, forKey: .liveChatTerminalModel)
+        afterModel = c.decodeReadable(TranscriptionModel.self, forKey: .afterModel) ?? .whisperTurbo
+        liveSummary = c.decodeReadable(Bool.self, forKey: .liveSummary) ?? false
+        liveSummaryJudge = c.decodeReadable(LiveSummaryJudge.self, forKey: .liveSummaryJudge) ?? .jev
+        includeEarlierSummary = c.decodeReadable(Bool.self, forKey: .includeEarlierSummary) ?? false
+        referenceReader = c.decodeReadable(ReferenceReader.self, forKey: .referenceReader) ?? .direct
+        liveChat = c.decodeReadable(Bool.self, forKey: .liveChat) ?? true
+        liveChatConsent = c.decodeReadable(Bool.self, forKey: .liveChatConsent) ?? false
+        liveChatModel = c.decodeReadable(ClaudeCodeModel.self, forKey: .liveChatModel) ?? .sonnet
+        liveChatHost = c.decodeReadable(LiveChatHost.self, forKey: .liveChatHost) ?? .headless
+        liveChatTerminalModel = c.decodeReadable(String.self, forKey: .liveChatTerminalModel)
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func decodeReadable<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        try? decodeIfPresent(type, forKey: key)
     }
 }
 
