@@ -126,6 +126,10 @@ struct SessionDetailView: View {
                 }
                 switch currentTab {
                 case .transcript:
+                    if let reason = state.voices?.failure {
+                        Notice(tone: .warning, title: "話者を分けられませんでした",
+                               message: "文字起こしは保存しました。話者を付けるには、文字起こしをやり直してください。\n\(reason)")
+                    }
                     if state.markdownBehindEdits {
                         Notice(tone: .warning, title: "変更は保存しましたが、Markdownを更新できませんでした",
                                message: "Markdownのコピーには、変更前の文が使われます。",
@@ -140,7 +144,9 @@ struct SessionDetailView: View {
                     }
                     SessionTranscriptView(display: state.transcript, editable: editable,
                                           save: { await state.saveEdit($0, text: $1, store: env.store) },
-                                          revert: { await state.revertEdit($0, store: env.store) })
+                                          revert: { await state.revertEdit($0, store: env.store) }, voices: state.voices,
+                                          assignVoice: { await state.assignVoice($0, to: $1, store: env.store) },
+                                          mergeVoice: { await state.mergeVoice($0, into: $1, store: env.store) })
                 case .summary: SessionSummaryView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
                 case .chat: EmptyView()
                 case .notes:

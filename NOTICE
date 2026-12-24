@@ -7,6 +7,7 @@ It includes the following third-party software. Each package ships the license
 texts named below, and their terms apply to that package's code.
 
 - WhisperKit (https://github.com/argmaxinc/WhisperKit)
+  Includes SpeakerKit as part of the WhisperKit package.
   MIT License (LICENSE). Its NOTICES file adds code derived from
   swift-transformers (https://github.com/huggingface/swift-transformers),
   under the Apache License, Version 2.0.
@@ -26,3 +27,18 @@ texts named below, and their terms apply to that package's code.
 - swift-numerics (https://github.com/apple/swift-numerics)
   Apache License, Version 2.0 with the Runtime Library Exception
   (LICENSE.txt). MLX Swift's MLX target depends on it.
+
+Models downloaded to the user's Mac when enabled (not bundled)
+
+- SpeakerKit Core ML models, by Argmax, Inc.
+  https://huggingface.co/argmaxinc/speakerkit-coreml
+  Creative Commons Attribution 4.0 International (CC BY 4.0)
+  https://creativecommons.org/licenses/by/4.0/
+  These are conversions of the original weights to Core ML. Kikimimi does
+  not modify them. The original weights are:
+  - pyannote/segmentation-3.0 (MIT License)
+    https://huggingface.co/pyannote/segmentation-3.0
+  - WeSpeaker VoxCeleb speaker embeddings (CC BY 4.0)
+    https://github.com/wenet-e2e/wespeaker
+  - VBx PLDA (Apache License, Version 2.0)
+    https://github.com/BUTSpeechFIT/VBx

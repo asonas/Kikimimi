@@ -15,6 +15,9 @@ struct SessionTranscriptView: View {
     /// Both return the message to show when the change was not saved.
     let save: (TranscriptLine, String) async -> String?
     let revert: (UUID) async -> String?
+    let voices: SessionVoices?
+    let assignVoice: (TranscriptLine, Int) async -> String?
+    let mergeVoice: (Int, Int) async -> String?
     /// The line as it was when its editor opened. Saving sends this one, so the store can refuse the edit if the row has
     /// come to stand for other speech since, as when two rows merge. It can outlive its row: a reload may drop the row,
     /// and a saved edit gives it a new id. Only `open(in:)` says whether an editor is showing.
@@ -43,7 +46,7 @@ struct SessionTranscriptView: View {
                     HStack(alignment: .top, spacing: 14) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(line.timestamp).kikimimiText(.number).foregroundStyle(KikimimiColor.secondary)
-                            Text(line.speaker == .me ? "自分" : "相手").kikimimiText(.label)
+                            speaker(line, locked: open(in: lines))
                             if line.editID != nil {
                                 Text("手修正").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                             }
@@ -68,6 +71,40 @@ struct SessionTranscriptView: View {
         return lines.contains { $0.id == editing.id }
     }
 
+    @ViewBuilder private func speaker(_ line: TranscriptLine, locked: Bool) -> some View {
+        if editable, line.speaker == .remote, let voice = line.voice, let voices {
+            Menu {
+                Section("この行の話者") {
+                    ForEach(voices.voices, id: \.self) { candidate in
+                        Button { run(on: line) { await assignVoice(line, candidate) } } label: {
+                            if candidate == voice { Label(VoiceLabel.text(candidate), systemImage: "checkmark") }
+                            else { Text(VoiceLabel.text(candidate)) }
+                        }
+                    }
+                    Button("新しい話者（\(VoiceLabel.text(voices.next))）") {
+                        run(on: line) { await assignVoice(line, voices.next) }
+                    }
+                }
+                if voices.voices.count > 1 {
+                    Menu("\(line.speakerLabel) をまとめる") {
+                        ForEach(voices.voices.filter { $0 != voice }, id: \.self) { other in
+                            Button("\(VoiceLabel.text(other)) に統合") {
+                                run(on: line) { await mergeVoice(voice, other) }
+                            }
+                        }
+                    }
+                }
+                if let last = voices.lastChange {
+                    Button("話者の変更を元に戻す") { run(on: line) { await revert(last) } }
+                }
+            } label: { Text(line.speakerLabel).kikimimiText(.label).lineLimit(1) }
+            .menuStyle(.borderlessButton).fixedSize().disabled(saving || locked)
+            .accessibilityLabel("\(line.timestamp)の話者、\(line.speakerLabel)")
+        } else {
+            Text(line.speakerLabel).kikimimiText(.label)
+        }
+    }
+
     /// `locked`: an editor is open on another row.
     private func reading(_ line: TranscriptLine, locked: Bool) -> some View {
         HStack(alignment: .top, spacing: 16) {
@@ -78,7 +115,7 @@ struct SessionTranscriptView: View {
                 Text(line.text).kikimimiText(.body).frame(maxWidth: .infinity, alignment: .leading)
             }
             if editable {
-                let speaker = line.speaker == .me ? "自分" : "相手"
+                let speaker = line.speakerLabel
                 HStack(spacing: 12) {
                     if let edit = line.editID {
                         Button("元に戻す") { run(on: line) { await revert(edit) } }

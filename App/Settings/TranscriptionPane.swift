@@ -12,11 +12,76 @@ struct TranscriptionPane: View {
         SettingsPage(description: "音声を外部に送らず、このMacで文字にします。") {
             liveSection
             afterSection
+            voicesSection
             modelsSection
         }
     }
 
     // MARK: Roles
+
+    private var voicesSection: some View {
+        let enabled = env.settings.settings.separateVoices
+        let status = env.voices.status
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsSection("話者", accessory: {
+                HelpPopover(label: "話者の説明", lines: [
+                    "録音を止めた後の文字起こしで、相手側の声に仮の名前を付けます。",
+                    "このMacの中で処理し、音声を外部に送りません。",
+                    "名前は録音ごとに付け直します。文字起こしの画面で直せます。",
+                    "オンにする前の録音にも、「文字起こしをやり直す」と名前が付きます。",
+                    "一つの区間に二人の発言が入ると、長く話した方の名前になります。Cohereは区間が長いため、録音後のモデルにはWhisperを勧めます。",
+                    "モデル: SpeakerKit（Argmax）、pyannote、WeSpeaker、VBx。CC BY 4.0 などのライセンスです。詳しくは NOTICE をご覧ください。",
+                ])
+            }) {
+                SettingsRow("相手側の話者を分ける",
+                            description: "相手の声を聞き分けて、「相手A」「相手B」の仮の名前を付けます。初めてオンにすると、モデル（約\(Int((Double(env.voices.size.downloadBytes) / 1_000_000).rounded()))MB）をダウンロードします。") {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        Toggle("相手側の話者を分ける", isOn: Binding(get: { enabled }, set: { value in
+                            guard !value || !installBlocked || status == .ready else { return }
+                            env.settings.settings.separateVoices = value
+                            if value, env.voices.status != .ready { installVoices() }
+                        }))
+                        .toggleStyle(.switch).labelsHidden()
+                        .disabled(!enabled && installBlocked && status != .ready)
+                        if enabled { voiceStatus(status) }
+                        if installBlocked && status != .ready {
+                            Text("録音中はダウンロードできません。").kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        }
+                    }
+                }
+            }
+            if enabled {
+                switch status {
+                case .notInstalled:
+                    Notice(tone: .warning, title: "話者のモデルが未導入です",
+                           message: "ダウンロードできるまで、話者を分けずに文字起こしします。",
+                           action: .init(label: "ダウンロード", isEnabled: !installBlocked, perform: installVoices))
+                case .failed(let reason):
+                    Notice(tone: .danger, title: "ダウンロードできませんでした",
+                           message: "ダウンロードできるまで、話者を分けずに文字起こしします。\n\(reason)",
+                           action: .init(label: "再試行", isEnabled: !installBlocked, perform: installVoices))
+                case .ready, .downloading, .optimizing: EmptyView()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func voiceStatus(_ status: ModelStatus) -> some View {
+        switch status {
+        case .ready: StatusIndicator(text: "準備完了", tone: .ready)
+        case .notInstalled: StatusIndicator(text: "未導入", tone: .attention)
+        case .downloading(let fraction):
+            StatusIndicator(text: "ダウンロード中 \(Int(fraction * 100))%", tone: .progress)
+            DownloadBar(fraction: fraction)
+        case .optimizing: StatusIndicator(text: "最適化中", tone: .progress)
+        case .failed: StatusIndicator(text: "エラー", tone: .failed)
+        }
+    }
+
+    private func installVoices() {
+        guard !installBlocked else { return }
+        Task { await env.voices.install() }
+    }
 
     private var liveSection: some View {
         let choice = env.settings.settings.liveModel

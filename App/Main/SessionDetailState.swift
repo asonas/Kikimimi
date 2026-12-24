@@ -16,6 +16,7 @@ final class SessionDetailState {
     private(set) var segmentsAvailable = false
     private(set) var exportOutdated = false
     private(set) var notes: [SessionNoteRow] = []
+    private(set) var voices: SessionVoices?
     private let vocabulary: VocabularyStore
 
     init(ref: SessionRef, vocabulary: VocabularyStore) {
@@ -45,14 +46,22 @@ final class SessionDetailState {
     }
 
     func revertEdit(_ id: UUID, store: SessionStore) async -> String? {
-        await change(store: store, failure: "文字起こしに戻せませんでした") { try await store.revertEdit(self.ref, id) }
+        await change(store: store, failure: "変更を元に戻せませんでした") { try await store.revertEdit(self.ref, id) }
+    }
+
+    func assignVoice(_ line: TranscriptLine, to voice: Int, store: SessionStore) async -> String? {
+        await change(store: store, failure: "話者を変更できませんでした") { try await store.assignVoice(self.ref, line: line, to: voice) }
+    }
+
+    func mergeVoice(_ voice: Int, into other: Int, store: SessionStore) async -> String? {
+        await change(store: store, failure: "話者を統合できませんでした") { try await store.mergeVoice(self.ref, voice, into: other) }
     }
 
     private func change(store: SessionStore, failure: String, _ write: () async throws -> Void) async -> String? {
         do { try await write(); markdownWriteFailed = false }
         catch TranscriptEditError.lineChanged {
             await refresh(store: store)
-            return "この行が変わったため保存できませんでした。もう一度「修正」から直してください。"
+            return "文字起こしや話者が変わったため保存できませんでした。今の表示を確認して、もう一度操作してください。"
         }
         // The edit itself is saved, so the row shows it; only the Markdown copy is behind
         catch TranscriptEditError.markdownNotUpdated { markdownWriteFailed = true }
@@ -86,10 +95,12 @@ final class SessionDetailState {
         } catch { if !Task.isCancelled { metadataError = "録音情報を読み込めませんでした: \(error.localizedDescription)" } }
         do {
             let lines = try await store.transcriptLines(of: ref)
+            let voices = try await store.voices(of: ref)
             guard !Task.isCancelled else { return }
+            self.voices = voices
             transcript = lines.map(SessionTranscriptDisplay.loaded) ?? .absent
             segmentsAvailable = lines != nil
-        } catch { if !Task.isCancelled { transcript = .failed(error.localizedDescription); segmentsAvailable = false } }
+        } catch { if !Task.isCancelled { transcript = .failed(error.localizedDescription); segmentsAvailable = false; voices = nil } }
         if let meta {
             // A damaged notes file must not prevent reading the transcript.
             let entries = (try? await store.notes(of: ref)) ?? []

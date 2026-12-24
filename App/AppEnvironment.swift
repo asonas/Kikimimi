@@ -18,6 +18,7 @@ final class AppEnvironment {
     let readiness: ReadinessModel
     let recorder: RecordingController
     let transcription: TranscriptionService
+    let voices: SpeakerSeparation
     let live: LiveTranscription
     let liveSummary: LiveSummary
     /// One for the app, begun by each recording. Whether it may send is asked each time it makes an agent.
@@ -260,9 +261,11 @@ final class AppEnvironment {
             case .whisperLargeV3: LiveWhisper.largeV3Engine(base: models, slot: slot)
             }
         }
+        let voices = SpeakerSeparation(separator: LiveWhisper.voiceSeparator(base: models, slot: slot),
+                                       enabled: { settings.settings.separateVoices })
         let transcription = TranscriptionService(store: store, engines: engines, liveModel: { settings.settings.liveModel },
             afterModel: { settings.settings.afterModel }, language: { settings.settings.language },
-            vocabulary: { vocabulary.vocabulary })
+            vocabulary: { vocabulary.vocabulary }, voices: voices)
         let devices = LiveAudio.devices()
         let inputs = RecordingInputs()
         let readiness = ReadinessModel(probe: LiveAudio.permissions(), devices: devices,
@@ -305,17 +308,18 @@ final class AppEnvironment {
             recovery.refs = refs
         }
         return AppEnvironment(settings: settings, store: store, vocabulary: vocabulary, readiness: readiness, inputs: inputs,
-            recorder: recorder, transcription: transcription, live: live, liveSummary: liveSummary, bridge: bridge,
+            recorder: recorder, transcription: transcription, voices: voices, live: live, liveSummary: liveSummary, bridge: bridge,
             liveChat: liveChat, chatBridge: chatBridge,
             launched: launched, modelVariant: variant, modelVariantOverridden: override != nil, recovery: recovery)
     }
 
     private init(settings: SettingsStore, store: SessionStore, vocabulary: VocabularyStore, readiness: ReadinessModel, inputs: RecordingInputs,
-                 recorder: RecordingController, transcription: TranscriptionService, live: LiveTranscription,
+                 recorder: RecordingController, transcription: TranscriptionService, voices: SpeakerSeparation, live: LiveTranscription,
                  liveSummary: LiveSummary, bridge: LiveSummaryBridge, liveChat: LiveChat,
                  chatBridge: LiveChatBridge, launched: Task<Void, Never>,
                  modelVariant: String, modelVariantOverridden: Bool, recovery: RecoveredSessions) {
         self.inputs = inputs
+        self.voices = voices
         self.settings = settings; self.store = store; self.vocabulary = vocabulary; self.readiness = readiness
         self.recorder = recorder; self.transcription = transcription; self.live = live; self.launched = launched
         self.liveSummary = liveSummary
