@@ -29,6 +29,14 @@ import Testing
     #expect(throws: AudioSourceFailure.self) { try monoSamples(buffer, channel: 1) }
 }
 
+@Test func inputDeviceEnumerationSkipsUnreadableAndNonInputDevices() {
+    let devices = readableInputs([1, 2, 3]) { id -> String? in
+        if id == 1 { throw AudioSourceFailure(code: .deviceLost, message: "Device disappeared") }
+        return id == 2 ? nil : "Microphone"
+    }
+    #expect(devices == ["Microphone"])
+}
+
 @Test func inputDeviceEnumerationHasUIDsAndPositiveChannelCounts() throws {
     let devices = try CoreAudioInputDevices().inputDevices()
     #expect(Set(devices.map(\.uid)).count == devices.count)

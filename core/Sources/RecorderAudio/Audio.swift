@@ -580,8 +580,7 @@ private func hardwareInputs() throws -> [HardwareInput] {
     guard !ids.isEmpty else { return [] }
     status = ids.withUnsafeMutableBytes { AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, $0.baseAddress!) }
     guard status == noErr else { throw AudioSourceFailure(code: .deviceLost, message: "Cannot enumerate input devices") }
-    var devices: [HardwareInput] = []
-    for id in ids {
+    func hardwareInput(_ id: AudioDeviceID) throws -> HardwareInput? {
         var compositionAddress = AudioObjectPropertyAddress(mSelector: kAudioAggregateDevicePropertyComposition,
             mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
         if AudioObjectHasProperty(id, &compositionAddress) {
@@ -590,24 +589,29 @@ private func hardwareInputs() throws -> [HardwareInput] {
             let result = withUnsafeMutablePointer(to: &composition) {
                 AudioObjectGetPropertyData(id, &compositionAddress, 0, nil, &compositionSize, $0)
             }
-            if result == noErr, isPrivateAggregate(composition: composition as? [String: Any]) { continue }
+            if result == noErr, isPrivateAggregate(composition: composition as? [String: Any]) { return nil }
         }
         var config = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreamConfiguration,
             mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
         var bytes: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(id, &config, 0, nil, &bytes) == noErr, bytes > 0 else { continue }
+        guard AudioObjectGetPropertyDataSize(id, &config, 0, nil, &bytes) == noErr, bytes > 0 else { return nil }
         let storage = UnsafeMutableRawPointer.allocate(byteCount: Int(bytes), alignment: MemoryLayout<AudioBufferList>.alignment)
         defer { storage.deallocate() }
-        guard AudioObjectGetPropertyData(id, &config, 0, nil, &bytes, storage) == noErr else { continue }
+        guard AudioObjectGetPropertyData(id, &config, 0, nil, &bytes, storage) == noErr else { return nil }
         let channels = UnsafeMutableAudioBufferListPointer(storage.assumingMemoryBound(to: AudioBufferList.self)).reduce(0) { $0 + Int($1.mNumberChannels) }
-        guard channels > 0 else { continue }
+        guard channels > 0 else { return nil }
         var name: CFString = "" as CFString, uid: CFString = "" as CFString
         try read(id, kAudioObjectPropertyName, into: &name)
         try read(id, kAudioDevicePropertyDeviceUID, into: &uid)
-        devices.append(.init(id: id, info: .init(uid: uid as String, name: name as String,
-                                               inputChannels: channels, isSystemDefault: id == defaultID)))
+        return .init(id: id, info: .init(uid: uid as String, name: name as String,
+                                       inputChannels: channels, isSystemDefault: id == defaultID))
     }
-    return devices.sorted { ($0.info.name, $0.info.uid) < ($1.info.name, $1.info.uid) }
+    return readableInputs(ids, read: hardwareInput).sorted { ($0.info.name, $0.info.uid) < ($1.info.name, $1.info.uid) }
+}
+
+func readableInputs<T>(_ ids: [AudioDeviceID], read: (AudioDeviceID) throws -> T?) -> [T] {
+    // A device can disappear after its ID was listed; the other inputs are still usable.
+    ids.compactMap { try? read($0) }
 }
 
 func isPrivateAggregate(composition: [String: Any]?) -> Bool {
