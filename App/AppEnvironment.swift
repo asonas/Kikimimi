@@ -273,14 +273,18 @@ final class AppEnvironment {
         let liveSummary = LiveSummary(store: store, summarizer: { bridge.make() })
         let chatBridge = LiveChatBridge()
         let liveChat = LiveChat(store: store, agent: { chatBridge.makeAgent() }, keep: { await chatBridge.keep($0, to: $1) })
+        let outageNotifier = MicrophoneOutageNotifier()
+        let microphoneOutage = MicrophoneOutage(notify: { outageNotifier.notify() }, withdraw: { outageNotifier.withdraw() })
         var hooks = RecordingController.Hooks.transcribing(with: transcription).transcribingLive(with: live,
             transcriber: { transcription.liveTranscriber(for: settings.settings.liveModel) })
             .summarizingLive(with: liveSummary, of: live, enabled: { bridge.enabled() },
                              includeEarlier: { settings.settings.includeEarlierSummary })
             .chattingLive(with: liveChat, snapshot: { recording in { await chatBridge.snapshot(of: recording) } })
+            .noticingMicrophoneOutage(with: microphoneOutage)
         let chatting = hooks.phaseChanged
         hooks.phaseChanged = { phase in
             chatting(phase)
+            outageNotifier.phaseChanged(phase)
             // Before the chat's end runs, which forgets the draft
             if case .stopping = phase { chatBridge.recordingStopping() }
         }

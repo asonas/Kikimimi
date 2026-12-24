@@ -124,6 +124,17 @@ public final class RecordingController {
             return hooks
         }
 
+        /// Lets `outage` follow the recording, to tell the user outside the app when their audio is missing.
+        @MainActor public func noticingMicrophoneOutage(with outage: MicrophoneOutage) -> Self {
+            var hooks = self
+            let changed = phaseChanged
+            hooks.phaseChanged = { phase in
+                changed(phase)
+                outage.phaseChanged(phase)
+            }
+            return hooks
+        }
+
         @MainActor public static func transcribing(with service: TranscriptionService) -> Self {
             var hooks = Self()
             hooks.phaseChanged = { service.setRecordingActive($0.isCapturing) }
