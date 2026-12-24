@@ -205,6 +205,104 @@ private struct FakeEngine: TranscriptionEngine {
     service.jobs.first { $0.id == ref.id }?.state
 }
 
+private actor FakeSpeakerSeparator: SpeakerSeparator {
+    nonisolated let identity = VoiceSeparatorIdentity(engine: "fake", engineVersion: nil, model: "voices")
+    nonisolated let size = ModelSize(downloadBytes: 1, diskBytes: 1)
+    var statusCalls = 0, turnCalls = 0, installs = 0
+    var ready: Bool
+    let failure: Bool
+    let blocks: Bool
+    var gate: CheckedContinuation<Void, Never>?
+    var lateProgress: (@Sendable (ModelStatus) -> Void)?
+    init(ready: Bool = true, failure: Bool = false, blocks: Bool = false) {
+        self.ready = ready; self.failure = failure; self.blocks = blocks
+    }
+    func status() async -> ModelStatus { statusCalls += 1; return ready ? .ready : .notInstalled }
+    func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {
+        installs += 1; lateProgress = progress
+        if blocks { await withCheckedContinuation { gate = $0 } }
+        if failure { throw TranscriberError.engine("install failure") }
+        ready = true
+    }
+    func turns(in audio: URL) async throws -> [SpeakerTurn] {
+        turnCalls += 1
+        if blocks { await withCheckedContinuation { gate = $0 } }
+        if failure { throw TranscriberError.engine("separation failure") }
+        return [.init(start: 0, end: 2, voice: 9)]
+    }
+    func release() { gate?.resume(); gate = nil }
+    func reportLate() { lateProgress?(.downloading(fraction: 0.1)) }
+}
+
+@Test(arguments: ["off", "ready", "missing", "failure"])
+@MainActor func voiceSeparationJobOutcomes(_ outcome: String) async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), separator = FakeSpeakerSeparator(ready: outcome != "missing", failure: outcome == "failure")
+    let ref = try await finalizedSession(store)
+    let voices = SpeakerSeparation(separator: separator, enabled: { outcome != "off" })
+    let engine = FakeEngine(session: FakeSessionTranscriber(model: "test"), models: FakeModels())
+    let service = TranscriptionService(store: store, engines: .init { _ in engine }, liveModel: { .off },
+        afterModel: { .whisperTurbo }, language: { "ja" }, voices: voices)
+    var notified = false
+    service.onTranscribed = { _, _ in notified = true }
+    service.enqueue(ref)
+    await waitFor { jobState(service, ref) == .done }
+    #expect(notified)
+    let file = try #require(try await store.segments(of: ref))
+    let text = try String(contentsOf: ref.folder.transcript, encoding: .utf8)
+    if outcome == "off" {
+        #expect(await separator.statusCalls == 0)
+        #expect(await separator.turnCalls == 0)
+        #expect(await separator.installs == 0)
+        #expect(file.voices == nil && file.segments.allSatisfy { $0.voice == nil })
+        let saved = try String(contentsOf: ref.folder.segments, encoding: .utf8)
+        #expect(!saved.contains("voice") && !text.contains("相手A"))
+    } else if outcome == "ready" {
+        #expect(file.voices?.failure == nil && file.segments.first { $0.speaker == .remote }?.voice == 0)
+        #expect(text.contains("相手A"))
+    } else {
+        #expect(file.voices?.failure != nil && file.segments.allSatisfy { $0.voice == nil })
+        #expect(!text.contains("相手A"))
+    }
+    #expect(await separator.installs == 0)
+}
+
+@Test(arguments: [false, true]) @MainActor func cancelledVoiceSeparationDoesNotSavePartialTranscription(_ recording: Bool) async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), separator = FakeSpeakerSeparator(blocks: true)
+    let ref = try await finalizedSession(store)
+    let voices = SpeakerSeparation(separator: separator, enabled: { true })
+    let engine = FakeEngine(session: FakeSessionTranscriber(model: "test"), models: FakeModels())
+    let service = TranscriptionService(store: store, engines: .init { _ in engine }, liveModel: { .off },
+        afterModel: { .whisperTurbo }, language: { "ja" }, voices: voices)
+    var notified = false; service.onTranscribed = { _, _ in notified = true }
+    service.enqueue(ref)
+    await waitFor { await separator.gate != nil }
+    if recording { service.setRecordingActive(true) }
+    else { service.cancel(ref) }
+    await separator.release()
+    if recording {
+        await waitFor { jobState(service, ref) == .waiting(.recordingInProgress) }
+        service.cancel(ref)
+    } else { await waitFor { service.jobs.isEmpty } }
+    #expect(try await store.segments(of: ref) == nil && !notified)
+}
+
+@Test @MainActor func voiceInstallationIsSharedAndLateProgressCannotOverwriteReady() async throws {
+    let separator = FakeSpeakerSeparator(ready: false, blocks: true)
+    let voices = SpeakerSeparation(separator: separator, enabled: { true })
+    let first = Task { await voices.install() }
+    await waitFor { await separator.gate != nil }
+    let second = Task { await voices.install() }
+    await Task.yield()
+    await separator.release()
+    await first.value; await second.value
+    await separator.reportLate()
+    for _ in 0..<20 { await Task.yield() }
+    #expect(voices.status == .ready && separator.size.downloadBytes == 1)
+    #expect(await separator.installs == 1)
+}
+
 @Test func transcriptionScheduleTruthTable() {
     let ref = SessionRef(id: UUID(), folder: .init(url: URL(fileURLWithPath: "/tmp/schedule")))
     let states: [[TranscriptionJobState]] = [[], [.queued], [.waiting(.modelNotReady(.whisperTurbo))], [.running(fraction: 0.5)], [.failed("bad"), .done], [.done, .queued]]

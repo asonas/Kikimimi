@@ -34,7 +34,7 @@ enum TimelineBuilder {
             guard !segments.isEmpty else { continue }
             guard let offset = offsets[track] else { throw BuildError.missingOffset(track) }
             for (index, value) in segments.enumerated() {
-                merged.append((TimelineSegment(id: "", start: value.start + offset, end: value.end + offset,
+                merged.append((TimelineSegment(voice: value.voice, id: "", start: value.start + offset, end: value.end + offset,
                     speaker: track, text: value.text, avgLogprob: value.avgLogprob,
                     noSpeechProb: value.noSpeechProb, compressionRatio: value.compressionRatio), index))
             }
@@ -120,6 +120,9 @@ public struct TranscriptLine: Sendable, Equatable, Identifiable {
     public internal(set) var segmentIDs: [String]
     /// Set when the line is a manual edit. Such a line is locked: no segment replaces it.
     public internal(set) var editID: UUID?
+    public internal(set) var voice: Int? = nil
+    public internal(set) var voicedSegmentIDs: [String] = []
+    public var speakerLabel: String { speaker == .me ? "自分" : voice.map(VoiceLabel.text) ?? "相手" }
     public var id: String { editID?.uuidString ?? segmentIDs.first ?? "" }
     /// Same timeline timestamp used in Markdown, including recordings longer than 24 hours.
     public var timestamp: String { TranscriptTimestamp.format(start) }
@@ -132,6 +135,7 @@ enum TranscriptReader {
                       policy: ReadingPolicy = .standard, includeHidden: Bool = false) -> [TranscriptLine] {
         let segments = file.segments, hint = ReadingHint(file.hint)
         let known = Set(segments.map(\.id))
+        let voices = EffectiveVoices.values(segments, edits: overlay.edits)
         let locked = TranscriptEdits.active(overlay.edits).map { edit in
             (id: edit.id, replacement: edit.replacement, ids: Set(edit.replacement.segmentIDs),
              // False once a new transcription has replaced the segments the edit was made on.
@@ -158,8 +162,10 @@ enum TranscriptReader {
         }
         func line(_ index: Int) -> TranscriptLine {
             let edit = locked[index]
+            let covered = segments.indices.filter { owners[$0] == index }.map { segments[$0] }
             return TranscriptLine(start: edit.replacement.start, end: edit.replacement.end, speaker: edit.replacement.speaker,
-                                  text: edit.replacement.text, segmentIDs: edit.replacement.segmentIDs, editID: edit.id)
+                                  text: edit.replacement.text, segmentIDs: edit.replacement.segmentIDs, editID: edit.id,
+                                  voice: EffectiveVoices.dominant(covered, values: voices), voicedSegmentIDs: covered.map(\.id))
         }
         let owners = segments.map(owner(of:))
         // An edit whose range no segment falls in any more still shows, at its time.
@@ -182,15 +188,16 @@ enum TranscriptReader {
                 if placed.insert(index).inserted { result.append(line(index)) }
             } else if !policy.excludes(segment, hint: hint) {
                 // An edited line never coalesces: joining across it would put later speech before it.
-                if let last = result.last, last.editID == nil, last.speaker == segment.speaker,
+                if let last = result.last, last.editID == nil, last.speaker == segment.speaker, last.voice == voices[segment.id],
                    segment.start - last.end < policy.coalesceGap,
                    max(last.end, segment.end) - last.start < policy.maxLineSeconds {
                     result[result.count - 1].text += " " + segment.text
                     result[result.count - 1].end = max(last.end, segment.end)
                     result[result.count - 1].segmentIDs.append(segment.id)
+                    result[result.count - 1].voicedSegmentIDs.append(segment.id)
                 } else {
                     result.append(TranscriptLine(start: segment.start, end: segment.end, speaker: segment.speaker,
-                                                 text: segment.text, segmentIDs: [segment.id]))
+                                                 text: segment.text, segmentIDs: [segment.id], voice: voices[segment.id], voicedSegmentIDs: [segment.id]))
                 }
             }
         }
@@ -233,7 +240,7 @@ enum TranscriptRenderer {
             lines += ["予定: \(heading(event.title))（\(formatter.string(from: event.start))〜\(formatter.string(from: event.end))）", ""]
         }
         lines += TranscriptReader.lines(from: segments, overlay: overlay, policy: policy).map {
-            "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
+            "[\($0.timestamp) \($0.speakerLabel)] \($0.text)"
         }
         return lines.joined(separator: "\n") + "\n"
     }

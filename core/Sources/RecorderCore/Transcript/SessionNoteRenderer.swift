@@ -47,7 +47,7 @@ public enum SessionNoteRenderer {
         }
         lines += ["## 書き起こし", ""]
         lines += TranscriptReader.lines(from: segments, overlay: overlay).map {
-            "[\($0.timestamp) \($0.speaker == .me ? "自分" : "相手")] \($0.text)"
+            "[\($0.timestamp) \($0.speakerLabel)] \($0.text)"
         }
         if !references.isEmpty {
             lines += ["", "## 参照URL", ""]

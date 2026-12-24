@@ -18,6 +18,14 @@ private let decision = #"{"id":"d1","kind":"decision","topic":"t1","text":"2/17 
 private let point = #"{"id":"p1","kind":"point","topic":"t1","speaker":"相手","text":"テストが終わっていない"}"#
 private let action = #"{"id":"a1","kind":"action","topic":"t1","who":"佐倉","due":"2/5","text":"見積もり"}"#
 
+@Test(arguments: ["相手A", "相手Z", "相手AA", "相手a", "相手A1", "佐倉"])
+func voiceLabelsInModelGraphsAreRemoteOnlyForCapitalLetters(_ label: String) throws {
+    let node = #"{"id":"p1","kind":"point","topic":"t1","speaker":"\#(label)","text":"発言"}"#
+    let parsed = try IssueGraph.parse(graph([topic, node]))
+    let expected: IssueGraph.Speaker? = ["相手A", "相手Z", "相手AA"].contains(label) ? .them : nil
+    #expect(parsed.nodes.last?.item == .point(topic: .init(rawValue: "t1"), speaker: expected))
+}
+
 @Test func aModelGraphParsesIntoTypedNodesAndEdges() throws {
     let parsed = try IssueGraph.parse(issueGraphFixture())
     #expect(parsed.nodes.count == 18)

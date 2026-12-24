@@ -143,7 +143,9 @@ public struct IssueGraph: Sendable, Equatable {
             let topicID = NodeID(rawValue: topic)
             let item: Item = switch kind {
             case .topic: .topic()
-            case .point: .point(topic: topicID, speaker: node.speaker.flatMap(Speaker.init(rawValue:)),
+            case .point: .point(topic: topicID, speaker: node.speaker.flatMap { value in
+                value.range(of: #"\A相手[A-Z]+\z"#, options: .regularExpression) != nil ? .them : Speaker(rawValue: value)
+            },
                                 label: node.label.flatMap { line($0, limit: maxLabel) })
             case .open: .open(topic: topicID)
             case .decision: .decision(topic: topicID)

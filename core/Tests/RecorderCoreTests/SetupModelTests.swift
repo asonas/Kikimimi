@@ -36,6 +36,7 @@ private enum StoredSettingsKey: String, CaseIterable, Sendable {
     case mic
     case remote
     case language
+    case separateVoices
     case screenCaptureRequested
     case recordingsRoot
     case calendarIDs
@@ -64,6 +65,7 @@ private enum StoredSettingsKey: String, CaseIterable, Sendable {
         case .mic: settings.mic = nil
         case .remote: settings.remote = nil
         case .language: settings.language = "ja"
+        case .separateVoices: settings.separateVoices = false
         case .screenCaptureRequested: settings.screenCaptureRequested = false
         case .recordingsRoot: settings.recordingsRoot = nil
         case .calendarIDs: settings.calendarIDs = nil
@@ -95,6 +97,7 @@ private func nonDefaultSettings() -> Settings {
     saved.mic = .init(deviceUID: "uid", deviceName: "Mic", channel: 2)
     saved.remote = .app(bundleID: "example.meeting", name: "Meeting")
     saved.language = "en"
+    saved.separateVoices = true
     saved.screenCaptureRequested = true
     saved.recordingsRoot = URL(fileURLWithPath: "/tmp/recordings")
     saved.calendarIDs = ["calendar"]

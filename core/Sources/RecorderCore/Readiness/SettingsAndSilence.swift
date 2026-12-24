@@ -20,6 +20,7 @@ public struct Settings: Sendable, Equatable, Codable {
     public var mic: MicPreference?
     public var remote: RemoteSource?
     public var language = "ja"
+    public var separateVoices = false
     /// The live transcript's model, or off. It holds a second model during the call, so a model that is not installed
     /// means no live transcript, not a recording that waits for the download.
     public var liveModel = LiveModelChoice.model(.cohereNano)
@@ -64,6 +65,7 @@ public struct Settings: Sendable, Equatable, Codable {
 
     private enum CodingKeys: String, CodingKey {
         case mic, remote, language, screenCaptureRequested, recordingsRoot, calendarIDs, promptToRecordEvents, summaryModel, chatModel, summaryConsent, summaryProvider, exportFolder, autoSummarizeAndExport, fetchReferenceURLs, liveModel, afterModel, liveSummary, liveSummaryJudge, includeEarlierSummary
+        case separateVoices
         case referenceReader
         case liveChat, liveChatConsent, liveChatModel, liveChatHost
         // Named before Rex could run the chat as well
@@ -77,6 +79,7 @@ public struct Settings: Sendable, Equatable, Codable {
     /// Non-object data still throws so SettingsStore starts from `Settings()`.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        separateVoices = c.decodeReadable(Bool.self, forKey: .separateVoices) ?? false
         mic = c.decodeReadable(MicPreference.self, forKey: .mic)
         remote = c.decodeReadable(RemoteSource.self, forKey: .remote)
         language = c.decodeReadable(String.self, forKey: .language) ?? "ja"

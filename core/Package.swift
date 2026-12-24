@@ -1,7 +1,6 @@
 // swift-tools-version: 6.0
 // Lives at <repo>/core/Package.swift (same precedent as YoruMimizuku's `core/`).
-// WhisperKit is a dependency of exactly one target (RecorderWhisper). Measured while designing: fetching and building
-// WhisperKit 1.1.1 + swift-argument-parser (its only dependency without BUILD_ALL) took ~10 s of build time on this machine.
+// RecorderWhisper uses WhisperKit and its SpeakerKit product; RecorderCore stays independent of both SDKs.
 import PackageDescription
 
 let package = Package(
@@ -31,6 +30,7 @@ let package = Package(
         .target(name: "RecorderWhisper", dependencies: [
             "RecorderCore",
             .product(name: "WhisperKit", package: "WhisperKit"),
+            .product(name: "SpeakerKit", package: "WhisperKit"),
         ]),
         // The only importer of MLX: Cohere Transcribe 2 (Nano and 2B). Its Metal shaders need Xcode's Metal Toolchain.
         .target(name: "RecorderCohere", dependencies: [

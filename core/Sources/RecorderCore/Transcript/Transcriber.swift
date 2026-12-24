@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 
 // MARK: - The engine port (WhisperKit adapter lives in RecorderWhisper; a SpeechAnalyzer engine would be a sibling target)
 
@@ -206,6 +207,7 @@ private extension TranscriptionJobState {
 /// Everything else is hidden.
 @MainActor @Observable
 public final class TranscriptionService {
+    private let voices: SpeakerSeparation?
     private let store: SessionStore
     private let engines: TranscriptionEngines
     private let liveModel: @MainActor () -> LiveModelChoice
@@ -236,7 +238,9 @@ public final class TranscriptionService {
                 liveModel: @escaping @MainActor () -> LiveModelChoice,
                 afterModel: @escaping @MainActor () -> TranscriptionModel,
                 language: @escaping @MainActor () -> String,
-                vocabulary: @escaping @MainActor () -> Vocabulary = { .empty }) {
+                vocabulary: @escaping @MainActor () -> Vocabulary = { .empty },
+                voices: SpeakerSeparation? = nil) {
+        self.voices = voices
         self.store = store; self.engines = engines
         self.liveModel = liveModel; self.afterModel = afterModel; self.language = language; self.vocabulary = vocabulary
         statusTask = Task { [weak self, engines] in
@@ -426,6 +430,7 @@ public final class TranscriptionService {
     /// A job finishes on the model it started with, even if the after-recording model is changed meanwhile.
     private func run(_ ref: SessionRef, model: TranscriptionModel, generation: Int, token: UUID) async {
         let engine = engines[model]
+        let separate = voices?.enabled() == true
         do {
             try Task.checkCancellation()
             let meta = try await store.meta(of: ref)
@@ -461,10 +466,30 @@ public final class TranscriptionService {
                 normalized[track] = EngineOutput.normalize(result, audioDuration: durations[track]!)
                 statuses[track] = .transcribed
             }
+            var separation: VoiceSeparation?
+            if separate, let voices, let remote = normalized.remote, !remote.isEmpty, let audio = audio.remote {
+                separation = VoiceSeparation(separator: voices.separator.identity)
+                do {
+                    guard await voices.separator.status() == .ready else { throw TranscriberError.engine("声のモデルは未導入です") }
+                    let turns = try await voices.separator.turns(in: audio)
+                    try Task.checkCancellation()
+                    let assigned = VoiceAssignment.assign(turns, to: remote)
+                    normalized.remote = zip(remote, assigned).map { segment, voice in
+                        var segment = segment; segment.voice = voice; return segment
+                    }
+                } catch {
+                    if Task.isCancelled || error is CancellationError || (error as? TranscriberError) == .cancelled {
+                        throw CancellationError()
+                    }
+                    let reason = if case TranscriberError.engine(let message) = error { message } else { String(describing: error) }
+                    separation?.failure = reason
+                    Logger(subsystem: "as.ason.Kikimimi", category: "Voices").error("Voice separation failed: \(reason, privacy: .public)")
+                }
+            }
             let segments = try TimelineBuilder.build(tracks: normalized, offsets: SessionTimeline.offsets(of: meta.tracks))
             let file = SegmentsFile(schemaVersion: SegmentsFile.currentSchemaVersion, createdAt: Date(),
                 transcriber: engine.identity(language: language), tracks: statuses, segments: segments,
-                hint: approved.isEmpty ? nil : approved, sessionTerms: sessionTerms.isEmpty ? nil : sessionTerms)
+                hint: approved.isEmpty ? nil : approved, sessionTerms: sessionTerms.isEmpty ? nil : sessionTerms, voices: separation)
             try Task.checkCancellation()
             try await store.saveTranscription(ref, file, rules: snapshot.rules)
             // Cancellation after the store's commit boundary cannot turn a completed save back into queued work.

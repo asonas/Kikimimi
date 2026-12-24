@@ -16,6 +16,7 @@ public struct EngineSegmentDTO: Sendable, Equatable {
 
 /// A normalized engine segment in the *track's own* time (seconds from the first sample of its file).
 public struct EngineSegment: Sendable, Equatable {
+    public var voice: Int? = nil
     public var start: Double, end: Double
     public var text: String
     public var avgLogprob: Double, noSpeechProb: Double, compressionRatio: Double
@@ -57,6 +58,7 @@ public enum EngineOutput {
 /// This is the element type of segments.json's `segments` array. Engine confidence fields are kept so that
 /// filtering (hallucination policy) and coalescing happen at read time and can improve without re-transcribing.
 public struct TimelineSegment: Sendable, Equatable, Codable {
+    public var voice: Int? = nil
     /// Unique within one segments.json. A new transcription assigns new ids, because its segment boundaries differ.
     public var id: String
     public var start: Double
@@ -102,12 +104,14 @@ public struct SegmentsFile: Sendable, Equatable, Codable {
     /// The recording's own words (`SessionTerms`) offered before `hint`, least important first. nil when there were
     /// none. Nobody checked them, so reading never drops a segment for repeating them (ADR-0013).
     public var sessionTerms: [String]? = nil
+    public var voices: VoiceSeparation? = nil
 }
 
 extension SegmentsFile {
     public init(from decoder: Decoder) throws {
         struct Stored: Decodable {
             var id: String?
+            var voice: Int?
             var start: Double, end: Double
             var speaker: Track
             var text: String
@@ -120,6 +124,7 @@ extension SegmentsFile {
         tracks = try container.decode(PerTrack<TrackTranscriptionStatus>.self, forKey: .tracks)
         hint = try container.decodeIfPresent([String].self, forKey: .hint)
         sessionTerms = try container.decodeIfPresent([String].self, forKey: .sessionTerms)
+        voices = try container.decodeIfPresent(VoiceSeparation.self, forKey: .voices)
         let version = schemaVersion
         // Schema 1 has no ids. Its files are never rewritten in place, so the array index is stable; the time of the
         // transcription keeps the ids of two transcriptions apart, which an edit relies on.
@@ -128,7 +133,7 @@ extension SegmentsFile {
             guard let id = value.id ?? (version < 2 ? "\(legacy)-\(index)" : nil) else {
                 throw DecodingError.dataCorruptedError(forKey: .segments, in: container, debugDescription: "segment \(index) has no id")
             }
-            return TimelineSegment(id: id, start: value.start, end: value.end, speaker: value.speaker,
+            return TimelineSegment(voice: value.voice, id: id, start: value.start, end: value.end, speaker: value.speaker,
                                    text: value.text, avgLogprob: value.avgLogprob, noSpeechProb: value.noSpeechProb,
                                    compressionRatio: value.compressionRatio)
         }

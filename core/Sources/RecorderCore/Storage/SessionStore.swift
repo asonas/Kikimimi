@@ -664,6 +664,43 @@ public actor SessionStore {
             speaker: line.speaker, start: line.start, end: line.end, text: text, segmentIDs: line.segmentIDs)))
     }
 
+    public func assignVoice(_ ref: SessionRef, line: TranscriptLine, to voice: Int) throws {
+        _ = try writableMeta(ref)
+        guard voice >= 0, line.speaker == .remote, !line.voicedSegmentIDs.isEmpty,
+              try transcriptLines(of: ref)?.contains(where: {
+                  $0.speaker == .remote && $0.id == line.id && $0.segmentIDs == line.segmentIDs
+                      && $0.voicedSegmentIDs == line.voicedSegmentIDs && $0.voice == line.voice
+              }) == true else { throw TranscriptEditError.lineChanged }
+        guard voice != line.voice else { return }
+        try appendEdit(ref, TranscriptEdit(id: UUID(), at: now(), voice: .init(segmentIDs: line.voicedSegmentIDs, voice: voice)))
+    }
+
+    public func mergeVoice(_ ref: SessionRef, _ voice: Int, into other: Int) throws {
+        _ = try writableMeta(ref)
+        guard voice >= 0, other >= 0 else { throw TranscriptEditError.lineChanged }
+        guard voice != other else { return }
+        guard let file = try segments(of: ref) else { throw TranscriptEditError.lineChanged }
+        let values = EffectiveVoices.values(file.segments, edits: try overlay(of: ref).edits)
+        let ids = file.segments.filter { values[$0.id] == voice }.map(\.id)
+        guard !ids.isEmpty else { return }
+        guard values.values.contains(other) else { throw TranscriptEditError.lineChanged }
+        try appendEdit(ref, TranscriptEdit(id: UUID(), at: now(), voice: .init(segmentIDs: ids, voice: other)))
+    }
+
+    public func voices(of ref: SessionRef) throws -> SessionVoices? {
+        guard let file = try segments(of: ref), let separation = file.voices else { return nil }
+        let edits = try overlay(of: ref).edits
+        let values = EffectiveVoices.values(file.segments, edits: edits)
+        let reserved = Set(file.segments.compactMap(\.voice) + edits.compactMap { $0.voice?.voice })
+        var next = 0
+        while reserved.contains(next) { next += 1 }
+        let remote = Set(file.segments.filter { $0.speaker == .remote }.map(\.id))
+        let last = EffectiveVoices.changes(edits).last { edit in
+            edit.voice?.segmentIDs.contains(where: remote.contains) == true
+        }
+        return SessionVoices(voices: Set(values.values).sorted(), next: next, lastChange: last?.id, failure: separation.failure)
+    }
+
     /// Withdraws an edit, so the line shows the transcription again.
     public func revertEdit(_ ref: SessionRef, _ id: UUID) throws {
         try appendEdit(ref, TranscriptEdit(id: UUID(), at: now(), revert: id))

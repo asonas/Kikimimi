@@ -19,13 +19,15 @@ public struct TranscriptEdit: Sendable, Equatable, Codable {
 
     public var id: UUID
     public var at: Date
-    /// Exactly one of `replace` and `revert` is set; a line with neither or both is ignored.
+    /// Exactly one of `replace`, `revert` and `voice` is set; other combinations are ignored.
     public var replace: Replacement?
     /// The id of the edit to withdraw.
     public var revert: UUID?
+    public var voice: VoiceChange?
+    var isValid: Bool { [replace != nil, revert != nil, voice != nil].filter { $0 }.count == 1 }
 
-    public init(id: UUID, at: Date, replace: Replacement? = nil, revert: UUID? = nil) {
-        self.id = id; self.at = at; self.replace = replace; self.revert = revert
+    public init(id: UUID, at: Date, replace: Replacement? = nil, revert: UUID? = nil, voice: VoiceChange? = nil) {
+        self.id = id; self.at = at; self.replace = replace; self.revert = revert; self.voice = voice
     }
 }
 
@@ -38,6 +40,7 @@ enum TranscriptEdits {
     static func active(_ edits: [TranscriptEdit]) -> [(id: UUID, replacement: TranscriptEdit.Replacement)] {
         var result: [(id: UUID, replacement: TranscriptEdit.Replacement)] = []
         for edit in edits {
+            guard edit.isValid else { continue }
             switch (edit.replace, edit.revert) {
             case (let new?, nil):
                 result.removeAll { !Set($0.replacement.segmentIDs).isDisjoint(with: new.segmentIDs) }
