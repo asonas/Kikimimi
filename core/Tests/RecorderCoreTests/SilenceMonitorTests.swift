@@ -1,6 +1,20 @@
 import Testing
 @testable import RecorderCore
 
+@Test func silenceMonitorRestartsQuietTimeAfterInterruption() {
+    var monitor = SilenceMonitor()
+    #expect(monitor.ingest(.me, peakDBFS: -20, at: 0) == .live)
+    #expect(monitor.interruption(.me, active: true) == .reconnecting)
+    #expect(monitor.interruption(.me, active: false) == .live)
+    #expect(monitor.ingest(.me, peakDBFS: -90, at: 30) == nil)
+    #expect(monitor.ingest(.me, peakDBFS: -90, at: 49.9) == nil)
+    #expect(monitor.ingest(.me, peakDBFS: -90, at: 50) == .silent)
+    #expect(monitor.interruption(.me, active: true) == .reconnecting)
+    #expect(monitor.interruption(.me, active: false) == .silent)
+    #expect(monitor.ingest(.me, peakDBFS: -90, at: 80) == nil)
+    #expect(monitor.ingest(.me, peakDBFS: -20, at: 81) == .live)
+}
+
 @Test func silenceMonitorWaitsThenBecomesSilentAtTwentySeconds() {
     var monitor = SilenceMonitor()
     #expect(monitor.ingest(.me, peakDBFS: -75, at: 100) == nil)

@@ -138,6 +138,7 @@ public final class SettingsStore {
 /// Pure silence/liveness tracking. The ONLY writer of a track's non-failure `TrackHealth`: it merges the 1 Hz level events
 /// and the digital-silence signal, so the controller never combines two monitors itself. Emits only on change.
 /// Level rule: waitingForAudio -> live when peak > -75 dBFS; live -> silent after `silentAfter` seconds below it; silent -> live when above.
+/// After an interruption, quiet time starts at the next level unless the track was already silent.
 /// Precedence: reconnecting (between `interrupted` and `resumed`) > digitallySilent (while the detector is active) > silent > live > waitingForAudio. When the detector clears,
 /// the health falls back to what the level rule says at that moment.
 struct SilenceMonitor: Sendable {
@@ -168,7 +169,8 @@ struct SilenceMonitor: Sendable {
 
     /// From `CaptureEvent.interrupted` and `.resumed`. Returns the new health if it changed.
     mutating func interruption(_ track: Track, active: Bool) -> TrackHealth? {
-        if active { interrupted.insert(track) } else { interrupted.remove(track) }
+        if active { interrupted.insert(track) }
+        else if interrupted.remove(track) != nil, level[track] != .silent { lastAbove[track] = nil }
         return emitIfChanged(track)
     }
 
