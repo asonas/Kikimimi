@@ -4,7 +4,8 @@
 # a kept memo, a failure, a stopped answer, a queued input, asking for consent, no agent, a long conversation), and the
 # widened window with the column beside a stand-in for the recording column, in light and dark at 2x. Exits 1 if the list
 # does not open at its newest turn, follow a growing answer, stay where the user scrolled it to, or go to a new input, or
-# if drawing fails. The scrolling checks are skipped, and say so, while the display is asleep or the screen is locked.
+# if drawing or the composer's key-event checks fail. The scrolling checks are skipped, and say so, while the display
+# is asleep or the screen is locked.
 #
 #   scripts/render-live-chat.sh <output-dir>
 #

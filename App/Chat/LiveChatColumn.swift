@@ -1,3 +1,4 @@
+import AppKit
 import RecorderCore
 import SwiftUI
 
@@ -263,7 +264,6 @@ struct LiveChatComposer: View {
     let turnOpen: Bool
     let send: () -> Void
     let stop: () -> Void
-    @State private var selection: TextSelection?
     @FocusState private var focused: Bool
 
     private static let corner: CGFloat = 12
@@ -274,7 +274,7 @@ struct LiveChatComposer: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            TextField(LiveChatCopy.placeholder, text: $draft, selection: $selection, axis: .vertical)
+            TextField(LiveChatCopy.placeholder, text: $draft, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...5).kikimimiText(.body)
                 .focused($focused)
                 .onSubmit { if !blank { send() } }
@@ -311,10 +311,13 @@ struct LiveChatComposer: View {
     }
 
     private func insertNewline() {
-        guard case .selection(let range)? = selection?.indices else { draft += "\n"; return }
-        let offset = draft.distance(from: draft.startIndex, to: range.lowerBound)
-        draft.replaceSubrange(range, with: "\n")
-        selection = TextSelection(insertionPoint: draft.index(draft.startIndex, offsetBy: offset + 1))
+        // The editor owns current text and selection; draft can still hold the previous binding value.
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return }
+        if editor.hasMarkedText() {
+            editor.unmarkText()
+            editor.inputContext?.discardMarkedText()
+        }
+        editor.insertNewlineIgnoringFieldEditor(nil)
     }
 }
 

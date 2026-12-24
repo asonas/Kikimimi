@@ -3,6 +3,25 @@ import Observation
 import RecorderCore
 import SwiftUI
 
+// Stand-ins for the two button colours from AgendaComponents, which otherwise needs AppEnvironment.
+extension KikimimiColor {
+    static let agendaInk = composerColour(0x20232B, 0xF5F5F4)
+    static let recordingMark = composerColour(0xEE562B, 0xFF8254)
+}
+
+private func composerColour(_ light: Int, _ dark: Int) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+        let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    })
+}
+
+@MainActor final class ComposerApplication: NSApplication {
+    var composerWindow: NSWindow?
+    override var keyWindow: NSWindow? { composerWindow ?? super.keyWindow }
+}
+
 // Renders LiveChatColumn to PNGs, light and dark: one state at a time at the width the column has in the widened window,
 // and the widened window itself. See scripts/render-live-chat.sh.
 // usage: render-live-chat <output-dir>
@@ -341,7 +360,7 @@ struct WindowHarness: View {
 
 // MARK: - Run
 
-_ = NSApplication.shared
+let application = ComposerApplication.shared as! ComposerApplication
 for state in [AgentToolCall.State.done, .failed(nil)] {
     let reply = AgentReply(blocks: [tool("asked", .terminalPermission(.herdr), "mcp__esa__read_post", state)])
     check(AgentReplySegment.segments(of: reply).isEmpty, "a closed request leaves no permission button")
@@ -496,6 +515,118 @@ if canScroll {
 } else {
     print("skip following checks: the display is asleep or the screen is locked")
 }
+
+// MARK: - Composer key events
+
+@MainActor final class ComposerWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var isKeyWindow: Bool { true }
+}
+
+@MainActor @Observable final class ComposerModel {
+    var draft = ""
+    var sends = 0
+}
+
+struct ComposerHarness: View {
+    let model: ComposerModel
+    var body: some View {
+        LiveChatComposer(draft: Binding(get: { model.draft }, set: { model.draft = $0 }), turnOpen: false,
+                         send: { model.sends += 1; model.draft = "" }, stop: {})
+            .padding(12).frame(width: columnSize.width, height: 160)
+    }
+}
+
+@MainActor func textField(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField { return field }
+    for child in view.subviews { if let found = textField(in: child) { return found } }
+    return nil
+}
+
+struct ComposerCase {
+    let name: String
+    let text: String
+    let caret: Int
+    var length = 0
+    var marked: String? = nil
+    var external: String? = nil
+    var repeats = 1
+    let expected: String
+    let after: Int
+}
+
+let composerCases: [ComposerCase] = [
+    ComposerCase(name: "empty", text: "", caret: 0, expected: "\n", after: 1),
+    ComposerCase(name: "end", text: "abc", caret: 3, expected: "abc\n", after: 4),
+    ComposerCase(name: "middle", text: "abc", caret: 1, expected: "a\nbc", after: 2),
+    ComposerCase(name: "selected middle", text: "abcde", caret: 1, length: 3, expected: "a\ne", after: 2),
+    ComposerCase(name: "selected all", text: "abc", caret: 0, length: 3, expected: "\n", after: 1),
+    ComposerCase(name: "Japanese", text: "日本語", caret: 3, expected: "日本語\n", after: 4),
+    ComposerCase(name: "emoji end", text: "👨‍👩‍👧", caret: 8, expected: "👨‍👩‍👧\n", after: 9),
+    ComposerCase(name: "emoji middle", text: "👨‍👩‍👧b", caret: 8, expected: "👨‍👩‍👧\nb", after: 9),
+    ComposerCase(name: "twice", text: "abc", caret: 3, repeats: 2, expected: "abc\n\n", after: 5),
+    ComposerCase(name: "marked middle", text: "abc", caret: 1, marked: "へんかん", expected: "aへんかん\nbc", after: 6),
+    ComposerCase(name: "marked end", text: "abc", caret: 3, marked: "へんかん", expected: "abcへんかん\n", after: 8),
+    ComposerCase(name: "marked empty", text: "", caret: 0, marked: "へんかん", expected: "へんかん\n", after: 5),
+    ComposerCase(name: "shortened", text: "abcdef", caret: 5, external: "a", expected: "a\n", after: 2),
+    ComposerCase(name: "cleared", text: "abcdef", caret: 5, external: "", expected: "\n", after: 1),
+]
+
+@MainActor func checkComposer(_ scenario: ComposerCase) {
+    func wait() { RunLoop.current.run(until: Date().addingTimeInterval(0.2)) }
+    let model = ComposerModel()
+    let hosting = NSHostingView(rootView: ComposerHarness(model: model))
+    let window = ComposerWindow(contentRect: CGRect(x: -10000, y: -10000, width: columnSize.width, height: 160),
+                                styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = hosting
+    application.composerWindow = window
+    window.orderFrontRegardless()
+    defer {
+        application.composerWindow = nil
+        window.close()
+    }
+    wait()
+    guard let field = textField(in: hosting) else { check(false, "\(scenario.name): found composer field"); return }
+    check(window.makeFirstResponder(field), "\(scenario.name): focused composer")
+    wait()
+    guard let editor = window.firstResponder as? NSTextView else { check(false, "\(scenario.name): found editor"); return }
+    editor.insertText(scenario.text, replacementRange: NSRange(location: NSNotFound, length: 0))
+    wait()
+    editor.setSelectedRange(NSRange(location: scenario.caret, length: scenario.length))
+    wait()
+    if let marked = scenario.marked {
+        editor.setMarkedText(marked, selectedRange: NSRange(location: (marked as NSString).length, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        wait()
+        check(editor.hasMarkedText(), "\(scenario.name): composing before Return")
+    }
+    if let external = scenario.external { model.draft = external; wait() }
+    func pressReturn(_ modifiers: NSEvent.ModifierFlags) {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers,
+                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                              context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                              isARepeat: false, keyCode: 36) else {
+                check(false, "\(scenario.name): created Return event"); return
+            }
+            window.sendEvent(event)
+        }
+        wait()
+    }
+    for _ in 0..<scenario.repeats { pressReturn(.shift) }
+    check(model.draft == scenario.expected, "\(scenario.name): draft after Shift+Return")
+    check(editor.string == scenario.expected, "\(scenario.name): editor after Shift+Return")
+    check(editor.selectedRange() == NSRange(location: scenario.after, length: 0), "\(scenario.name): caret after newline")
+    check(!editor.hasMarkedText(), "\(scenario.name): no marked text")
+    check(model.sends == 0, "\(scenario.name): Shift+Return never sends")
+    if scenario.name == "end" {
+        pressReturn([])
+        check(model.sends == 1, "plain Return after Shift+Return sends exactly once")
+    }
+}
+
+for scenario in composerCases { checkComposer(scenario) }
 
 print("PNGs: \(outputDirectory.path)")
 exit(failures == 0 ? 0 : 1)
