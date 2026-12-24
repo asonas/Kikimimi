@@ -621,7 +621,7 @@ protocol CohereSession: Sendable {
 
 録音後の区切り方は、エンジンを書く時に測って決める。比べるのは「35秒の窓に、出力の繰り返しを読む時に捨てる規則」と「発話ごと（`UtteranceCutter` を公開して使う）」の2つで、見るのは段階0の会議での暴走の数と、文の長さの差である。原本には単語の時刻の頭があるので、後で窓の中を単語の時刻で区切る道も残る。段階1では使わない。
 
-Swift 6 の言語モードで MLX を使う。試作は Swift 5 モードだった。`MLXArray` を `CohereSession` の actor の外に出さない形にして、今の WhisperKit と同じく、境界で値をコピーする。MLX のキャッシュの上限（`Memory.cacheLimit`）はプロセス全体の設定なので、RecorderCohere の1か所で決める。
+Swift 6 の言語モードで MLX を使う。試作は Swift 5 モードだった。`MLXArray` を `CohereSession` の actor の外に出さない形にして、今の WhisperKit と同じく、境界で値をコピーする。MLX のキャッシュの上限（`Memory.cacheLimit`）はプロセス全体の設定なので、RecorderCohere の1か所で決める。録音中は 64 MB、録音後は 256 MB とし、役割に応じてセッションの読み込みごとに設定する。
 
 ### 重みの入手元
 

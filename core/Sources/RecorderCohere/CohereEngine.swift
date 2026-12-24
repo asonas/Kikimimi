@@ -101,7 +101,8 @@ public actor CohereEngine: TranscriptionEngine {
     private let base: URL
     private let folder: URL
     nonisolated let slot: ModelSlot
-    private let loader: @Sendable (URL) async throws -> any CohereSession
+    /// (model folder, `Memory.cacheLimit` for the role).
+    private let loader: @Sendable (URL, Int) async throws -> any CohereSession
     private let audio: @Sendable (URL) throws -> any MonoAudioSource
     /// (source, destination, bytes received so far): writes the whole file at `destination`.
     private let download: @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void
@@ -111,7 +112,7 @@ public actor CohereEngine: TranscriptionEngine {
     private var installation: Task<Void, any Error>?
 
     init(spec: CohereSpec, base: URL, slot: ModelSlot,
-         loader: @escaping @Sendable (URL) async throws -> any CohereSession = { try CohereMLXSession(folder: $0) },
+         loader: @escaping @Sendable (URL, Int) async throws -> any CohereSession = { try CohereMLXSession(folder: $0, cacheLimit: $1) },
          audio: @escaping @Sendable (URL) throws -> any MonoAudioSource = { try MonoAudioFile(url: $0) },
          download: @escaping @Sendable (URL, URL, @escaping @Sendable (Int64) -> Void) async throws -> Void = {
              try await CohereDownload.fetch($0, to: $1, received: $2)
@@ -159,7 +160,7 @@ public actor CohereEngine: TranscriptionEngine {
             try Task.checkCancellation()
             // Checked again: the model can be removed while this waits for the slot.
             guard let folder = installedFolder() else { throw TranscriberError.modelNotInstalled }
-            let loaded = try await loader(folder)
+            let loaded = try await loader(folder, CohereMLXSession.cacheLimit)
             session = loaded
             var out = PerTrack<[EngineSegmentDTO]>()
             for track in [Track.remote, .me] {
@@ -356,12 +357,12 @@ public actor CohereEngine: TranscriptionEngine {
 actor CohereLiveTranscriber: LiveTranscriber {
     private let slot: ModelSlot
     private let spec: CohereSpec
-    private let loader: @Sendable (URL) async throws -> any CohereSession
+    private let loader: @Sendable (URL, Int) async throws -> any CohereSession
     private let folder: @Sendable () async throws -> URL
     private var session: (any CohereSession)?
     private var holding = false
 
-    init(slot: ModelSlot, spec: CohereSpec, loader: @escaping @Sendable (URL) async throws -> any CohereSession,
+    init(slot: ModelSlot, spec: CohereSpec, loader: @escaping @Sendable (URL, Int) async throws -> any CohereSession,
          folder: @escaping @Sendable () async throws -> URL) {
         self.slot = slot; self.spec = spec; self.loader = loader; self.folder = folder
     }
@@ -382,7 +383,7 @@ actor CohereLiveTranscriber: LiveTranscriber {
         do {
             try Task.checkCancellation()
             // Checked again: the model can be removed while this waits for the slot.
-            session = try await loader(try await folder())
+            session = try await loader(try await folder(), CohereMLXSession.liveCacheLimit)
         } catch {
             holding = false
             await slot.release()

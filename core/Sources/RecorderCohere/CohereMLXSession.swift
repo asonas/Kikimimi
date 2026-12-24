@@ -5,9 +5,11 @@ import RecorderCore
 
 /// One loaded model: features, greedy decoding in the clean transcript mode, and the port's segment values.
 actor CohereMLXSession: CohereSession {
-    /// MLX keeps freed buffers for reuse up to this many bytes. Process-wide: set before a session's MLX work and before
-    /// a conversion's.
+    /// MLX keeps freed buffers for reuse up to this many bytes. Process-wide: every session's load sets the limit of its
+    /// role before its MLX work, and a conversion sets this one.
     static let cacheLimit = 256 << 20
+    /// For live transcription, which holds the cache for the whole recording.
+    static let liveCacheLimit = 64 << 20
     /// The reference generation config's `max_length`, prompt included.
     static let maxTokens = 512
     static let transcriptMode = "clean"
@@ -27,8 +29,8 @@ actor CohereMLXSession: CohereSession {
 
     /// float32 by default: with float16 activations the 2B model dropped a comma from a reference clip, for 7% less
     /// time and 0.5 GB less memory.
-    init(folder: URL, dtype: DType = .float32) throws {
-        Memory.cacheLimit = Self.cacheLimit
+    init(folder: URL, dtype: DType = .float32, cacheLimit: Int = CohereMLXSession.cacheLimit) throws {
+        Memory.cacheLimit = cacheLimit
         let processor = folder.appendingPathComponent("processor_config.json")
         let decoder = JSONDecoder(); decoder.keyDecodingStrategy = .convertFromSnakeCase
         let prompt = try decoder.decode(Processor.self, from: Data(contentsOf: processor))

@@ -63,7 +63,7 @@ private func modelBase(installed: Bool = true) throws -> URL {
 
 private func engine(_ base: URL, _ session: FakeSession, slot: ModelSlot = ModelSlot(), loads: Counter = Counter(),
                     audio: [URL: [Float]] = [:]) -> CohereEngine {
-    CohereEngine(spec: .nano, base: base, slot: slot, loader: { _ in loads.add(); return session },
+    CohereEngine(spec: .nano, base: base, slot: slot, loader: { _, _ in loads.add(); return session },
                  audio: { url in FakeAudio(audio[url] ?? []) })
 }
 
@@ -114,6 +114,25 @@ private let speech = [Float](repeating: 0.1, count: seconds(4))
 }
 
 // MARK: - Live
+
+@Test func cohereCacheLimitFollowsTheRoleOnEachLoad() async throws {
+    actor Loads {
+        var limits: [Int] = []
+        func append(_ limit: Int) { limits.append(limit) }
+    }
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let loads = Loads(), session = FakeSession()
+    let engine = CohereEngine(spec: .nano, base: base, slot: ModelSlot(), loader: { _, limit in
+        await loads.append(limit)
+        return session
+    }, audio: { _ in FakeAudio(speech) })
+    let live = engine.liveTranscriber()
+    try await live.load()
+    #expect(await loads.limits == [CohereMLXSession.liveCacheLimit])
+    await live.unload()
+    _ = try await engine.transcribe(.init(audio: .init(remote: remote), language: "ja"), progress: { _, _ in })
+    #expect(await loads.limits == [CohereMLXSession.liveCacheLimit, CohereMLXSession.cacheLimit])
+}
 
 @Test func cohereLiveLoadWaitsWhileAnotherHolderHasTheSlot() async throws {
     let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
