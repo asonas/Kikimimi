@@ -140,7 +140,7 @@ public final class RecordingController {
     /// Validates (throws StartError, creates nothing on failure before step 4):
     ///  1. phase == .idle                                   -> else .alreadyActive
     ///  2. readiness().blockers.isEmpty                      -> else .notReady
-    ///  3. MicResolution.resolve(mic(), devices)             -> .micMissing / .micChannelOutOfRange (NEVER default-mic fallback)
+    ///  3. enumerate devices; MicResolution.resolve(mic(), devices) -> .captureFailed / .micMissing / .micChannelOutOfRange (NEVER default-mic fallback)
     ///     + remote app is in backend.runningRemoteCandidates(), matched by bundleID only (the candidate's display name
     ///       is what meta.json records)                      -> else .remoteAppNotRunning
     ///  3b. free disk >= 5 GB (spool ~0.7 GB/h for both tracks) -> else .insufficientDisk
@@ -168,8 +168,11 @@ public final class RecordingController {
         do {
             let blockers = readiness().blockers
             guard blockers.isEmpty else { throw StartError.notReady(blockers) }
+            let devices: [InputDeviceInfo]
+            do { devices = try deps.devices.inputDevices() }
+            catch { throw StartError.captureFailed(String(describing: error)) }
             let device: InputDeviceInfo, channel: Int?
-            switch MicResolution.resolve(mic(), available: try deps.devices.inputDevices()) {
+            switch MicResolution.resolve(mic(), available: devices) {
             case .use(let selected, let selectedChannel): device = selected; channel = selectedChannel
             case .notChosen: throw StartError.notReady([.micNotChosen])
             case .deviceMissing(let preference): throw StartError.micMissing(preference)

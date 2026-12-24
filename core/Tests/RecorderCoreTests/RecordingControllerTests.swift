@@ -10,7 +10,11 @@ private let ready = Readiness(screen: .ready, mic: .authorized, micDevice: .use(
 
 private struct FakeControllerDevices: InputDeviceCatalog {
     var devices = [selectedMic]
-    func inputDevices() throws -> [InputDeviceInfo] { devices }
+    var error: (any Error)?
+    func inputDevices() throws -> [InputDeviceInfo] {
+        if let error { throw error }
+        return devices
+    }
 }
 
 private actor FakeRunning: RunningCapture {
@@ -89,13 +93,13 @@ private actor FakeControllerAudio: AudioFinalizer {
         store = SessionStore(root: root, now: { controllerNow })
     }
     func controller(readiness: Readiness = ready, mic: MicPreference? = preference,
-                    devices: [InputDeviceInfo] = [selectedMic], free: Int64 = 5_000_000_000,
+                    devices: [InputDeviceInfo] = [selectedMic], deviceError: (any Error)? = nil, free: Int64 = 5_000_000_000,
                     configure: (inout RecordingController.Hooks) -> Void = { _ in }) -> RecordingController {
         var hooks = RecordingController.Hooks()
         hooks.phaseChanged = { [weak self] in self?.phases.append($0) }
         hooks.sessionFinalized = { [weak self] in self?.finalized.append($0) }
         configure(&hooks)
-        return RecordingController(.init(store: store, backend: backend, devices: FakeControllerDevices(devices: devices),
+        return RecordingController(.init(store: store, backend: backend, devices: FakeControllerDevices(devices: devices, error: deviceError),
             finalizer: .init(store: store, audio: audio), app: .init(version: "1", build: "1", os: "test"),
             now: { controllerNow.addingTimeInterval(10) }, availableDiskBytes: { _ in free }),
             readiness: { readiness }, mic: { mic }, hooks: hooks)
@@ -201,6 +205,16 @@ private actor FakeControllerAudio: AudioFinalizer {
         #expect(!FileManager.default.fileExists(atPath: rig.root.path))
         #expect(await rig.backend.plan == nil)
     }
+}
+
+@Test @MainActor func controllerDeviceEnumerationFailureCreatesNoSessionAndReturnsIdle() async throws {
+    let rig = try ControllerRig(); defer { rig.cleanup() }
+    let error: any Error = CocoaError(.fileReadUnknown)
+    let controller = rig.controller(deviceError: error)
+    await #expect(throws: StartError.captureFailed(String(describing: error))) { try await controller.start(controllerDraft) }
+    #expect(controller.phase == .idle)
+    #expect(!FileManager.default.fileExists(atPath: rig.root.path))
+    #expect(await rig.backend.plan == nil)
 }
 
 @Test @MainActor func controllerBackendFailureDiscardsEmptySessionAndReturnsIdle() async throws {
