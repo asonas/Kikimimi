@@ -50,6 +50,16 @@ Step 5 comes before step 6 on purpose: once the appcast is public, installed cop
 - Any other rejection: `xcrun notarytool log <submission-id> --keychain-profile "$NOTARY_PROFILE"` lists the files
   that failed and why.
 
+## When the license check fails
+
+The build checks resolved versions and revisions, checkout license files and source-comment excerpts,
+NOTICE names, excluded modules, and the exact license resources copied into the app.
+Run `scripts/licenses.py update --packages 'build/release/SourcePackages'` (use the SourcePackages
+folder named in the build error), then read `git diff App/Licenses`. Look for newly vendored code
+whose license is only in a source comment and add its text to the inventory when needed.
+The app is built with the versions in `core/Package.resolved`. Sparkle is not a dependency of core, so `project.yml`
+names its exact version. To raise a dependency, change it there, build, and follow the error.
+
 ## Behavior to keep in mind
 
 - Updates are offered, never installed silently (`SUAutomaticallyUpdate` is not set).

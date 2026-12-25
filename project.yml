@@ -14,7 +14,7 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     # Exact: xcodebuild takes the other versions from core/Package.resolved, but Sparkle is not a dependency of core, so
-    # a range would give each build folder its own version.
+    # a range would give each build folder its own version. To raise it, see docs/release.md.
     exactVersion: 2.11.0
 configs:
   Debug: debug
@@ -38,10 +38,24 @@ targets:
     platform: macOS
     sources:
       - path: App
-        excludes: [Icon]
+        excludes: [Icon, Licenses]
+      - path: App/Licenses
+        type: folder
+        buildPhase: resources
+      - path: LICENSE
+        type: file
+        buildPhase: resources
+      - path: NOTICE
+        type: file
+        buildPhase: resources
       - path: App/Icon/KikimimiA3/Kikimimi.icon
         type: file
         buildPhase: resources
+    postBuildScripts:
+      - name: Check license texts
+        basedOnDependencyAnalysis: false
+        script: |
+          /usr/bin/python3 "$SRCROOT/scripts/licenses.py" check --packages "${BUILD_DIR%/Build/*}/SourcePackages" --products "$BUILT_PRODUCTS_DIR" --app "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
     dependencies:
       - package: RecorderKit
         product: RecorderCore

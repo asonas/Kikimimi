@@ -1,0 +1,165 @@
+{
+  "packages": [
+    {
+      "identity": "whisperkit",
+      "name": "WhisperKit",
+      "version": "1.1.1",
+      "revision": "1bbc57cb7fe6410248a685b1c5a3c6d56adc2ed4",
+      "url": "https://github.com/argmaxinc/WhisperKit",
+      "texts": [
+        {
+          "name": "WhisperKit",
+          "license": "MIT",
+          "source": "LICENSE"
+        },
+        {
+          "name": "swift-transformers",
+          "license": "Apache-2.0",
+          "source": "NOTICES"
+        }
+      ],
+      "leftOut": []
+    },
+    {
+      "identity": "sparkle",
+      "name": "Sparkle",
+      "version": "2.11.0",
+      "revision": "bef2743ccad93e1c04e70c44cd80252d90d2637f",
+      "url": "https://github.com/sparkle-project/Sparkle",
+      "texts": [
+        {
+          "name": "Sparkle",
+          "license": "MIT ほか",
+          "source": "LICENSE"
+        }
+      ],
+      "leftOut": [
+        {
+          "source": "Vendor/ed25519-sparkle/license.txt",
+          "reason": "The same terms appear in LICENSE, in EXTERNAL LICENSES."
+        }
+      ]
+    },
+    {
+      "identity": "mlx-swift",
+      "name": "MLX Swift",
+      "version": "0.33.0",
+      "revision": "7ede4fd6d05f63305c1c0ebf4f8c1909a637c574",
+      "url": "https://github.com/ml-explore/mlx-swift",
+      "texts": [
+        {
+          "name": "MLX Swift",
+          "license": "MIT",
+          "source": "LICENSE"
+        },
+        {
+          "name": "PocketFFT、metal-cpp、gguf-tools、JSON for Modern C++",
+          "notice": "gguf-tools",
+          "license": "BSD-3-Clause、Apache-2.0、MIT",
+          "source": "ACKNOWLEDGMENTS.md"
+        },
+        {
+          "name": "MLX",
+          "license": "MIT",
+          "source": "Source/Cmlx/mlx/LICENSE"
+        },
+        {
+          "name": "MLX-C",
+          "license": "MIT",
+          "source": "Source/Cmlx/mlx-c/LICENSE"
+        },
+        {
+          "name": "fmt",
+          "license": "MIT",
+          "source": "Source/Cmlx/fmt/LICENSE"
+        },
+        {
+          "name": "metal-cpp",
+          "license": "Apache-2.0",
+          "source": "Source/Cmlx/metal-cpp/LICENSE.txt"
+        },
+        {
+          "name": "JSON for Modern C++",
+          "license": "MIT",
+          "source": "Source/Cmlx/json/LICENSE.MIT"
+        },
+        {
+          "name": "JSON for Modern C++ の著作権者",
+          "license": "MIT",
+          "source": "Source/Cmlx/json/single_include/nlohmann/json.hpp",
+          "matching": "SPDX-FileCopyrightText",
+          "notice": "JSON for Modern C++"
+        },
+        {
+          "name": "PocketFFT",
+          "license": "BSD-3-Clause",
+          "source": "Source/Cmlx/mlx/mlx/3rdparty/pocketfft.h",
+          "from": "This file is part of pocketfft.",
+          "through": "SOFTWARE, EVEN IF ADVISED"
+        },
+        {
+          "name": "ThreadPool",
+          "license": "Zlib",
+          "source": "Source/Cmlx/mlx/mlx/threadpool.h",
+          "from": "// This code was modified",
+          "through": "//    distribution."
+        },
+        {
+          "name": "small_vector（V8）",
+          "license": "BSD-3-Clause",
+          "source": "Source/Cmlx/mlx/mlx/small_vector.h",
+          "notice": "small_vector",
+          "from": "// Copyright",
+          "through": "// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+        },
+        {
+          "name": "cexpf（Thrust）",
+          "license": "Apache-2.0",
+          "source": "Source/Cmlx/mlx/mlx/backend/metal/kernels/cexpf.h",
+          "notice": "cexpf",
+          "from": "// Copyright",
+          "through": "// https://github.com/NVIDIA/cccl/blob/main/thrust/thrust/detail/complex/cexpf.h"
+        },
+        {
+          "name": "expm1f",
+          "license": "BSD-2-Clause",
+          "source": "Source/Cmlx/mlx/mlx/backend/metal/kernels/expm1f.h",
+          "from": "// Original license copied below:",
+          "through": "//  OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
+        }
+      ],
+      "leftOut": [
+        {
+          "source": "Source/Cmlx/mlx/ACKNOWLEDGMENTS.md",
+          "reason": "Its third-party sections also appear in the package ACKNOWLEDGMENTS.md."
+        },
+        {
+          "source": "Source/Cmlx/mlx-c/ACKNOWLEDGMENTS.md",
+          "reason": "Lists contributors only."
+        }
+      ]
+    },
+    {
+      "identity": "swift-numerics",
+      "name": "swift-numerics",
+      "version": "1.1.1",
+      "revision": "0c0290ff6b24942dadb83a929ffaaa1481df04a2",
+      "url": "https://github.com/apple/swift-numerics",
+      "texts": [
+        {
+          "name": "swift-numerics",
+          "license": "Apache-2.0 WITH Swift-exception",
+          "source": "LICENSE.txt"
+        }
+      ],
+      "leftOut": []
+    }
+  ],
+  "notInApp": [
+    {
+      "identity": "swift-argument-parser",
+      "module": "ArgumentParser",
+      "reason": "Used only by WhisperKit's command line tool."
+    }
+  ]
+}

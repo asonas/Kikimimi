@@ -38,8 +38,12 @@ open -a '/Applications/Xcode.app/Contents/Applications/Icon Composer.app' App/Ic
 """
 
 [tasks.test]
-description = "Run every test in core/ (no signing, no TCC; RecorderWhisper's model test is gated by IR_INTEGRATION=1)"
-run = "swift test --package-path core"
+description = "Check license tooling and run every test in core/ (no signing, no TCC; RecorderWhisper's model test is gated by IR_INTEGRATION=1)"
+run = """
+set -e
+python3 -B scripts/test_licenses.py
+swift test --package-path core
+"""
 
 [tasks."render-issue-map"]
 description = "Draw the live 論点マップ to PNGs (light and dark; the recording window's card and the larger window) without building the app"

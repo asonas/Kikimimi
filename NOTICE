@@ -23,12 +23,31 @@ texts named below, and their terms apply to that package's code.
   with its license file under Source/Cmlx. ACKNOWLEDGMENTS.md lists the
   third-party code MLX leverages with its license texts: PocketFFT
   (BSD-3-Clause), metal-cpp, gguf-tools (MIT) and JSON for Modern C++.
+  Source headers also credit ThreadPool (zlib License), small_vector from V8
+  (BSD-3-Clause), cexpf from NVIDIA Thrust, by NVIDIA Corporation and Filipe
+  RNC Maia (Apache License 2.0), and expm1f by Norbert Juffa (BSD-2-Clause).
 
 - swift-numerics (https://github.com/apple/swift-numerics)
   Apache License, Version 2.0 with the Runtime Library Exception
   (LICENSE.txt). MLX Swift's MLX target depends on it.
 
+The app carries these license texts and shows them under Kikimimi > ライセンス.
+
 Models downloaded to the user's Mac when enabled (not bundled)
+
+- WhisperKit Core ML models, by Argmax, Inc.
+  https://huggingface.co/argmaxinc/whisperkit-coreml
+  MIT License. These are conversions of OpenAI's Whisper large-v3
+  (Apache License, Version 2.0, https://huggingface.co/openai/whisper-large-v3)
+  and large-v3-turbo (MIT License,
+  https://huggingface.co/openai/whisper-large-v3-turbo).
+  Kikimimi does not modify them.
+
+- Cohere Transcribe 2 and Cohere Transcribe 2 Nano, by Cohere Labs.
+  https://huggingface.co/CohereLabs/cohere-transcribe-2.0
+  https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
+  Apache License, Version 2.0. Kikimimi converts the weights to 8-bit on the
+  user's Mac after the download.
 
 - SpeakerKit Core ML models, by Argmax, Inc.
   https://huggingface.co/argmaxinc/speakerkit-coreml
