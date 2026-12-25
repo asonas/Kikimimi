@@ -32,6 +32,32 @@ private func golden(_ name: String) throws -> String {
     return try String(contentsOf: url, encoding: .utf8)
 }
 
+@Test func transcriptTimesReadBothLineFormatsInLineOrder() {
+    let times = TranscriptTimes("[00:12:03 相手] 発言\n[00:00:04] 自分: 発言\n[00:12:03] 相手: 再び")
+    #expect(times.seconds == [723, 4, 723])
+    #expect(times.contains(723))
+    #expect(!times.contains(5))
+}
+
+@Test func transcriptTimesIgnoreSpeechFrontMatterAndMalformedClocks() {
+    let times = TranscriptTimes("---\nduration: \"00:12:03\"\n---\n本文 [00:12:03] 発言\n [00:12:03] 発言\n[00:60:00] 発言\n[00:00:60] 発言\n[0:00:01] 発言\n[00:00:01x] 発言")
+    #expect(times.seconds.isEmpty)
+}
+
+@Test func transcriptTimesReadLongRecordingsAndRejectOverflow() {
+    #expect(TranscriptTimes("[125:00:01 相手] 発言").seconds == [450001])
+    #expect(TranscriptTimestamp.seconds("999999999999999999999:00:00") == nil)
+    #expect(TranscriptTimestamp.seconds("00:00:01 extra") == nil)
+}
+
+@Test func transcriptTimesReadActualRenderedTranscript() {
+    let rendered = TranscriptRenderer.render(meta: transcriptMeta(), segments: transcriptFile([
+        segment("提案", start: 723, end: 724),
+        segment("確認", start: 90001, end: 90002, speaker: .remote)
+    ]))
+    #expect(TranscriptTimes(rendered).seconds == [723, 90001])
+}
+
 @Test func normalizeStripsControlTokensCollapsesWhitespaceAndDropsEmptyText() {
     let output = EngineOutput.normalize([
         dto(" <|ja|> \n はい、\t藤原です。 <|12.34|><|endoftext|> "),
