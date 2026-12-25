@@ -13,7 +13,9 @@ packages:
     path: core                       # WhisperKit is resolved through core/Package.swift; this file never mentions it
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    from: 2.7.0
+    # Exact: xcodebuild takes the other versions from core/Package.resolved, but Sparkle is not a dependency of core, so
+    # a range would give each build folder its own version.
+    exactVersion: 2.11.0
 configs:
   Debug: debug
   Release: release
