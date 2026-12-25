@@ -46,11 +46,20 @@ struct LiveIssueMapModelTests {
         let model = ProcessInfo.processInfo.environment["IR_SUMMARY_MODEL"] ?? Settings().summaryModel
         let client = ResponsesClient()
         var graph: IssueGraph?
-        for (index, lines) in updates.enumerated() {
+        var sent = ""
+        for (index, update) in updates.enumerated() {
+            let lines = update.split(separator: "\n").enumerated().map { offset, line in
+                "[\(TranscriptTimestamp.format(Double(index * 300 + offset * 40)))] \(line)"
+            }.joined(separator: "\n")
+            sent += lines + "\n"
             graph = try await client.updateIssueMap(previous: graph, newLines: lines, earlier: nil, model: model,
                                                     tokenSource: EnvironmentKey())
             print("--- after update \(index + 1)")
             print(String(decoding: graph!.encoded(), as: UTF8.self))
+            let outline = IssueOutline(graph!)
+            print(outline.markdown)
+            let times = TranscriptTimes(sent)
+            #expect(outline.sections.allSatisfy { times.contains($0.seconds) })
         }
         let board = IssueBoard(try #require(graph))
         print("--- cards (\(model))")

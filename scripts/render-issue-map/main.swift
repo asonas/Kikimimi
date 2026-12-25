@@ -2,6 +2,21 @@ import AppKit
 import RecorderCore
 import SwiftUI
 
+// The standalone renderer does not compile the app's other color extensions.
+extension KikimimiColor {
+    static let agendaInk = harnessColor(0x20232B, 0xF5F5F4)
+    static let recordingMark = harnessColor(0xEE562B, 0xFF8254)
+}
+
+// Match AgendaComponents.swift without pulling its unrelated app views into the renderer.
+private func harnessColor(_ light: Int, _ dark: Int) -> Color {
+    Color(nsColor: NSColor(name: nil) { appearance in
+        let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        return NSColor(srgbRed: CGFloat(rgb >> 16) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                       blue: CGFloat(rgb & 255) / 255, alpha: 1)
+    })
+}
+
 // Renders the live 論点マップ to PNGs: the recording window's card (the current topic) and the larger window (every
 // topic), in light and dark. See scripts/render-issue-map.sh.
 // usage: render-issue-map <fixtures-dir> <output-dir>
@@ -21,7 +36,22 @@ let outputDirectory = URL(fileURLWithPath: arguments[2], isDirectory: true)
 try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
 func load(_ name: String) throws -> IssueGraph {
-    try IssueGraph.parse(Data(contentsOf: fixturesDirectory.appendingPathComponent(name + ".json")))
+    try timedGraph(Data(contentsOf: fixturesDirectory.appendingPathComponent(name + ".json")))
+}
+
+/// Fixtures have no transcript: give each node a deterministic line time, only for the outline rendering.
+func timedGraph(_ data: Data) throws -> IssueGraph {
+    var object = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+    let nodes = object["nodes"] as! [[String: Any]]
+    var lines: [String] = []
+    object["nodes"] = nodes.enumerated().map { index, node in
+        var node = node
+        let at = TranscriptTimestamp.format(Double(index * 40))
+        node["at"] = at
+        lines.append("[\(at)] 話者: 発言")
+        return node
+    }
+    return try IssueGraph.parse(JSONSerialization.data(withJSONObject: object), saidAt: TranscriptTimes(lines.joined(separator: "\n")))
 }
 /// The same meeting earlier on: its first `count` nodes and the edges between them.
 func prefix(_ graph: IssueGraph, _ count: Int) throws -> IssueGraph {
@@ -30,7 +60,7 @@ func prefix(_ graph: IssueGraph, _ count: Int) throws -> IssueGraph {
     let ids = Set(nodes.map { $0["id"] as! String })
     object["nodes"] = nodes
     object["edges"] = (object["edges"] as! [[String: Any]]).filter { ids.contains($0["from"] as! String) && ids.contains($0["to"] as! String) }
-    return try IssueGraph.parse(JSONSerialization.data(withJSONObject: object))
+    return try timedGraph(JSONSerialization.data(withJSONObject: object))
 }
 
 // The board fixture has summaries, labels and two returns to an earlier topic; the others are maps the model wrote
@@ -94,7 +124,9 @@ for fixture in fixtures {
             // 300 is the card with room to spare; 190 is what the default window leaves the points of the card
             for height: CGFloat in [300, 190] {
                 let size = CGSize(width: 364, height: height)
-                let (hosting, window) = hosted(CardHarness(graph: fixture.graph, display: display, size: size),
+                // Reuse the early meeting for a genuinely short outline; maps keep their existing fixture.
+                let graph = display == .outline && fixture.name == "board-early" ? try prefix(fixture.graph, 3) : fixture.graph
+                let (hosting, window) = hosted(CardHarness(graph: graph, display: display, size: size),
                                                size: CGSize(width: size.width + 40, height: size.height + 40), scheme: scheme)
                 try snapshot(hosting, after: 0.3, to: "card-\(modeName)-\(fixture.name)-h\(Int(height))-\(schemeName)")
                 withExtendedLifetime(window) {}

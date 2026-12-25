@@ -56,6 +56,18 @@ public struct IssueGraph: Sendable, Equatable {
         public let id: NodeID
         public let item: Item
         public let text: String
+        public var mentions: [Mention] = []
+
+        var outlineText: String {
+            guard case .action(_, let owner, let due) = item else { return text }
+            let parts = [owner, due.map(IssueGraph.deadline)].compactMap { $0 }
+            return text + (parts.isEmpty ? "" : "（" + parts.joined(separator: "、") + "）")
+        }
+    }
+
+    public struct Mention: Sendable, Equatable {
+        public let seconds: Int
+        public let text: String
     }
 
     public enum Relation: String, Sendable, Equatable, CaseIterable {
@@ -115,7 +127,8 @@ public struct IssueGraph: Sendable, Equatable {
     /// leaves out is kept: a model correcting the text rarely repeats them, and the map has no way to remove anything.
     /// New nodes follow in the order given, and a topic or an edge may name nodes of `previous`. `nodes` may be empty
     /// then: there is nothing new.
-    public static func parse(_ data: Data, extending previous: IssueGraph? = nil) throws -> IssueGraph {
+    public static func parse(_ data: Data, extending previous: IssueGraph? = nil,
+                             saidAt times: TranscriptTimes? = nil) throws -> IssueGraph {
         let wire: Wire
         do { wire = try JSONDecoder().decode(Wire.self, from: data) } catch { throw IssueGraphError.malformed }
         guard !wire.nodes.isEmpty || previous != nil else { throw IssueGraphError.empty }
@@ -157,8 +170,21 @@ public struct IssueGraph: Sendable, Equatable {
 
         var nodes = earlier
         var place = Dictionary(uniqueKeysWithValues: earlier.enumerated().map { ($0.element.id, $0.offset) })
-        for node in parsed {
-            if let index = place[node.id] { nodes[index] = node.keeping(nodes[index]) }
+        var lastTime: Int?
+        for (offset, parsedNode) in parsed.enumerated() {
+            let index = place[parsedNode.id]
+            let before = index.map { nodes[$0] }
+            var node = before.map { parsedNode.keeping($0) } ?? parsedNode
+            node.mentions = before?.mentions ?? []
+            if let times, let first = times.seconds.first {
+                let seconds = wire.nodes[offset].at.flatMap { TranscriptTimestamp.seconds($0) }
+                    .flatMap { times.contains($0) ? $0 : nil } ?? lastTime ?? first
+                lastTime = seconds
+                if node.mentions.isEmpty || (node.item.kind != .topic && node.mentions.last?.text != node.outlineText) {
+                    node.mentions.append(Mention(seconds: seconds, text: node.outlineText))
+                }
+            }
+            if let index { nodes[index] = node }
             else { place[node.id] = nodes.count; nodes.append(node) }
         }
 
@@ -213,6 +239,26 @@ public struct IssueGraph: Sendable, Equatable {
             var label: String?
             var who: String?
             var due: String?
+            var at: String?
+
+            init(id: String, kind: String, text: String) {
+                self.id = id; self.kind = kind; self.text = text
+            }
+
+            init(from decoder: any Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                id = try fields.decode(String.self, forKey: .id)
+                kind = try fields.decode(String.self, forKey: .kind)
+                text = try fields.decode(String.self, forKey: .text)
+                topic = try fields.decodeIfPresent(String.self, forKey: .topic)
+                summary = try fields.decodeIfPresent(String.self, forKey: .summary)
+                speaker = try fields.decodeIfPresent(String.self, forKey: .speaker)
+                label = try fields.decodeIfPresent(String.self, forKey: .label)
+                who = try fields.decodeIfPresent(String.self, forKey: .who)
+                due = try fields.decodeIfPresent(String.self, forKey: .due)
+                // Invalid timing metadata must not reject otherwise valid graph content.
+                at = try? fields.decode(String.self, forKey: .at)
+            }
         }
         struct Edge: Codable {
             var from: String

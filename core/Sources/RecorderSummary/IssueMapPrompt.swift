@@ -55,10 +55,11 @@ enum IssueMapReply {
     /// The reply is asked to be the object alone. A model that still wraps it in a code fence or a sentence gives the
     /// object between its first `{` and last `}`; whatever is there is parsed as strictly as the bare object. With
     /// `previous`, the object is what the live summary's lines add to it (`IssueGraph.parse(_:extending:)`).
-    static func graph(from text: String, extending previous: IssueGraph? = nil) throws -> IssueGraph {
+    static func graph(from text: String, extending previous: IssueGraph? = nil,
+                      saidAt times: TranscriptTimes? = nil) throws -> IssueGraph {
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end else {
             throw IssueGraphError.malformed
         }
-        return try IssueGraph.parse(Data(text[start...end].utf8), extending: previous)
+        return try IssueGraph.parse(Data(text[start...end].utf8), extending: previous, saidAt: times)
     }
 }

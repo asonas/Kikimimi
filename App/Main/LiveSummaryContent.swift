@@ -41,28 +41,58 @@ struct LiveSummaryContent: View {
 /// The outline's sections as they are: the model's words are not Markdown, so `Text` takes them verbatim.
 private struct IssueOutlineList: View {
     let outline: IssueOutline
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var following = true
+    private let end = "outline-end"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(outline.sections, id: \.title) { section in
-                    Text(section.title)
-                        .kikimimiText(.label).fontWeight(.semibold).foregroundStyle(KikimimiColor.secondary).padding(.top, 6)
-                        .accessibilityAddTraits(.isHeader)
-                    if section.items.isEmpty {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    if outline.sections.isEmpty {
                         Text("まだありません").kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
                     }
-                    ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                    // Titles can repeat; offsets distinguish sections even when their time and topic match.
+                    ForEach(Array(outline.sections.enumerated()), id: \.offset) { _, section in
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("・")
-                            Text(item)
+                            Text(TranscriptTimestamp.format(Double(section.seconds)))
+                                .monospacedDigit().foregroundStyle(KikimimiColor.secondary)
+                            Text(section.topic)
                         }
-                        .kikimimiText(.body)
+                        .kikimimiText(.label).fontWeight(.semibold).padding(.top, 6)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(TranscriptTimestamp.format(Double(section.seconds)))、\(section.topic)")
+                        .accessibilityAddTraits(.isHeader)
+                        if section.items.isEmpty {
+                            Text("まだありません").kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
+                        }
+                        ForEach(Array(section.items.enumerated()), id: \.offset) { _, item in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("・")
+                                Text(item)
+                            }
+                            .kikimimiText(.body)
+                        }
                     }
+                    Color.clear.frame(height: 1).id(end)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+            }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .onScrollPhaseChange { old, phase, context in
+                guard phase == .idle, old == .interacting || old == .decelerating else { return }
+                following = context.geometry.visibleRect.maxY >= context.geometry.contentSize.height - 48
+            }
+            .onScrollGeometryChange(for: [CGFloat].self) {
+                [$0.contentSize.height, $0.containerSize.height]
+            } action: { _, _ in
+                guard following else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                    proxy.scrollTo(end, anchor: .bottom)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .textSelection(.enabled)
         }
     }
 }

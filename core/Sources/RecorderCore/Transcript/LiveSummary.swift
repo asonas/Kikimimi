@@ -47,12 +47,10 @@ public final class LiveSummary {
     static let firstLines = 3
     /// Lines carried over this long go straight to an update, keeping each check well inside Jev's request limit.
     static let carryLimit = 8_000
-    /// The judge reads the outline with the carried lines, and the outline has no cap, so the lines left to carry shrink
-    /// as it grows: the judge's request stays under `requestLimit` characters. `minimumCarry` keeps a long outline from
-    /// sending every few lines straight to an update; past `requestLimit - minimumCarry` the judge reads only the newest
-    /// items of each section. A judge that misses an older item can only ask for one update too many.
+    /// The chronological outline needs only its recent suffix: the judge looks at the new lines. Missing an old item
+    /// can only ask for an extra update. A long outline must not bypass the judge more often.
     static let requestLimit = 9_000
-    static let minimumCarry = 2_000
+    static let outlineLimit = 3_000
 
     /// What the map lists, in the form the judge reads and `live-summary.md` holds. nil until the first update.
     public var outline: IssueOutline? { graph.map { IssueOutline($0) } }
@@ -95,7 +93,7 @@ public final class LiveSummary {
                 }
                 do {
                     if let previous = self.graph {
-                        let outline = IssueOutline(previous).markdown(limit: Self.requestLimit - Self.minimumCarry)
+                        let outline = IssueOutline(previous).markdown(limit: Self.outlineLimit)
                         if text.count < Self.carriedLimit(outline: outline.count), !approved {
                             guard mayStillSend() else { return }
                             let changed = try await summarizer.changed(previous: outline, newLines: text)
@@ -163,7 +161,7 @@ public final class LiveSummary {
     func settle() async { await ending?.value; ending = nil }
 
     /// How many characters of carried lines go straight to an update, given the outline's length.
-    static func carriedLimit(outline: Int) -> Int { max(minimumCarry, min(carryLimit, requestLimit - outline)) }
+    static func carriedLimit(outline: Int) -> Int { min(carryLimit, requestLimit - outline) }
 
     /// A rate limit, or a reply the map could not read: one in a row is waited out, the next stops the summary.
     private static func isWorthRetrying(_ error: any Error) -> Bool {
