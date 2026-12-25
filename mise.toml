@@ -45,6 +45,11 @@ python3 -B scripts/test_licenses.py
 swift test --package-path core
 """
 
+[tasks."render-licenses"]
+description = "Draw the licenses window and voices help to PNGs in light and dark"
+usage = 'arg "[output]" help="Directory for the PNGs" default="build/licenses"'
+run = './scripts/render-licenses.sh "$usage_output"'
+
 [tasks."render-issue-map"]
 description = "Draw the live 論点マップ to PNGs (light and dark; the recording window's card and the larger window) without building the app"
 usage = 'arg "[output]" help="Directory for the PNGs" default="build/issue-map"'

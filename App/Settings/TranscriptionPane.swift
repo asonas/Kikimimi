@@ -3,6 +3,7 @@ import RecorderCore
 
 struct TranscriptionPane: View {
     let env: AppEnvironment
+    @Environment(\.openWindow) private var openWindow
     @State private var confirming: TranscriptionModel?
     @State private var removalFailure: String?
     private var capturing: Bool { env.recorder.phase.isCapturing }
@@ -31,7 +32,7 @@ struct TranscriptionPane: View {
                     "オンにする前の録音にも、「文字起こしをやり直す」と名前が付きます。",
                     "一つの区間に二人の発言が入ると、長く話した方の名前になります。Cohereは区間が長いため、録音後のモデルにはWhisperを勧めます。",
                     "モデル: SpeakerKit（Argmax）、pyannote、WeSpeaker、VBx。CC BY 4.0 などのライセンスです。詳しくは NOTICE をご覧ください。",
-                ])
+                ], action: .init(label: "NOTICE を開く") { openWindow.openLicense("NOTICE") })
             }) {
                 SettingsRow("相手側の話者を分ける",
                             description: "相手の声を聞き分けて、「相手A」「相手B」の仮の名前を付けます。初めてオンにすると、モデル（約\(Int((Double(env.voices.size.downloadBytes) / 1_000_000).rounded()))MB）をダウンロードします。") {
