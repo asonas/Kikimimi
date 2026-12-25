@@ -41,6 +41,76 @@ struct AgendaTests {
         #expect(after.rows.first?.session?.state == .transcribed)
     }
 
+    @Test func underwayIncludesStartAndExcludesEnd() {
+        let scheduled = event("one", now)
+        let row = Agenda(events: [scheduled], sessions: []).rows.first!
+        #expect(row.scheduledEnd == scheduled.end)
+        #expect(!row.isUnderway(at: now.addingTimeInterval(-0.001)))
+        #expect(row.isUnderway(at: now))
+        #expect(row.isUnderway(at: scheduled.end.addingTimeInterval(-0.001)))
+        #expect(!row.isUnderway(at: scheduled.end))
+        #expect(Agenda(events: [scheduled], sessions: []).initialRow(now: scheduled.end, calendar: calendar) == nil)
+    }
+
+    @Test func allDayIsExcludedAndOverlappingEventsAreBothUnderway() {
+        let first = event("one", now.addingTimeInterval(-600), identifier: "one")
+        let second = event("two", now, identifier: "two")
+        let allDay = event("allDay", now, allDay: true)
+        let agenda = Agenda(events: [allDay, second, first], sessions: [])
+        #expect(Agenda(events: [allDay], sessions: []).rows.isEmpty)
+        #expect(agenda.rows.filter { $0.isUnderway(at: now) }.map(\.id) == [.event("one"), .event("two")])
+        #expect(agenda.initialRow(now: now, calendar: calendar)?.event == second)
+    }
+
+    @Test func overnightIsUnderwayOnBothDaysAndListedUnderStartingDay() {
+        let midnight = calendar.startOfDay(for: now)
+        let scheduled = event("overnight", midnight.addingTimeInterval(-900))
+        let row = Agenda(events: [scheduled], sessions: []).rows.first!
+        #expect(row.isUnderway(at: midnight.addingTimeInterval(-1)))
+        #expect(row.isUnderway(at: midnight.addingTimeInterval(1)))
+        let startingDay = calendar.date(byAdding: .day, value: -1, to: midnight)!
+        #expect(calendar.startOfDay(for: row.start) == startingDay)
+        #expect(Agenda.select([scheduled], in: startingDay..<midnight, calendars: nil) == [scheduled])
+        #expect(Agenda.select([scheduled], in: midnight..<midnight.addingTimeInterval(86400), calendars: nil).isEmpty)
+    }
+
+    @Test func recordingKeepsSlotEndRegardlessOfCaptureState() {
+        let scheduled = event("one", now.addingTimeInterval(-600))
+        let saved = take(1, at: now.addingTimeInterval(-300), for: scheduled)
+        let live = SessionListing.recording(saved.ref, startedAt: saved.startedAt, title: "編集会議")
+        let during = Agenda(events: [scheduled], sessions: [live], links: [live.id: scheduled.id])
+        let after = Agenda(events: [scheduled], sessions: [saved])
+        for agenda in [during, after] {
+            let row = agenda.rows.first!
+            #expect(row.event == nil)
+            #expect(row.scheduledEnd == scheduled.end)
+            #expect(!row.isUnderway(at: scheduled.start.addingTimeInterval(-0.001)))
+            #expect(row.isUnderway(at: scheduled.start))
+            #expect(row.isUnderway(at: now))
+            #expect(row.isUnderway(at: scheduled.end.addingTimeInterval(-0.001)))
+            #expect(!row.isUnderway(at: scheduled.end))
+            #expect(agenda.initialRow(now: now, calendar: calendar)?.session == row.session)
+            #expect(agenda.initialRow(now: now, calendar: calendar, active: live.id)?.session == row.session)
+        }
+        // A completed slot remains a recording fallback, never the running-event preference.
+        let upcoming = event("next", now.addingTimeInterval(600), identifier: "next")
+        #expect(Agenda(events: [scheduled, upcoming], sessions: [saved]).initialRow(now: now, calendar: calendar)?.event == upcoming)
+    }
+
+    @Test func secondTakeAndAdHocRecordingHaveNoScheduledEnd() {
+        let scheduled = event("one", now.addingTimeInterval(-600))
+        let first = take(1, at: now.addingTimeInterval(-300), for: scheduled)
+        let second = take(2, at: now.addingTimeInterval(-60), for: scheduled)
+        let adHoc = SessionListing.recording(take(3, at: now).ref, startedAt: now, title: "週次の打ち合わせ")
+        let agenda = Agenda(events: [scheduled], sessions: [adHoc, second, first])
+        #expect(agenda.rows.first?.isUnderway(at: now) == true)
+        for id in [second.id, adHoc.id] {
+            let row = agenda.rows.first { $0.session?.id == id }!
+            #expect(row.scheduledEnd == nil)
+            #expect(!row.isUnderway(at: now))
+        }
+    }
+
     @Test func adHocRecordingNeedsNoCalendarAndUsesItsActualStartForTheName() {
         let ref = take(1, at: now).ref
         let live = SessionListing.recording(ref, startedAt: now, title: "")

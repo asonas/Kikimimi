@@ -25,7 +25,14 @@ public struct Agenda: Sendable, Equatable {
         }
         public let id: ID
         public let start: Date
+        /// The calendar event's end, kept when a recording takes the event's slot. nil for a recording at its own start.
+        public let scheduledEnd: Date?
         public let content: Content
+
+        public func isUnderway(at now: Date) -> Bool {
+            guard let scheduledEnd else { return false }
+            return start <= now && now < scheduledEnd
+        }
 
         public var title: String {
             switch content {
@@ -69,13 +76,13 @@ public struct Agenda: Sendable, Equatable {
             }
             if let matches, matches.count == 1, let event = matches.first,
                byID[event.id]?.count == 1, occupied.insert(event.id).inserted {
-                result.append(Row(id: .event(event.id), start: event.start, content: .session(session)))
+                result.append(Row(id: .event(event.id), start: event.start, scheduledEnd: event.end, content: .session(session)))
             } else {
-                result.append(Row(id: .session(session.id), start: session.startedAt, content: .session(session)))
+                result.append(Row(id: .session(session.id), start: session.startedAt, scheduledEnd: nil, content: .session(session)))
             }
         }
         for event in timed where occupied.insert(event.id).inserted {
-            result.append(Row(id: .event(event.id), start: event.start, content: .event(event)))
+            result.append(Row(id: .event(event.id), start: event.start, scheduledEnd: event.end, content: .event(event)))
         }
         rows = result.sorted { lhs, rhs in
             if lhs.start != rhs.start { return lhs.start < rhs.start }
@@ -126,10 +133,7 @@ public struct Agenda: Sendable, Equatable {
 
     public func initialRow(now: Date, calendar: Calendar, active: UUID? = nil) -> Row? {
         if let active, let row = rows.first(where: { $0.session?.id == active }) { return row }
-        if let running = rows.last(where: { row in
-            guard let event = row.event else { return false }
-            return event.start <= now && now < event.end
-        }) { return running }
+        if let running = rows.last(where: { $0.event != nil && $0.isUnderway(at: now) }) { return running }
         if let next = rows.first(where: { $0.event != nil && $0.start > now }) { return next }
         return rows.filter { row in
             guard let session = row.session else { return false }
