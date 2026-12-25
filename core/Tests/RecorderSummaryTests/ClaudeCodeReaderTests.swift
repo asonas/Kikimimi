@@ -36,7 +36,7 @@ private func output(status: Int32 = 0, title: String? = "仕様", digest: String
 private func reader(_ model: ClaudeCodeModel = .haiku, calls: Calls = Calls(),
                     respond: @escaping @Sendable (ClaudeCodeCommand) async throws -> ChildOutput = { _ in output() }) -> ClaudeCodeReader {
     ClaudeCodeReader(model: model, executable: binary,
-                     workingDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("Kikimimi-ClaudeCode-tests"),
+                     workingDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("Kikimimi-ClaudeCode-tests", isDirectory: true),
                      timeout: .seconds(7)) { command in
         _ = calls.begin(command)
         defer { calls.end() }
