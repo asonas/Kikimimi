@@ -71,6 +71,48 @@ private let remote = URL(fileURLWithPath: "/tmp/remote")
 private let me = URL(fileURLWithPath: "/tmp/me")
 private let speech = [Float](repeating: 0.1, count: seconds(4))
 
+@Test func voiceWindowsPadOnlyRemoteAndKeepFileTimes() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    var samples = speech
+    for i in seconds(2)..<seconds(2.1) { samples[i] = 0 }
+    let session = FakeSession(), engine = engine(base, session, audio: [remote: samples, me: samples])
+    let request = TranscribeRequest(audio: .init(me: me, remote: remote), language: "ja", remoteTurns: [
+        .init(start: 0, end: 2, voice: 0), .init(start: 2, end: 4, voice: 1)])
+    let result = try await engine.transcribe(request, progress: { _, _ in })
+    #expect(await session.calls == [seconds(2.4), seconds(2.4), seconds(4)])
+    #expect(result.remote?.map { [$0.start, $0.end] } == [[0, 2], [2, 4]])
+    #expect(result.me?.map { [$0.start, $0.end] } == [[0, 4]])
+    #expect(engine.cutsAtVoices)
+    #expect(engine.identity(for: request).chunking == "voice-quiet-35s")
+}
+
+@Test(arguments: [0, 1, 2]) func unchangedWindowsWithoutVoiceChanges(_ kind: Int) async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let session = FakeSession(), engine = engine(base, session, audio: [remote: speech])
+    let turns: [SpeakerTurn] = kind == 0 ? [] : kind == 1 ? [.init(start: .nan, end: .infinity, voice: 0)] :
+        [.init(start: 0, end: 4, voice: 0)]
+    let request = TranscribeRequest(audio: .init(remote: remote), language: "ja", remoteTurns: turns)
+    let result = try await engine.transcribe(request, progress: { _, _ in })
+    #expect(await session.calls == [seconds(4)])
+    #expect(result.remote?.map { [$0.start, $0.end] } == [[0, 4]])
+    #expect(engine.identity(for: request).chunking == "quiet-35s")
+    #expect(engine.identity(for: .init(audio: .init(me: me), language: "ja", remoteTurns: turns)).chunking == "quiet-35s")
+}
+
+@Test func longVoiceWindowsStayWithinSessionLimitAndClipLateTurns() async throws {
+    let base = try modelBase(); defer { try? FileManager.default.removeItem(at: base) }
+    let samples = [Float](repeating: 0.1, count: seconds(71))
+    let session = FakeSession(), engine = engine(base, session, audio: [remote: samples])
+    let request = TranscribeRequest(audio: .init(remote: remote), language: "ja", remoteTurns: [
+        .init(start: 0, end: 50, voice: 0), .init(start: 50, end: 71, voice: 1),
+        .init(start: 71, end: 73, voice: 2), .init(start: 900, end: 902, voice: 3)])
+    let result = try #require(try await engine.transcribe(request, progress: { _, _ in }).remote)
+    #expect(result.first?.start == 0)
+    #expect(result.last?.end == 71)
+    #expect(zip(result, result.dropFirst()).allSatisfy { $0.end == $1.start })
+    #expect(await session.calls.allSatisfy { $0 <= CohereWindows.maxSamples })
+}
+
 // MARK: - Live
 
 @Test func cohereLiveLoadWaitsWhileAnotherHolderHasTheSlot() async throws {

@@ -13,8 +13,10 @@ public struct TranscribeRequest: Sendable {
     /// Terms to expect, the most important last: the recording's own words, then the vocabulary's terms oldest first.
     /// Engines with a prompt slot (Whisper) may use them; others ignore them.
     public var hint: [String]
-    public init(audio: PerTrack<URL>, language: String, hint: [String] = []) {
-        self.audio = audio; self.language = language; self.hint = hint
+    /// Who speaks when, in the remote track's own time. Empty when unknown; engines that do not cut at voices ignore it.
+    public var remoteTurns: [SpeakerTurn]
+    public init(audio: PerTrack<URL>, language: String, hint: [String] = [], remoteTurns: [SpeakerTurn] = []) {
+        self.audio = audio; self.language = language; self.hint = hint; self.remoteTurns = remoteTurns
     }
 }
 
@@ -30,6 +32,10 @@ public enum TranscriberError: Error, Sendable, Equatable {
 /// adapter: WhisperKit loads once per call, runs remote then self one at a time, and unloads before returning (also on
 /// throw and cancel). Core never sees an engine type and never decides engine resource use.
 public protocol Transcriber: Sendable {
+    /// Whether `transcribe` cuts the remote track where `remoteTurns` change voice. Core then separates voices first.
+    var cutsAtVoices: Bool { get }
+    /// Provenance of this request's output, which can depend on `remoteTurns`. Pure; no model load.
+    func identity(for request: TranscribeRequest) -> TranscriberIdentity
     /// Provenance written into segments.json. Pure; no model load.
     func identity(language: String) -> TranscriberIdentity
     /// Returns the engine's segments for every track in `request.audio`, each in that track file's own time
@@ -39,6 +45,11 @@ public protocol Transcriber: Sendable {
     /// Core turns it into one monotone session fraction (`TranscriptionProgress`). Never touches the network.
     func transcribe(_ request: TranscribeRequest,
                     progress: @escaping @Sendable (Track, Double) -> Void) async throws -> PerTrack<[EngineSegmentDTO]>
+}
+
+public extension Transcriber {
+    var cutsAtVoices: Bool { false }
+    func identity(for request: TranscribeRequest) -> TranscriberIdentity { identity(language: request.language) }
 }
 
 /// What a model takes: bytes to fetch, and bytes left on disk once the install is done.
@@ -452,10 +463,19 @@ public final class TranscriptionService {
                 .filter { !approved.contains($0) }
             let hint = sessionTerms + approved
             try Task.checkCancellation()
+            var request = TranscribeRequest(audio: audio, language: language, hint: hint)
+            var separation: VoiceSeparation?
+            var turns: [SpeakerTurn] = []
+            let separateFirst = separate && engine.cutsAtVoices && audio.remote != nil
+            if separateFirst, let remote = audio.remote {
+                (separation, turns) = try await separateVoices(in: remote)
+                request.remoteTurns = turns
+            }
+            try Task.checkCancellation()
             let raw: PerTrack<[EngineSegmentDTO]>
             if audio.present.isEmpty { raw = .init() }
             else {
-                raw = try await engine.transcribe(.init(audio: audio, language: language, hint: hint)) { [weak self] track, fraction in
+                raw = try await engine.transcribe(request) { [weak self] track, fraction in
                     Task { @MainActor [weak self] in self?.progressChanged(ref, token: token, track: track, fraction: fraction) }
                 }
             }
@@ -466,29 +486,16 @@ public final class TranscriptionService {
                 normalized[track] = EngineOutput.normalize(result, audioDuration: durations[track]!)
                 statuses[track] = .transcribed
             }
-            var separation: VoiceSeparation?
-            if separate, let voices, let remote = normalized.remote, !remote.isEmpty, let audio = audio.remote {
-                separation = VoiceSeparation(separator: voices.separator.identity)
-                do {
-                    guard await voices.separator.status() == .ready else { throw TranscriberError.engine("声のモデルは未導入です") }
-                    let turns = try await voices.separator.turns(in: audio)
-                    try Task.checkCancellation()
-                    let assigned = VoiceAssignment.assign(turns, to: remote)
-                    normalized.remote = zip(remote, assigned).map { segment, voice in
-                        var segment = segment; segment.voice = voice; return segment
-                    }
-                } catch {
-                    if Task.isCancelled || error is CancellationError || (error as? TranscriberError) == .cancelled {
-                        throw CancellationError()
-                    }
-                    let reason = if case TranscriberError.engine(let message) = error { message } else { String(describing: error) }
-                    separation?.failure = reason
-                    Logger(subsystem: "as.ason.Kikimimi", category: "Voices").error("Voice separation failed: \(reason, privacy: .public)")
+            if separate, let remote = normalized.remote, !remote.isEmpty, let audio = audio.remote {
+                if !separateFirst { (separation, turns) = try await separateVoices(in: audio) }
+                let assigned = VoiceAssignment.assign(turns, to: remote)
+                normalized.remote = zip(remote, assigned).map { segment, voice in
+                    var segment = segment; segment.voice = voice; return segment
                 }
-            }
+            } else { separation = nil }
             let segments = try TimelineBuilder.build(tracks: normalized, offsets: SessionTimeline.offsets(of: meta.tracks))
             let file = SegmentsFile(schemaVersion: SegmentsFile.currentSchemaVersion, createdAt: Date(),
-                transcriber: engine.identity(language: language), tracks: statuses, segments: segments,
+                transcriber: engine.identity(for: request), tracks: statuses, segments: segments,
                 hint: approved.isEmpty ? nil : approved, sessionTerms: sessionTerms.isEmpty ? nil : sessionTerms, voices: separation)
             try Task.checkCancellation()
             try await store.saveTranscription(ref, file, rules: snapshot.rules)
@@ -501,6 +508,26 @@ public final class TranscriptionService {
                 modelFoundMissing(model, generation: generation)
                 finish(ref, token: token, state: .queued)
             } else { finish(ref, token: token, state: .failed(String(describing: error))) }
+        }
+    }
+
+    private func separateVoices(in audio: URL) async throws -> (VoiceSeparation?, [SpeakerTurn]) {
+        guard let voices else { return (nil, []) }
+        var separation = VoiceSeparation(separator: voices.separator.identity)
+        do {
+            try Task.checkCancellation()
+            guard await voices.separator.status() == .ready else { throw TranscriberError.engine("声のモデルは未導入です") }
+            let turns = try await voices.separator.turns(in: audio)
+            try Task.checkCancellation()
+            return (separation, turns)
+        } catch {
+            if Task.isCancelled || error is CancellationError || (error as? TranscriberError) == .cancelled {
+                throw CancellationError()
+            }
+            let reason = if case TranscriberError.engine(let message) = error { message } else { String(describing: error) }
+            separation.failure = reason
+            Logger(subsystem: "as.ason.Kikimimi", category: "Voices").error("Voice separation failed: \(reason, privacy: .public)")
+            return (separation, [])
         }
     }
 

@@ -124,6 +124,12 @@ public actor CohereEngine: TranscriptionEngine {
     }
 
     public nonisolated var size: ModelSize { spec.size }
+    public nonisolated var cutsAtVoices: Bool { true }
+
+    public nonisolated func identity(for request: TranscribeRequest) -> TranscriberIdentity {
+        let cuts = request.audio.remote != nil && !VoiceCuts(request.remoteTurns).ranges.isEmpty
+        return spec.identity(language: request.language, chunking: cuts ? "voice-quiet-35s" : CohereWindows.chunking)
+    }
 
     public nonisolated func identity(language: String) -> TranscriberIdentity {
         spec.identity(language: language, chunking: CohereWindows.chunking)
@@ -159,6 +165,7 @@ public actor CohereEngine: TranscriptionEngine {
             for track in [Track.remote, .me] {
                 guard let url = request.audio[track] else { continue }
                 out[track] = try await transcribe(url, track: track, with: loaded, language: request.language,
+                                                  cuts: VoiceCuts(track == .remote ? request.remoteTurns : []),
                                                   progress: progress)
             }
             session = nil
@@ -175,15 +182,20 @@ public actor CohereEngine: TranscriptionEngine {
     }
 
     private func transcribe(_ url: URL, track: Track, with session: any CohereSession, language: String,
+                            cuts: VoiceCuts,
                             progress: @escaping @Sendable (Track, Double) -> Void) async throws -> [EngineSegmentDTO] {
         let source = try audio(url)
         let total = Double(max(1, source.estimatedSamples))
-        var windows = CohereWindows()
+        var windows = CohereWindows(cuts: cuts)
         var segments: [EngineSegmentDTO] = []
         progress(track, 0)
         while let window = try windows.next(from: source) {
             try Task.checkCancellation()
-            if !window.isSilent { segments += window.placed(try await session.transcribe(window.samples, language: language)) }
+            if !window.isSilent {
+                let silence = [Float](repeating: 0, count: windows.padding)
+                let input = silence + window.samples + silence
+                segments += window.placed(try await session.transcribe(input, language: language), padding: windows.padding)
+            }
             progress(track, min(1.0.nextDown, Double(window.end) / total))
         }
         try Task.checkCancellation()
