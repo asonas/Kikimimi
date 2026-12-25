@@ -152,6 +152,39 @@ struct AgendaTests {
         }
     }
 
+    @Test func sameStartOrderSurvivesRefreshAndEachRecording() {
+        let events = (0..<3).map { index in
+            let base = event("\(index)", now, identifier: "\(index)")
+            return CalendarEvent(id: base.id, title: base.title, start: base.start,
+                                 end: now.addingTimeInterval(Double(index + 1) * 1800),
+                                 calendarID: base.calendarID, calendarTitle: base.calendarTitle,
+                                 meetingURL: nil, eventIdentifier: base.eventIdentifier)
+        }
+        let orders = [[0,1,2], [0,2,1], [1,0,2], [1,2,0], [2,0,1], [2,1,0]]
+        let expected = events.map { Agenda.Row.ID.event($0.id) }
+        for order in orders {
+            let refreshed = order.map { events[$0] }
+            #expect(Agenda(events: refreshed, sessions: []).rows.map(\.id) == expected)
+            for index in events.indices {
+                let saved = take(index + 1, at: now.addingTimeInterval(60), for: events[index])
+                let live = SessionListing.recording(saved.ref, startedAt: saved.startedAt, title: "編集会議")
+                for agenda in [Agenda(events: refreshed, sessions: [live], links: [live.id: events[index].id]),
+                               Agenda(events: refreshed, sessions: [saved])] {
+                    #expect(agenda.rows.map(\.id) == expected)
+                    for position in events.indices {
+                        if position == index {
+                            #expect(agenda.rows[position].session?.id == saved.id)
+                            #expect(agenda.rows[position].event == nil)
+                        } else {
+                            #expect(agenda.rows[position].event == events[position])
+                            #expect(agenda.rows[position].session == nil)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     @Test func tiesHaveAStableOrderAndTheSameFirstTake() {
         let a = event("a", now), b = event("b", now, identifier: "b")
         let one = take(1, at: now, for: a), two = take(2, at: now, for: a)
