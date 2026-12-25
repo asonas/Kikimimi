@@ -5,7 +5,7 @@ import SwiftUI
 enum LiveSummaryDisplay: String, CaseIterable {
     case outline, map
 
-    var label: String { self == .outline ? "箇条書き" : "論点マップ" }
+    var label: String { self == .outline ? "時系列" : "論点マップ" }
 }
 
 /// What the recording window's 「ここまでの要点」 card holds once the summary has a map: the switch, and the outline or the
