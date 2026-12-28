@@ -278,10 +278,14 @@ export entry = frame {
   }
 
   detail = frame {
+    width: 100%,
     layout: {stack: {direction: .column, item-gap: 1px}},
     children: [title, metaLine],
 
     title = text {
+      doc: "件名は1行。入りきらない分は末尾を「…」で省略する。",
+      width: 100%,
+      height: 20px,
       fill: p.palette.ink,
       contents: "駅前朝市の運営者インタビュー",
       font-size: 14,

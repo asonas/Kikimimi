@@ -37,3 +37,35 @@ event = frame : timeline.eventDetail {
   width: 640px,
   height: 700px
 }
+
+longTitle = frame : timeline.recordingDetail {
+  doc: "長い件名の例。Elyxは自動で省略しないので「…」は手で入れている。",
+  left: 0px,
+  top: 1640px,
+
+  sidebar {
+    review {
+      detail {
+        title {
+          contents: "商店街の広報打ち合わせと来…"
+        }
+      }
+    }
+  }
+}
+
+menuLongTitle = frame : timeline.menuTimeline {
+  doc: "長い件名の例。Elyxは自動で省略しないので「…」は手で入れている。",
+  left: 1240px,
+  top: 1640px,
+
+  agenda {
+    review {
+      detail {
+        title {
+          contents: "商店街の広報打ち合わせと来春の朝…"
+        }
+      }
+    }
+  }
+}
