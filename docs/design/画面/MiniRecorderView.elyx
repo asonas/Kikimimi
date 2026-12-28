@@ -136,7 +136,7 @@ export mini = frame {
 
           caption {
             fill[0].color: c.colors.ink,
-            contents: "箇条書き",
+            contents: "時系列",
             font-size: 13
           }
         }
