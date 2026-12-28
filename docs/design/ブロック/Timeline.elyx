@@ -1,0 +1,821 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/素材/calendar.svg" as calendar
+import "docs/design/素材/share.svg" as share
+import "docs/design/トークン/timeline.elyx" as p
+import "docs/design/素材/timeline/sound.svg" as sound
+import "docs/design/素材/timeline/back.svg" as back
+import "docs/design/素材/timeline/next.svg" as next
+import "docs/design/素材/timeline/record.svg" as record
+import "docs/design/素材/timeline/search.svg" as search
+import "docs/design/素材/timeline/filter.svg" as filterGlyph
+import "docs/design/素材/timeline/more.svg" as more
+import "docs/design/素材/timeline/info.svg" as info
+import "docs/design/素材/timeline/play.svg" as play
+import "docs/design/素材/timeline/wave.svg" as wave
+import "docs/design/素材/timeline/plus.svg" as plus
+
+export dateCell = frame {
+  left: 0px,
+  top: 0px,
+  width: 36px,
+  layout: {stack: {direction: .column, align-items: .center, item-gap: 1px}},
+  children: [day, num, marks],
+
+  day = text {
+    fill: p.palette.secondary,
+    contents: "月",
+    font-size: 12
+  }
+
+  num = frame {
+    width: 23px,
+    height: 23px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: 17px,
+    children: digit,
+
+    digit = text {
+      fill: p.palette.ink,
+      contents: "21",
+      font-size: 13,
+      font-style: "Medium"
+    }
+  }
+
+  marks = frame {
+    height: 4px,
+    layout: {stack: {item-gap: 3px}},
+    children: [a, b],
+
+    a = shape {
+      width: 4px,
+      height: 4px,
+      fill: p.palette.orange,
+      type: .ellipse
+    }
+
+    b = shape {
+      width: 4px,
+      height: 4px,
+      fill: p.palette.blue,
+      type: .ellipse
+    }
+  }
+}
+
+export week = frame {
+  left: 0px,
+  top: 150px,
+  width: 264px,
+  layout: {stack: {justify-content: .space-between}},
+  children: [mon, tue, wed, thu, fri, sat, sun],
+
+  mon = frame : dateCell {
+    num {
+      fill[0].color: p.palette.orange,
+
+      digit {
+        fill[0].color: .white,
+        font-style: "Bold"
+      }
+    }
+  }
+
+  tue = frame : dateCell {
+    marks {
+      a {
+        display: .none
+      }
+    }
+
+    day {
+      contents: "火"
+    }
+
+    num {
+      digit {
+        contents: "22"
+      }
+    }
+  }
+
+  wed = frame : dateCell {
+    marks {
+      a {
+        display: .none
+      }
+
+      b {
+        display: .none
+      }
+    }
+
+    day {
+      contents: "水"
+    }
+
+    num {
+      digit {
+        contents: "23"
+      }
+    }
+  }
+
+  thu = frame : dateCell {
+    marks {
+      a {
+        display: .none
+      }
+    }
+
+    day {
+      contents: "木"
+    }
+
+    num {
+      digit {
+        contents: "24"
+      }
+    }
+  }
+
+  fri = frame : dateCell {
+    marks {
+      a {
+        display: .none
+      }
+    }
+
+    day {
+      contents: "金"
+    }
+
+    num {
+      digit {
+        contents: "25"
+      }
+    }
+  }
+
+  sat = frame : dateCell {
+    num {
+      digit {
+        fill[0].color: p.palette.muted,
+        contents: "26"
+      }
+    }
+
+    marks {
+      opacity: 0
+    }
+
+    day {
+      contents: "土"
+    }
+  }
+
+  sun = frame : dateCell {
+    num {
+      digit {
+        fill[0].color: p.palette.muted,
+        contents: "27"
+      }
+    }
+
+    marks {
+      opacity: 0
+    }
+
+    day {
+      contents: "日"
+    }
+  }
+}
+
+export dateBar = frame {
+  left: 0px,
+  top: 300px,
+  width: 264px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  children: [title, buttons],
+
+  title = text {
+    fill: p.palette.ink,
+    contents: "2026年12月",
+    font-size: 17,
+    font-style: "Bold"
+  }
+
+  buttons = frame {
+    layout: {stack: {align-items: .center, item-gap: 8px}},
+    children: [today, arrows],
+
+    today = frame {
+      layout: {stack: {}},
+      fill: .white,
+      border: rgb(0%, 0%, 0%, 7.8431%),
+      corner-radius: 7px,
+      padding: [3px, 8px],
+      children: label,
+
+      label = text {
+        fill: p.palette.ink,
+        contents: "今日",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+
+    arrows = frame {
+      layout: {stack: {item-gap: 17px}},
+      fill: .white,
+      border: rgb(0%, 0%, 0%, 7.8431%),
+      corner-radius: 7px,
+      padding: [4px, 8px],
+      children: [prev, fwd],
+
+      prev = asset {
+        width: 15px,
+        height: 15px,
+        fill: p.palette.ink,
+        contents: back
+      }
+
+      fwd = asset {
+        width: 15px,
+        height: 15px,
+        fill: p.palette.ink,
+        contents: next
+      }
+    }
+  }
+}
+
+export entry = frame {
+  left: 0px,
+  top: 410px,
+  width: 276px,
+  height: 44px,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  corner-radius: 7px,
+  padding: [3px, 6px],
+  children: [time, bar, detail],
+
+  time = text {
+    width: 40px,
+    fill: p.palette.secondary,
+    contents: "10:00",
+    font-size: 13,
+    font-style: "Bold",
+    font-features: .tabular-figures
+  }
+
+  bar = frame {
+    width: 3px,
+    height: 29px,
+    fill: p.palette.orange,
+    corner-radius: 2px
+  }
+
+  detail = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 1px}},
+    children: [title, metaLine],
+
+    title = text {
+      doc: "件名は1行。入りきらない分は末尾を「…」で省略する。",
+      width: 100%,
+      height: 20px,
+      fill: p.palette.ink,
+      contents: "駅前朝市の運営者インタビュー",
+      font-size: 14,
+      font-style: "Bold"
+    }
+
+    metaLine = frame {
+      layout: {stack: {align-items: .center, item-gap: 4px}},
+      children: [glyph, desc],
+
+      glyph = asset {
+        width: 13px,
+        height: 13px,
+        fill: p.palette.orange,
+        contents: sound
+      }
+
+      desc = text {
+        fill: p.palette.secondary,
+        contents: "録音済み  ·  32分18秒",
+        font-size: 12
+      }
+    }
+  }
+}
+
+export event = frame : entry {
+  left: 0px,
+  top: 560px,
+
+  detail {
+    metaLine {
+      glyph {
+        fill[0].color: p.palette.blue,
+        contents: calendar
+      }
+
+      desc {
+        contents: "14:15まで  ·  Google Meet"
+      }
+    }
+
+    title {
+      contents: "冬号の編集会議"
+    }
+  }
+
+  bar {
+    fill[0].color: p.palette.blue
+  }
+
+  time {
+    contents: "13:30"
+  }
+}
+
+export now = frame {
+  left: 0px,
+  top: 710px,
+  width: 276px,
+  height: 22px,
+  layout: {stack: {align-items: .center}},
+  padding: [0px, 5px],
+  children: [stamp, rule],
+
+  stamp = frame {
+    layout: {stack: {}},
+    fill: p.palette.now,
+    corner-radius: 14px,
+    padding: [1px, 6px],
+    children: clock,
+
+    clock = text {
+      fill: .white,
+      contents: "13:28",
+      font-size: 12,
+      font-style: "Bold",
+      font-features: .tabular-figures
+    }
+  }
+
+  rule = frame {
+    width: 216px,
+    height: 1px,
+    opacity: 0.7,
+    fill: p.palette.now
+  }
+}
+
+export newRecording = frame {
+  meta: {code: "App/Main/PrepareRecordingView.swift#StartRecordingButton"},
+  left: 0px,
+  top: 820px,
+  height: 34px,
+  layout: {
+    stack: {justify-content: .center, align-items: .center, item-gap: 8px}
+  },
+  fill: p.menu.record,
+  corner-radius: 8px,
+  padding: [0px, 16px],
+  children: [glyph, label],
+
+  glyph = asset {
+    width: 16px,
+    height: 16px,
+    fill: .white,
+    contents: record
+  }
+
+  label = text {
+    fill: .white,
+    contents: "録音を開始",
+    font-size: 14,
+    font-style: "Bold"
+  }
+}
+
+export window = frame {
+  meta: {code: "App/MainWindowView.swift#MainWindowView"},
+  left: 640px,
+  top: 0px,
+  width: 920px,
+  height: 510px,
+  min-width: 640px,
+  min-height: 510px,
+  layout: {grid: {columns: [288px, 1fr], rows: 1fr}},
+  fill: .white,
+  border: {color: rgb(7.451%, 9.0196%, 13.3333%, 14.902%), position: .outside},
+  shadow: {
+    drop-shadow: {
+      color: rgb(9.4118%, 13.7255%, 20.3922%, 12.1569%),
+      offset: point(0px, 12px),
+      blur-radius: 36px
+    }
+  },
+  corner-radius: 13px,
+  overflow: .clip,
+  children: [sidebar, reader],
+
+  sidebar = frame {
+    meta: {code: "App/Main/AgendaSidebar.swift#AgendaSidebar"},
+    width: 288px,
+    height: 100%,
+    layout: {stack: {direction: .column, align-items: .center}},
+    fill: p.palette.panel,
+    border: {color: p.palette.line, sides: .right},
+    children: [
+      tools,
+      month,
+      days,
+      dayHead,
+      early,
+      interview,
+      marker,
+      meeting,
+      review,
+      later,
+      evening,
+      footer
+    ],
+
+    tools = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      padding: [0px, 12px],
+      children: [lights, actions],
+
+      lights = frame : w.lights {}
+
+      actions = frame {
+        layout: {stack: {align-items: .center, item-gap: 16px}},
+        children: [find, filterButton],
+
+        find = asset {
+          width: 19px,
+          height: 19px,
+          fill: p.palette.secondary,
+          contents: search
+        }
+
+        filterButton = asset {
+          width: 20px,
+          height: 20px,
+          fill: p.palette.secondary,
+          contents: filterGlyph
+        }
+      }
+    }
+
+    month = frame : dateBar {}
+
+    days = frame : week {
+      padding-top: 6px,
+      padding-left: 0px,
+      padding-bottom: 6px,
+      padding-right: 0px
+    }
+
+    dayHead = frame {
+      width: 264px,
+      height: 27px,
+      layout: {stack: {align-items: .center, item-gap: 8px}},
+      border: {color: p.palette.line, sides: .top},
+      children: [today, date],
+
+      today = text {
+        fill: p.palette.orangeText,
+        contents: "今日",
+        font-size: 14,
+        font-style: "Bold"
+      }
+
+      date = text {
+        fill: p.palette.secondary,
+        contents: "12月21日 月曜日",
+        font-size: 13,
+        font-style: "Medium"
+      }
+    }
+
+    early = frame : entry {
+      time {
+        contents: "09:00"
+      }
+
+      detail {
+        title {
+          contents: "朝のアイデアメモ"
+        }
+
+        metaLine {
+          desc {
+            contents: "録音済み  ·  4分26秒"
+          }
+        }
+      }
+    }
+
+    interview = frame : entry {
+      border[0].color: rgb(67.8431%, 78.0392%, 91.3726%),
+      fill[0].color: p.palette.selected,
+      shadow[0].drop-shadow.blur-radius: 7px,
+      shadow[0].drop-shadow.color: .transparent,
+      shadow[0].drop-shadow.offset: [0px, 2px]
+    }
+
+    marker = frame : now {
+      stamp {
+        clock {
+          contents: "13:28"
+        }
+      }
+    }
+
+    meeting = frame : event {}
+
+    review = frame : event {
+      time {
+        contents: "16:00"
+      }
+
+      detail {
+        title {
+          contents: "商店街の広報打ち合わせ"
+        }
+
+        metaLine {
+          desc {
+            contents: "17:00まで  ·  Zoom"
+          }
+        }
+      }
+    }
+
+    later = frame {
+      width: 264px,
+      height: 28px,
+      layout: {stack: {align-items: .center}},
+      border: {color: p.palette.line, sides: .top},
+      padding-top: 0px,
+      children: title,
+
+      title = text {
+        fill: p.palette.secondary,
+        contents: "明日　12月22日 火曜日",
+        font-size: 13,
+        font-style: "Bold"
+      }
+    }
+
+    evening = frame : event {
+      time {
+        contents: "10:30"
+      }
+
+      detail {
+        title {
+          contents: "取材写真のセレクト"
+        }
+
+        metaLine {
+          desc {
+            contents: "11:00まで  ·  編集部"
+          }
+        }
+      }
+    }
+
+    footer = frame {
+      left: 0px,
+      bottom: 0px,
+      width: 100%,
+      height: 44px,
+      ignore-stack: .true,
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      border: {color: p.palette.line, sides: .top},
+      padding: [0px, 12px],
+      children: [brand, create, options],
+
+      brand = text {
+        width: 96px,
+        fill: p.palette.ink,
+        contents: "Kikimimi",
+        font-size: 15,
+        font-style: "Bold",
+        letter-spacing: -3%
+      }
+
+      options = asset {
+        width: 20px,
+        height: 20px,
+        fill: p.palette.secondary,
+        contents: more
+      }
+    }
+  }
+
+  reader = frame {
+    width: 100%,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    overflow: .scroll,
+    padding: [0px, 16px, 12px],
+    children: [bar, headline],
+
+    bar = frame {
+      width: 100%,
+      height: 39px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      border: {color: p.palette.line, sides: .bottom},
+      children: [stamp, actions],
+
+      stamp = text {
+        width: 100%,
+        fill: p.palette.secondary,
+        contents: "12月21日（月）　10:00 – 10:32",
+        font-size: 13,
+        font-style: "Medium",
+        font-features: .tabular-figures
+      }
+
+      actions = frame {
+        layout: {stack: {align-items: .center, item-gap: 16px}},
+        children: [about, exportButton],
+
+        about = asset {
+          width: 19px,
+          height: 19px,
+          fill: p.palette.secondary,
+          contents: info
+        }
+
+        exportButton = asset {
+          width: 19px,
+          height: 19px,
+          fill: p.palette.secondary,
+          contents: share
+        }
+      }
+    }
+
+    headline = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 2px}},
+      children: [title, desc],
+
+      title = text {
+        width: 100%,
+        fill: p.palette.ink,
+        contents: "駅前朝市の運営者インタビュー",
+        font-size: 23,
+        font-style: "Bold",
+        letter-spacing: -2.5%
+      }
+
+      desc = text {
+        width: 100%,
+        fill: p.palette.secondary,
+        contents: "録音済み　·　32分18秒　·　Zoom Workplace",
+        font-size: 13
+      }
+    }
+  }
+
+  create = frame : newDraft {
+    width: 124px
+  }
+}
+
+export player = frame {
+  left: 640px,
+  top: 1060px,
+  width: 600px,
+  height: 56px,
+  layout: {stack: {align-items: .center, item-gap: 12px}},
+  fill: rgb(96.4706%, 96.4706%, 97.2549%),
+  corner-radius: 8px,
+  padding: [0px, 12px],
+  children: [button, audio, speed],
+
+  button = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: p.palette.ink,
+    corner-radius: 24px,
+    children: glyph,
+
+    glyph = asset {
+      width: 17px,
+      height: 17px,
+      fill: .white,
+      contents: play
+    }
+  }
+
+  audio = frame {
+    width: 100%,
+    height: 42px,
+    children: [full, elapsed, cursor, time, total],
+
+    full = asset {
+      left: 0px,
+      top: 0px,
+      width: 100%,
+      height: 24px,
+      fill: rgb(78.8235%, 79.2157%, 81.5686%),
+      contents: wave,
+      sizing: .stretch
+    }
+
+    elapsed = frame {
+      left: 0px,
+      top: 0px,
+      width: 37.2%,
+      height: 24px,
+      overflow: .clip,
+      children: signal,
+
+      signal = asset {
+        left: 0px,
+        top: 0px,
+        width: 268.8172%,
+        height: 24px,
+        fill: p.palette.orange,
+        contents: wave,
+        sizing: .stretch
+      }
+    }
+
+    cursor = frame {
+      left: 37.2%,
+      top: 0px,
+      width: 2px,
+      height: 24px,
+      fill: p.palette.orange
+    }
+
+    time = text {
+      left: 0px,
+      top: 26px,
+      fill: p.palette.orangeText,
+      contents: "12:01",
+      font-size: 12,
+      font-features: .tabular-figures
+    }
+
+    total = text {
+      top: 26px,
+      right: 0px,
+      fill: p.palette.secondary,
+      contents: "32:18",
+      font-size: 12,
+      font-features: .tabular-figures
+    }
+  }
+
+  speed = text {
+    fill: p.palette.secondary,
+    contents: "1.0×",
+    font-size: 13,
+    font-style: "Medium"
+  }
+}
+
+export newDraft = frame {
+  left: 0px,
+  top: 940px,
+  height: 28px,
+  layout: {
+    stack: {justify-content: .center, align-items: .center, item-gap: 7px}
+  },
+  fill: .white,
+  border: rgb(67.8431%, 71.7647%, 77.2549%),
+  corner-radius: 7px,
+  padding: [0px, 12px],
+  children: [glyph, label],
+
+  glyph = asset {
+    width: 15px,
+    height: 15px,
+    fill: p.palette.ink,
+    contents: plus
+  }
+
+  label = text {
+    fill: p.palette.ink,
+    contents: "新しい録音",
+    font-size: 13,
+    font-style: "Medium"
+  }
+}

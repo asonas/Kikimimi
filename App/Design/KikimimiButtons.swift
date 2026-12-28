@@ -68,8 +68,7 @@ private extension View {
     }
 }
 
-/// One of a few ways to do the same thing. The chosen one is outlined and checked rather than filled, so it reads as
-/// a choice that is in effect, not as a button that runs something.
+/// One of a few ways to do the same thing. A fill marks the chosen option; a check adds a non-color cue when requested.
 struct KikimimiSegmentedChoice<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
@@ -95,6 +94,7 @@ struct KikimimiSegmentedChoice<Value: Hashable>: View {
             }
         }
         .padding(compact ? 2 : 3)
+        .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: compact ? 8 : 11))
         .overlay(RoundedRectangle(cornerRadius: compact ? 8 : 11).strokeBorder(KikimimiColor.line, lineWidth: 1))
         .fixedSize()
     }
@@ -113,10 +113,12 @@ struct KikimimiSegmentedChoice<Value: Hashable>: View {
         let compact: Bool
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
+        @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+        @Environment(\.colorSchemeContrast) private var contrast
         var body: some View {
             let corner: CGFloat = compact ? 6 : 8
             HStack(spacing: compact ? 4 : 6) {
-                if selected {
+                if selected && (differentiateWithoutColor || contrast == .increased) {
                     Image(systemName: "checkmark").font(.system(size: compact ? 10 : 11, weight: .bold)).accessibilityHidden(true)
                 }
                 configuration.label
@@ -125,7 +127,6 @@ struct KikimimiSegmentedChoice<Value: Hashable>: View {
             .foregroundStyle(selected ? KikimimiColor.ink : KikimimiColor.secondary)
             .padding(.horizontal, compact ? 10 : 14).frame(minHeight: compact ? 26 : 40)
             .background(selected ? KikimimiColor.selected : .clear, in: RoundedRectangle(cornerRadius: corner))
-            .overlay { if selected { RoundedRectangle(cornerRadius: corner).strokeBorder(KikimimiColor.ink, lineWidth: 1.5) } }
             .contentShape(RoundedRectangle(cornerRadius: corner))
             .opacity(!enabled ? 0.4 : (configuration.isPressed ? 0.75 : 1))
             .kikimimiFocusRing(focused)

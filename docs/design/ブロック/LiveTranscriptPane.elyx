@@ -1,0 +1,196 @@
+import "docs/design/部品/AudioInput.elyx" as audio
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/トークン/typography.elyx" as t
+import "docs/design/部品/RecordingControls.elyx" as ui
+
+line = frame {
+  left: 0px,
+  top: 0px,
+  width: 365px,
+  layout: {stack: {item-gap: 12px}},
+  children: [time, words],
+
+  time = text {
+    fill: c.colors.secondary,
+    contents: "00:11:38",
+    font-size: t.fontSize.small,
+    line-height: t.lineRatio.small,
+    font-features: .tabular-figures
+  }
+
+  words = text {
+    width: 100%,
+    fill: c.colors.ink,
+    contents: "週末は駅前で朝市を開いています。",
+    font-size: t.fontSize.label,
+    line-height: t.lineRatio.small
+  }
+}
+
+lane = frame {
+  left: 0px,
+  top: 100px,
+  width: 389.5px,
+  height: 340px,
+  layout: {stack: {direction: .column, item-gap: 14px}},
+  fill: c.colors.paper,
+  corner-radius: 12px,
+  padding: 16px,
+  children: [input, rule, a, b, d, e, f],
+
+  a = frame : line {
+    width: 100%
+  }
+
+  b = frame : line {
+    width: 100%,
+
+    time {
+      contents: "00:11:45"
+    }
+
+    words {
+      contents: "最初は農家さん三軒だけで、小さなテーブルを並べて始めたんです。"
+    }
+  }
+
+  d = frame : line {
+    width: 100%,
+
+    time {
+      contents: "00:11:58"
+    }
+
+    words {
+      contents: "今は毎週、十五軒くらいですね。"
+    }
+  }
+
+  e = frame : line {
+    width: 100%,
+
+    time {
+      contents: "00:12:08"
+    }
+
+    words {
+      contents: "パン屋さんが出るようになって、子ども連れの方も増えました。"
+    }
+  }
+
+  f = frame : line {
+    width: 100%,
+
+    time {
+      contents: "00:12:22"
+    }
+
+    words {
+      contents: "日曜の朝が一番にぎやかです。"
+    }
+  }
+
+  input = frame : audio.source {
+    width: 100%
+  }
+
+  rule = frame {
+    width: 100%,
+    height: 1px,
+    fill: c.colors.line
+  }
+}
+
+export pane = frame {
+  meta: {code: "App/Main/LiveTranscriptPane.swift#LiveTranscriptPane"},
+  left: 0px,
+  top: 520px,
+  width: 795px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  children: [header, lanes],
+
+  header = frame {
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    children: [label, status],
+
+    label = text {
+      fill: c.colors.ink,
+      contents: "リアルタイム文字起こし",
+      font-size: t.fontSize.heading,
+      font-style: t.fontStyle.heading,
+      line-height: t.lineRatio.heading
+    }
+
+    status = frame : ui.ready {
+      display: .none
+    }
+  }
+
+  lanes = frame {
+    width: 100%,
+    layout: {grid: {columns: [1fr, 1fr], column-gap: 16px}},
+    children: [remote, me],
+
+    remote = frame : lane {
+      width: 100%
+    }
+
+    me = frame : lane {
+      width: 100%,
+
+      f {
+        words {
+          fill[0].color: c.colors.secondary,
+          contents: "日曜の朝は何時ごろから"
+        }
+
+        time {
+          contents: "00:12:26"
+        }
+      }
+
+      e {
+        words {
+          contents: "家族で楽しめるんですね。特に人が集まるのはいつですか？"
+        }
+
+        time {
+          contents: "00:12:17"
+        }
+      }
+
+      d {
+        words {
+          contents: "五倍ですね。お客さんの顔ぶれも変わりましたか？"
+        }
+
+        time {
+          contents: "00:12:02"
+        }
+      }
+
+      b {
+        words {
+          contents: "今はどれくらいのお店が出ていますか？"
+        }
+
+        time {
+          contents: "00:11:53"
+        }
+      }
+
+      a {
+        words {
+          contents: "朝市を始めた頃のことを教えてください。"
+        }
+
+        time {
+          contents: "00:11:41"
+        }
+      }
+
+      @with-variant(audio.localInput)
+      input {}
+    }
+  }
+}

@@ -36,3 +36,5 @@ mise run app     # ビルドしたアプリを起動
 ## ライセンス
 
 [Apache License 2.0](LICENSE)
+
+同梱ソフトウェアのライセンスはアプリの Kikimimi > ライセンス から読めるほか、[NOTICE](NOTICE) と [App/Licenses](App/Licenses) にあります。

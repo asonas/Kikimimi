@@ -58,6 +58,19 @@ private let earlierMeeting = EarlierSummary(
     #expect((request["input"] as? [[String: Any]])?.count == 1)
 }
 
+@Test func theLiveReplyUsesOnlyTimesFromTheSentLinesAndOmitsThemFromTheNextRequest() async throws {
+    let sent = Sent()
+    let lines = "[00:01:00] 相手: 延期します"
+    let merged = try await client(sent, replying: settled).updateIssueMap(previous: before, newLines: lines, earlier: nil,
+                                                                        model: "m", tokenSource: Token())
+    #expect(merged.nodes.last?.mentions.map(\.seconds) == [60])
+    #expect(IssueOutline(merged).markdown == "## 00:01:00 リリース日\n- 2/17 に延期")
+    #expect(!LiveIssueMapPrompt.input(previous: merged, newLines: lines).contains("\"at\""))
+    let instructions = try #require(sent.requests.first?["instructions"] as? String)
+    #expect(instructions.contains("1行は「[時:分:秒] 話者: 発言」です。"))
+    #expect(instructions.contains("計算や推測で時刻を作らないでください。"))
+}
+
 @Test func theInputIsThePreviousGraphAndTheNewLinesAndTheEarlierSummaryLeadsWhenThereIsOne() async throws {
     let sent = Sent()
     let lines = "[00:01:00] 相手: 延期します"
@@ -139,9 +152,11 @@ func aReplyTheMapCannotReadIsAnErrorTheLiveSummaryRetries(reply: String, error: 
 @Test func theExampleReplyInTheInstructionsIsOneTheMapAccepts() throws {
     let example = try #require(LiveIssueMapPrompt.instructions.split(separator: "\n").first { $0.hasPrefix(#"{"nodes":[{"id":"t1","kind":"topic""#) })
     let graph = try parse(#"{"nodes":[\#(topic),\#(open)]}"#)
-    let merged = try IssueGraph.parse(Data(example.utf8), extending: graph)
+    let merged = try IssueMapReply.graph(from: String(example), extending: graph,
+                                        saidAt: TranscriptTimes("[00:12:30] 相手: 懸念\n[00:13:05] 自分: 決定"))
     #expect(merged.nodes.map(\.id.rawValue) == ["t1", "q1", "p4", "d3"])
     #expect(merged.resolved.map(\.rawValue) == ["q1"])
+    #expect(merged.nodes.suffix(2).map { $0.mentions.first?.seconds } == [750, 785])
     // The example restates the topic to rewrite its summary, so it shows the model how
     guard case .topic(let summary) = merged.nodes[0].item else { Issue.record("t1 is not a topic"); return }
     #expect(summary != nil)

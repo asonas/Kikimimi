@@ -1,0 +1,504 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/部品/RecordingControls.elyx" as ui
+
+export trash = frame {
+  meta: {code: "App/Main/DeleteRecordingSheet.swift#DeleteRecordingSheet"},
+  left: 760px,
+  top: 0px,
+  width: 620px,
+  layout: {stack: {direction: .column, item-gap: 24px}},
+  fill: c.colors.surface,
+  corner-radius: 12px,
+  padding: 32px,
+  children: [title, message, hint, actions],
+
+  title = text : w.heading {
+    width: 100%,
+    contents: "駅前朝市の運営者インタビューを削除しますか"
+  }
+
+  message = text : w.body {
+    width: 100%,
+    contents: "音声、文字起こし、要約、メモ、URL、チャットをゴミ箱に移します。"
+  }
+
+  hint = text : w.small {
+    width: 100%,
+    contents: "ゴミ箱から元に戻せます。"
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    children: [cancel, confirm],
+
+    cancel = frame : ui.secondary {
+      label {
+        contents: "キャンセル"
+      }
+    }
+
+    confirm = frame : ui.danger {
+      label {
+        contents: "ゴミ箱に移す"
+      }
+    }
+  }
+}
+
+export info = frame {
+  meta: {code: "App/Main/SessionInfoSheet.swift#SessionInfoSheet"},
+  left: 0px,
+  top: 0px,
+  width: 620px,
+  layout: {stack: {direction: .column, item-gap: 24px}},
+  fill: c.colors.surface,
+  corner-radius: 12px,
+  padding: 32px,
+  children: [title, name, date, time, me, remote, actions, close],
+
+  title = text : w.heading {
+    contents: "録音の情報"
+  }
+
+  name = frame : w.row {
+    width: 100%,
+
+    key {
+      contents: "録音名"
+    }
+
+    val {
+      contents: "駅前朝市の運営者インタビュー"
+    }
+  }
+
+  date = frame : w.row {
+    width: 100%,
+
+    key {
+      contents: "日時"
+    }
+
+    val {
+      contents: "2026年12月21日 10:00"
+    }
+  }
+
+  time = frame : w.row {
+    width: 100%,
+
+    key {
+      contents: "録音時間"
+    }
+
+    val {
+      contents: "32:18"
+    }
+  }
+
+  me = frame : w.row {
+    width: 100%,
+
+    key {
+      contents: "自分の音声"
+    }
+
+    val {
+      contents: "MacBook Proのマイク  ·  保存済み"
+    }
+  }
+
+  remote = frame : w.row {
+    width: 100%,
+
+    key {
+      contents: "相手の音声"
+    }
+
+    val {
+      contents: "Zoom Workplace  ·  保存済み"
+    }
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    children: [finder, redo, deleteAction],
+
+    finder = frame : ui.secondary {
+      label {
+        contents: "Finderで表示"
+      }
+    }
+
+    redo = frame : ui.secondary {
+      label {
+        contents: "文字起こしをやり直す"
+      }
+    }
+
+    deleteAction = text : w.label {
+      width: 170px,
+      contents: "録音を削除…",
+      align: .right,
+      connections[0].target: trash,
+      fill[0].color: c.colors.danger
+    }
+  }
+
+  close = text : w.label {
+    contents: "閉じる"
+  }
+}
+
+export clearChat = frame : trash {
+  meta: {code: "App/Chat/SessionChatView.swift#ClearChatSheet"},
+  left: 1520px,
+  top: 0px,
+
+  title {
+    contents: "チャットを消しますか"
+  }
+
+  message {
+    contents: "この録音の質問と回答をすべて消します。"
+  }
+
+  hint {
+    contents: "元に戻せません。"
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "消す"
+      }
+    }
+  }
+}
+
+export sendSummary = frame : trash {
+  meta: {code: "App/SendConsentSheet.swift#SendConsentSheet"},
+  left: 0px,
+  top: 550px,
+
+  actions {
+    confirm {
+      border[0].color: c.colors.ink,
+      fill[0].color: c.colors.ink,
+
+      label {
+        contents: "送信して要約を作成"
+      }
+    }
+  }
+
+  hint {
+    contents: "次回からは「要約を作成」を押すと送信します。チャットも同じです。"
+  }
+
+  message {
+    contents: "要約では、この録音の文字起こしとメモをOpenAIへ送信します。\nチャットでは、質問のたびに、この録音の文字起こし、要約、メモと質問をOpenAIへ送信します。\n音声ファイルは送信しません。"
+  }
+
+  title {
+    contents: "録音の内容を送信して要約・チャットします"
+  }
+}
+
+export sendQuestion = frame : sendSummary {
+  left: 760px,
+  top: 550px,
+
+  hint {
+    contents: "次回からは質問を送ると送信します。「要約を作成」も同じです。"
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "送信して質問する"
+      }
+    }
+  }
+}
+
+export autoSend = frame : sendSummary {
+  meta: {code: "App/Settings/ExportPane.swift#ExportPane"},
+  left: 1520px,
+  top: 550px,
+
+  title {
+    contents: "文字起こしが終わるたびに送信します"
+  }
+
+  message {
+    contents: "新しい録音の文字起こしが終わると、要約してノートに書き出します。送るのは文字起こしとメモです。\n音声ファイルは送信しません。"
+  }
+
+  hint {
+    contents: "同じ同意で、チャットの質問も送信できるようになります。\n自動での送信は、あとから設定でオフにできます。"
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "オンにする"
+      }
+    }
+  }
+}
+
+export note = frame : sendSummary {
+  meta: {code: "App/Main/NoteExportSheet.swift#NoteExportSheet"},
+  left: 0px,
+  top: 1040px,
+  overrides: [insert(details, after = trash.message)],
+
+  actions {
+    confirm {
+      connections[1].target: conflict,
+      connections[0].target: done,
+      connections[1].label: "変更あり",
+
+      label {
+        contents: "書き出す"
+      }
+    }
+  }
+
+  hint {
+    contents: "メモ本文の一覧と音声は含みません。同じ録音のノートは更新します。外部の変更が疑われる場合は、別名で保存できます。"
+  }
+
+  message {
+    contents: "駅前朝市の運営者インタビュー",
+    font-size: 14
+  }
+
+  title {
+    contents: "ノートを書き出す"
+  }
+
+  details = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.paper,
+    corner-radius: 8px,
+    padding: 20px,
+    children: [folder, path, include, list],
+
+    folder = text : w.small {
+      contents: "保存先"
+    }
+
+    path = text : w.label {
+      contents: "書類 / 取材ノート"
+    }
+
+    include = text : w.small {
+      contents: "含める内容"
+    }
+
+    list = text : w.label {
+      contents: "録音名・日時・文字起こし・要約・チャット・参照URL"
+    }
+  }
+}
+
+export conflict = frame : sendSummary {
+  meta: {code: "App/Main/NoteExportSheet.swift#NoteExportSheet"},
+  left: 760px,
+  top: 1040px,
+
+  actions {
+    confirm {
+      connections[0].target: done,
+
+      label {
+        contents: "別名で書き出す"
+      }
+    }
+  }
+
+  hint {
+    contents: "次回からは新しいノートを更新します。元のノートに残ったチャットや追記は変わりません。"
+  }
+
+  message {
+    contents: "ノートが書き出し後に変更されています。\n書類 / 取材ノート / 駅前朝市の運営者インタビュー.md"
+  }
+
+  title {
+    contents: "元のノートを残して別名で書き出しますか"
+  }
+}
+
+export done = frame : sendSummary {
+  meta: {code: "App/Main/NoteExportSheet.swift#NoteExportSheet"},
+  left: 1520px,
+  top: 1040px,
+
+  title {
+    fill[0].color: c.colors.success,
+    contents: "●  ノートを書き出しました",
+    font-size: 14
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "閉じる"
+      }
+    }
+
+    cancel {
+      label {
+        contents: "パスをコピー"
+      }
+    }
+  }
+
+  hint {
+    contents: "書類 / 取材ノート に保存しました。\n書類 / 取材ノート / 駅前朝市の運営者インタビュー.md"
+  }
+
+  message {
+    contents: "駅前朝市の運営者インタビュー",
+    font-style: "Bold"
+  }
+}
+
+export addTerm = frame : sendSummary {
+  meta: {code: "App/Settings/VocabularyPane.swift#VocabularyEntrySheet"},
+  left: 0px,
+  top: 1600px,
+  overrides: [insert(form, after = trash.hint)],
+
+  hint {
+    display: .none
+  }
+
+  message {
+    display: .none
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "追加"
+      }
+    }
+  }
+
+  title {
+    contents: "用語を追加"
+  }
+
+  form = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [term, name, heard, spell, help, memo, desc],
+
+    term = text : w.label {
+      contents: "正しい表記"
+    }
+
+    name = frame : w.field {
+      width: 100%,
+
+      value {
+        contents: "Kikimimi"
+      }
+    }
+
+    heard = text : w.label {
+      contents: "誤認識の表記"
+    }
+
+    spell = frame : w.field {
+      width: 100%,
+
+      value {
+        contents: "ききみみ、キキミミ"
+      }
+    }
+
+    help = text : w.small {
+      width: 100%,
+      contents: "文字起こしに出た通りに、2文字以上で入力します。複数あるときは「、」で区切ります。"
+    }
+
+    memo = text : w.label {
+      contents: "メモ"
+    }
+
+    desc = frame : w.field {
+      width: 100%,
+
+      value {
+        fill[0].color: c.colors.control,
+        contents: "任意"
+      }
+    }
+  }
+}
+
+export editTerm = frame : addTerm {
+  left: 760px,
+  top: 1600px,
+
+  title {
+    contents: "用語を編集"
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "保存"
+      }
+    }
+  }
+}
+
+export deleteTerm = frame : trash {
+  meta: {code: "App/Settings/VocabularyPane.swift#VocabularyPane"},
+  left: 1520px,
+  top: 1600px,
+
+  hint {
+    display: .none
+  }
+
+  title {
+    contents: "「Kikimimi」を削除しますか？"
+  }
+
+  message {
+    contents: "これまでの録音の文字起こしは変わりません。"
+  }
+
+  actions {
+    confirm {
+      label {
+        contents: "削除"
+      }
+    }
+  }
+}
+
+export deleteModel = frame : deleteTerm {
+  meta: {code: "App/Settings/TranscriptionPane.swift#TranscriptionPane"},
+  left: 1520px,
+  top: 1920px,
+
+  title {
+    contents: "Whisper large-v3を削除しますか？"
+  }
+
+  message {
+    contents: "もう一度使うには、ダウンロードが必要です。"
+  }
+}

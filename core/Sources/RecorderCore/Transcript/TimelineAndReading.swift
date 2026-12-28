@@ -272,9 +272,36 @@ enum YAMLScalar {
 }
 
 public enum TranscriptTimestamp {
+    /// The inverse of `format`, accepting only whole HH:MM:SS timestamps.
+    public static func seconds(_ text: String) -> Int? {
+        guard text.range(of: #"^[0-9]{2,}:[0-5][0-9]:[0-5][0-9]$"#, options: .regularExpression) != nil else { return nil }
+        let parts = text.split(separator: ":")
+        guard let hours = Int(parts[0]), let minutes = Int(parts[1]), let seconds = Int(parts[2]),
+              hours <= (Int.max - minutes * 60 - seconds) / 3600 else { return nil }
+        return hours * 3600 + minutes * 60 + seconds
+    }
+
     public static func format(_ seconds: Double) -> String {
         let whole = seconds.isFinite ? max(0, seconds.rounded(.down)) : 0
         return String(format: "%02.0f:%02.0f:%02.0f", (whole / 3600).rounded(.down),
             (whole.truncatingRemainder(dividingBy: 3600) / 60).rounded(.down), whole.truncatingRemainder(dividingBy: 60))
     }
+}
+
+/// The times that lead the lines of a transcript as a model is given it: "[00:12:03 相手] …" after a recording and
+/// "[00:12:03] 相手: …" during one. A summary may name no other time.
+public struct TranscriptTimes: Sendable, Equatable {
+    /// Whole seconds, in line order.
+    public let seconds: [Int]
+    private let membership: Set<Int>
+
+    public init(_ transcript: String) {
+        seconds = transcript.components(separatedBy: "\n").compactMap { line in
+            guard let range = line.range(of: #"^\[[0-9]{2,}:[0-5][0-9]:[0-5][0-9](?=\]|\s)"#, options: .regularExpression) else { return nil }
+            return TranscriptTimestamp.seconds(String(line[range].dropFirst()))
+        }
+        membership = Set(seconds)
+    }
+
+    public func contains(_ seconds: Int) -> Bool { membership.contains(seconds) }
 }

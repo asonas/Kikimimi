@@ -1,0 +1,139 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+
+export topic = frame {
+  meta: {code: "App/Main/IssueBoardView.swift#IssueTopicCard"},
+  left: 0px,
+  top: 0px,
+  width: 300px,
+  layout: {stack: {direction: .column, item-gap: 5px}},
+  fill: c.colors.surface,
+  border: c.colors.line,
+  corner-radius: 8px,
+  padding: [8px, 10px],
+  children: [title, summary, item, points],
+
+  title = text : w.label {
+    contents: "朝市の始まり",
+    font-style: "Bold"
+  }
+
+  summary = text : w.small {
+    width: 100%,
+    contents: "地元の農家3軒が駅前に小さなテーブルを並べたのが始まり。",
+    fill[0].color: c.colors.ink
+  }
+
+  item = text : w.small {
+    width: 100%,
+    contents: "未決　初回の写真は残っているか",
+    fill[0].color: c.colors.danger
+  }
+
+  points = text : w.small {
+    contents: "発言 3件",
+    font-size: 11,
+    underline: .single
+  }
+}
+
+export current = frame : topic {
+  left: 400px,
+  top: 0px,
+  border[0].color: c.colors.warning,
+  border[0].width: 2px,
+  overrides: [insert(now, after = topic.points)],
+
+  item {
+    fill[0].color: c.colors.ink,
+    contents: "日曜の朝が特ににぎわう。"
+  }
+
+  points {
+    contents: "発言 4件"
+  }
+
+  summary {
+    contents: "パン屋の出店をきっかけに、子ども連れの来場者が増えた。"
+  }
+
+  title {
+    contents: "来場者の変化"
+  }
+
+  now = frame : w.tab {
+    left: 104px,
+    top: 10px,
+    ignore-stack: .true,
+    corner-radius: 3px,
+    padding-top: 1px,
+    padding-left: 5px,
+    padding-bottom: 1px,
+    padding-right: 5px,
+    fill[0].color: c.colors.warning,
+
+    caption {
+      contents: "いま",
+      font-size: 10,
+      fill[0].color: .white
+    }
+  }
+}
+
+export flow = frame {
+  left: 0px,
+  top: 230px,
+  layout: {stack: {align-items: .center, item-gap: 8px}},
+  children: [one, a, two, b, three],
+
+  one = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 3px,
+    padding-left: 8px,
+    padding-bottom: 3px,
+    padding-right: 8px,
+    fill[0].color: c.colors.paper,
+
+    caption {
+      contents: "朝市の始まり",
+      font-size: 12
+    }
+  }
+
+  a = text : w.small {
+    contents: "→"
+  }
+
+  two = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 3px,
+    padding-left: 8px,
+    padding-bottom: 3px,
+    padding-right: 8px,
+    fill[0].color: c.colors.paper,
+
+    caption {
+      contents: "出店数",
+      font-size: 12
+    }
+  }
+
+  b = text : w.small {
+    contents: "→"
+  }
+
+  three = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 3px,
+    padding-left: 8px,
+    padding-bottom: 3px,
+    padding-right: 8px,
+    fill[0].color: c.colors.warningBg,
+
+    caption {
+      contents: "来場者の変化",
+      font-size: 12,
+      fill[0].color: c.colors.warning
+    }
+  }
+}

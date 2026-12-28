@@ -1,0 +1,247 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/素材/mic.svg" as mic
+import "docs/design/素材/quote.svg" as quote
+import "docs/design/素材/book.svg" as book
+import "docs/design/素材/calendar.svg" as calendar
+import "docs/design/素材/chat.svg" as chat
+import "docs/design/素材/share.svg" as share
+
+item = frame {
+  left: 1000px,
+  top: 0px,
+  layout: {stack: {direction: .column, align-items: .center, item-gap: 4px}},
+  corner-radius: 7px,
+  padding: [6px, 12px],
+  children: [glyph, name],
+
+  glyph = asset {
+    width: 21px,
+    height: 21px,
+    fill: c.colors.secondary,
+    contents: mic
+  }
+
+  name = text : w.small {
+    contents: "録音"
+  }
+}
+
+export settings = frame {
+  meta: {code: "App/Settings/SettingsView.swift#SettingsView"},
+  left: 0px,
+  top: 0px,
+  width: 792px,
+  min-height: 680px,
+  layout: {stack: {direction: .column}},
+  fill: c.colors.surface,
+  corner-radius: 12px,
+  overflow: .clip,
+  children: [toolbar, page],
+
+  toolbar = frame {
+    width: 100%,
+    height: 76px,
+    layout: {
+      stack: {justify-content: .center, align-items: .center, item-gap: 6px}
+    },
+    fill: c.colors.paper,
+    border: {color: c.colors.line, sides: .bottom},
+    children: [lights, rec, trans, terms, events, summary, notes],
+
+    lights = frame : w.lights {
+      left: 16px,
+      top: 20px,
+      ignore-stack: .true
+    }
+
+    rec = frame : item {}
+
+    trans = frame : item {
+      glyph {
+        contents: quote
+      }
+
+      name {
+        contents: "文字起こし"
+      }
+    }
+
+    terms = frame : item {
+      glyph {
+        contents: book
+      }
+
+      name {
+        contents: "用語集"
+      }
+    }
+
+    events = frame : item {
+      glyph {
+        contents: calendar
+      }
+
+      name {
+        contents: "カレンダー"
+      }
+    }
+
+    summary = frame : item {
+      glyph {
+        contents: chat
+      }
+
+      name {
+        contents: "要約とチャット"
+      }
+    }
+
+    notes = frame : item {
+      glyph {
+        contents: share
+      }
+
+      name {
+        contents: "書き出し"
+      }
+    }
+  }
+
+  page = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 24px}},
+    padding: [24px, 28px]
+  }
+}
+
+export setting = frame {
+  left: 0px,
+  top: 860px,
+  width: 736px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  padding: 16px,
+  children: [copyBlock, value, button, toggle],
+
+  copyBlock = frame {
+    width: 450px,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [key, desc],
+
+    key = text : w.body {
+      width: 100%
+    }
+
+    desc = text : w.small {
+      width: 100%,
+      contents: "自分の声を録音します。"
+    }
+  }
+
+  value = text : w.label {
+    contents: "●  許可済み",
+    fill[0].color: c.colors.success
+  }
+
+  button = frame : w.tab {
+    display: .none,
+    corner-radius: 7px,
+    padding-top: 7px,
+    padding-left: 14px,
+    padding-bottom: 7px,
+    padding-right: 14px,
+    border[0].color: c.colors.control,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      fill[0].color: c.colors.ink,
+      contents: "設定を開く"
+    }
+  }
+
+  toggle = frame {
+    width: 36px,
+    height: 22px,
+    display: .none,
+    fill: c.colors.ink,
+    corner-radius: 11px,
+    children: knob,
+
+    knob = shape {
+      left: 16px,
+      top: 2px,
+      width: 18px,
+      height: 18px,
+      fill: c.colors.surface,
+      type: .ellipse
+    }
+  }
+}
+
+export section = frame {
+  meta: {code: "App/Design/SettingsComponents.swift#SettingsSection"},
+  left: 0px,
+  top: 1060px,
+  width: 736px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  children: [title, rows],
+
+  title = text : w.heading {
+    contents: "録音に必要な許可"
+  }
+
+  rows = frame {
+    width: 100%,
+    layout: {stack: {direction: .column}},
+    fill: c.colors.paper,
+    corner-radius: 8px,
+    children: first,
+
+    first = frame : setting {
+      width: 100%
+    }
+  }
+}
+
+export choice = frame : setting {
+  left: 0px,
+  top: 1320px,
+  border[0].color: c.colors.line,
+  border[0].sides: .top,
+
+  value {
+    fill[0].color: c.colors.ink,
+    contents: "MacBook Proのマイク   ⌄"
+  }
+
+  copyBlock {
+    desc {
+      display: .none
+    }
+  }
+}
+
+export switchRow = frame : setting {
+  left: 0px,
+  top: 1500px,
+  border[0].color: c.colors.line,
+  border[0].sides: .top,
+
+  value {
+    display: .none
+  }
+
+  copyBlock {
+    desc {
+      display: .none
+    }
+
+    key {
+      contents: "その場で要約する"
+    }
+  }
+
+  toggle {
+    display: .visible
+  }
+}

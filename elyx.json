@@ -1,0 +1,19 @@
+{
+  "name": "Kikimimi",
+  "files": {
+    "tokenDirectoryPatterns": [
+      "docs/design/トークン"
+    ]
+  },
+  "assets": {
+    "include": [
+      "docs/design/素材",
+      "App/Assets.xcassets",
+      "App/Icon/KikimimiA3",
+      "docs/design/unslop"
+    ]
+  },
+  "git": {
+    "flow": "relaxed"
+  }
+}

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-14。録音後の要約に、書き出しのための論点マップを足す。録音中の要約（[ADR-0006](0006-live-summary-during-capture.md)）は変えない。同日、[ADR-0018](0018-live-summary-issue-graph.md) で、録音中の要約も論点マップのグラフで持ち、アプリの中で描くようにした。録音後の要約と書き出しは、この ADR のままである。
+Accepted — 2026-12-14。録音後の要約に、書き出しのための論点マップを足す。録音中の要約（[ADR-0006](0006-live-summary-during-capture.md)）は変えない。同日、[ADR-0018](0018-live-summary-issue-graph.md) で、録音中の要約も論点マップのグラフで持ち、アプリの中で描くようにした。録音後の要約と書き出しは、この ADR のままである。2026-12-25、[ADR-0025](0025-chronological-summary.md) で録音後の要約の見出しを時系列に変えた。論点マップと書き出しは変わらない。
 
 ## Context
 

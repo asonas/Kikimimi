@@ -1,0 +1,97 @@
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/トークン/typography.elyx" as t
+import "docs/design/素材/monitor.svg" as screen
+import "docs/design/素材/mic.svg" as mic
+import "docs/design/素材/offline.svg" as off
+
+@variants(localInput, interrupted)
+export source = frame {
+  left: 0px,
+  top: 0px,
+  width: 350px,
+  layout: {stack: {align-items: .center, item-gap: 10px}},
+  children: [lamp, who, device],
+
+  lamp = frame {
+    width: 32px,
+    height: 32px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: c.colors.successBg,
+    corner-radius: 16px,
+    children: [glow, glyph],
+
+    glow = shape {
+      left: 4px,
+      top: 4px,
+      width: 24px,
+      height: 24px,
+      opacity: 0.48,
+      ignore-stack: .true,
+      fill: c.colors.meterGreen,
+      filter: {type: .gaussian-blur, radius: 6px},
+      type: .ellipse
+    }
+
+    glyph = asset {
+      width: 18px,
+      height: 18px,
+      fill: c.colors.success,
+      contents: screen
+    }
+  }
+
+  who = text {
+    fill: c.colors.ink,
+    contents: "相手",
+    font-size: t.fontSize.body,
+    font-style: t.fontStyle.heading
+  }
+
+  device = text {
+    fill: c.colors.secondary,
+    contents: "Zoom Workplace",
+    font-size: t.fontSize.small
+  }
+}
+
+export localInput = frame : source {
+  left: 450px,
+  top: 90px,
+
+  lamp {
+    glyph {
+      contents: mic
+    }
+  }
+
+  who {
+    contents: "自分"
+  }
+
+  device {
+    contents: "MacBook Proのマイク"
+  }
+}
+
+export interrupted = frame : source {
+  left: 900px,
+  top: 180px,
+
+  device {
+    fill[0].color: c.colors.warning,
+    contents: "Zoom Workplace · 入力停止"
+  }
+
+  lamp {
+    fill[0].color: c.colors.warningBg,
+
+    glyph {
+      fill[0].color: c.colors.warning,
+      contents: off
+    }
+
+    glow {
+      display: .none
+    }
+  }
+}

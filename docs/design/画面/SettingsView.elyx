@@ -1,0 +1,1078 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/部品/LevelMeter.elyx" as meter
+import "docs/design/画面/Sheets.elyx" as sheets
+import "docs/design/ブロック/Settings.elyx" as s
+
+export recording = frame : s.settings {
+  left: 0px,
+  top: 0px,
+
+  page {
+    overrides: [
+      insert(permission, after = .nil),
+      insert(local, after = permission),
+      insert(level, after = local),
+      insert(help, after = level),
+      insert(remote, after = help)
+    ],
+    meta: {code: "App/Settings/RecordingPane.swift#RecordingPane"}
+  }
+
+  toolbar {
+    notes {
+      connections[0].target: exportPane
+    }
+
+    summary {
+      connections[0].target: summary
+    }
+
+    events {
+      connections[0].target: calendar
+    }
+
+    terms {
+      connections[0].target: vocabulary
+    }
+
+    trans {
+      connections[0].target: transcription
+    }
+
+    rec {
+      fill[0].color: c.colors.selected
+    }
+  }
+
+  permission = frame : s.section {
+    rows {
+      overrides: [insert(screen, after = s.section.rows.first)]
+    }
+  }
+
+  local = frame : s.section {
+    rows {
+      overrides: [insert(channel, after = s.section.rows.first)],
+
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "MacBook Proのマイク   ⌄"
+        }
+
+        copyBlock {
+          desc {
+            display: .none
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "自分の音声"
+    }
+  }
+
+  level = frame : meter.speech {
+    width: 100%,
+
+    head {
+      channel {
+        contents: "マイクの入力"
+      }
+    }
+  }
+
+  help = text : w.small {
+    contents: "録音中は入力確認を停止します。"
+  }
+
+  remote = frame {
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    children: [title, last, desc],
+
+    title = text : w.heading {
+      contents: "相手の音声"
+    }
+
+    last = text : w.body {
+      contents: "前回選んだアプリ　Zoom Workplace"
+    }
+
+    desc = text : w.small {
+      contents: "録音を始めるときに選びます。"
+    }
+  }
+
+  screen = frame : s.setting {
+    border[0].color: c.colors.line,
+    border[0].sides: .top,
+
+    copyBlock {
+      desc {
+        contents: "相手のアプリの音声を取り込みます。映像は保存しません。"
+      }
+
+      key {
+        contents: "画面収録"
+      }
+    }
+  }
+
+  channel = frame : s.choice {
+    copyBlock {
+      key {
+        contents: "入力チャンネル"
+      }
+    }
+
+    value {
+      contents: "全チャンネル（ミックス）   ⌄"
+    }
+  }
+}
+
+export transcription = frame : s.settings {
+  left: 980px,
+  top: 0px,
+
+  page {
+    overrides: [
+      insert(intro, after = .nil),
+      insert(live, after = intro),
+      insert(after, after = live),
+      insert(models, after = after)
+    ],
+    meta: {code: "App/Settings/TranscriptionPane.swift#TranscriptionPane"}
+  }
+
+  toolbar {
+    trans {
+      fill[0].color: c.colors.selected
+    }
+  }
+
+  intro = text : w.small {
+    contents: "音声を外部に送らず、このMacで文字にします。"
+  }
+
+  live = frame : s.section {
+    rows {
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "Whisper large-v3-turbo   ⌄"
+        }
+
+        copyBlock {
+          desc {
+            contents: "録音しながら文字にします。ヘッドホンの使用を勧めます。"
+          }
+
+          key {
+            contents: "録音中のモデル"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "録音中  ⓘ"
+    }
+  }
+
+  after = frame : s.section {
+    rows {
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "Whisper large-v3-turbo   ⌄"
+        }
+
+        copyBlock {
+          desc {
+            contents: "録音を止めた後の文字起こしに使います。"
+          }
+
+          key {
+            contents: "録音後のモデル"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "録音後  ⓘ"
+    }
+  }
+
+  models = frame : s.section {
+    rows {
+      overrides: [
+        insert(large, after = s.section.rows.first),
+        insert(nano, after = large),
+        insert(cohere, after = nano)
+      ],
+
+      first {
+        copyBlock {
+          desc {
+            display: .none
+          }
+
+          key {
+            contents: "Whisper large-v3-turbo"
+          }
+        }
+
+        value {
+          contents: "●  準備完了"
+        }
+      }
+    }
+
+    title {
+      contents: "モデル  ⓘ"
+    }
+  }
+
+  large = frame : s.choice {
+    button {
+      connections[0].target: sheets.deleteModel,
+
+      caption {
+        fill[0].color: c.colors.danger,
+        contents: "削除"
+      }
+
+      display: .visible
+    }
+
+    value {
+      fill[0].color: c.colors.success,
+      contents: "●  準備完了"
+    }
+
+    copyBlock {
+      key {
+        contents: "Whisper large-v3"
+      }
+    }
+  }
+
+  nano = frame : s.choice {
+    copyBlock {
+      key {
+        contents: "Cohere Transcribe 2 Nano"
+      }
+    }
+
+    value {
+      contents: "未導入"
+    }
+
+    button {
+      caption {
+        contents: "ダウンロード"
+      }
+
+      display: .visible
+    }
+  }
+
+  cohere = frame : s.choice {
+    copyBlock {
+      key {
+        contents: "Cohere Transcribe 2（2B）"
+      }
+    }
+
+    value {
+      contents: "未導入"
+    }
+
+    button {
+      caption {
+        contents: "ダウンロード"
+      }
+
+      display: .visible
+    }
+  }
+}
+
+export vocabulary = frame : s.settings {
+  left: 1960px,
+  top: 0px,
+
+  page {
+    overrides: [insert(intro, after = .nil), insert(terms, after = intro)],
+    meta: {code: "App/Settings/VocabularyPane.swift#VocabularyPane"}
+  }
+
+  toolbar {
+    terms {
+      fill[0].color: c.colors.selected
+    }
+  }
+
+  intro = text : w.small {
+    contents: "人名や製品名、専門用語の正しい表記と、文字起こしで誤って書かれた表記を登録します。"
+  }
+
+  terms = frame : s.section {
+    overrides: [insert(add, after = s.section.rows)],
+
+    rows {
+      overrides: [insert(second, after = s.section.rows.first)],
+
+      first {
+        button {
+          connections[0].target: sheets.deleteTerm,
+
+          caption {
+            fill[0].color: c.colors.danger,
+            contents: "削除"
+          }
+
+          display: .visible
+        }
+
+        value {
+          fill[0].color: c.colors.ink,
+          connections[0].target: sheets.editTerm,
+          contents: "編集"
+        }
+
+        copyBlock {
+          desc {
+            contents: "誤認識: ききみみ、キキミミ"
+          }
+
+          key {
+            contents: "Kikimimi"
+          }
+        }
+      }
+    }
+
+    title {
+      height: 36px,
+      contents: "用語"
+    }
+  }
+
+  add = frame : w.tab {
+    top: 0px,
+    right: 0px,
+    ignore-stack: .true,
+    corner-radius: 7px,
+    padding-top: 6px,
+    padding-left: 12px,
+    padding-bottom: 6px,
+    padding-right: 12px,
+    border[0].color: c.colors.control,
+    connections[0].target: sheets.addTerm,
+
+    caption {
+      fill[0].color: c.colors.ink,
+      contents: "用語を追加"
+    }
+  }
+
+  second = frame : s.setting {
+    border[0].color: c.colors.line,
+    border[0].sides: .top,
+
+    button {
+      caption {
+        fill[0].color: c.colors.danger,
+        contents: "削除"
+      }
+
+      display: .visible
+    }
+
+    value {
+      fill[0].color: c.colors.ink,
+      contents: "編集"
+    }
+
+    copyBlock {
+      desc {
+        contents: "誤認識: 駅前朝一"
+      }
+
+      key {
+        contents: "駅前朝市"
+      }
+    }
+  }
+}
+
+export calendar = frame : s.settings {
+  left: 0px,
+  top: 1060px,
+
+  page {
+    overrides: [
+      insert(access, after = .nil),
+      insert(prompt, after = access),
+      insert(list, after = prompt),
+      insert(all, after = list),
+      insert(hint, after = all)
+    ],
+    meta: {code: "App/Settings/CalendarPane.swift#CalendarPane"}
+  }
+
+  toolbar {
+    events {
+      fill[0].color: c.colors.selected
+    }
+  }
+
+  access = frame : s.section {
+    title {
+      contents: "カレンダーへのアクセス"
+    }
+
+    rows {
+      first {
+        copyBlock {
+          key {
+            contents: "アクセス"
+          }
+
+          desc {
+            contents: "許可しなくても録音できます。"
+          }
+        }
+      }
+    }
+  }
+
+  prompt = frame : s.section {
+    rows {
+      first {
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          key {
+            contents: "メニューバーで録音するか確認する"
+          }
+
+          desc {
+            contents: "表示するカレンダーの予定が始まると、最長5分間「録音しますか？」と表示します。終日の予定は除きます。録音は開始ボタンを押したときだけ始まります。"
+          }
+        }
+
+        toggle {
+          display: .visible
+        }
+      }
+    }
+
+    title {
+      contents: "予定の開始時"
+    }
+  }
+
+  list = frame : s.section {
+    rows {
+      overrides: [insert(privateEvents, after = s.section.rows.first)],
+
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "☑  表示する"
+        }
+
+        copyBlock {
+          desc {
+            contents: "iCloud"
+          }
+
+          key {
+            contents: "取材"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "表示するカレンダー"
+    }
+  }
+
+  all = text : w.label {
+    contents: "すべて表示　　 すべて非表示"
+  }
+
+  hint = text : w.small {
+    contents: "アカウントの追加や変更は、macOSのカレンダーで行います。"
+  }
+
+  privateEvents = frame : s.setting {
+    border[0].color: c.colors.line,
+    border[0].sides: .top,
+
+    value {
+      fill[0].color: c.colors.secondary,
+      contents: "☐  表示しない"
+    }
+
+    copyBlock {
+      desc {
+        contents: "iCloud"
+      }
+
+      key {
+        contents: "プライベート"
+      }
+    }
+  }
+}
+
+export exportPane = frame : s.settings {
+  left: 1960px,
+  top: 1060px,
+
+  page {
+    overrides: [
+      insert(intro, after = .nil),
+      insert(folder, after = intro),
+      insert(auto, after = folder),
+      insert(contentsTitle, after = auto),
+      insert(include, after = contentsTitle),
+      insert(notice, after = include),
+      insert(reset, after = notice)
+    ],
+    meta: {code: "App/Settings/ExportPane.swift#ExportPane"}
+  }
+
+  toolbar {
+    notes {
+      fill[0].color: c.colors.selected
+    }
+  }
+
+  intro = text : w.small {
+    contents: "録音ごとに、文字起こしや要約、チャットを1つのノートにまとめます。"
+  }
+
+  folder = frame : s.section {
+    rows {
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "Finderで表示"
+        }
+
+        button {
+          caption {
+            contents: "フォルダを変更"
+          }
+
+          display: .visible
+        }
+
+        copyBlock {
+          desc {
+            contents: "書類 / 取材ノート"
+          }
+
+          key {
+            contents: "フォルダ"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "ノートの保存先"
+    }
+  }
+
+  auto = frame : s.section {
+    rows {
+      first {
+        toggle {
+          fill[0].color: c.colors.control,
+          connections[0].target: sheets.autoSend,
+
+          knob {
+            left: 2px
+          }
+
+          display: .visible
+        }
+
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          desc {
+            contents: "オフ"
+          }
+
+          key {
+            contents: "文字起こしが終わったら、要約してノートを書き出す"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "自動で処理  ⓘ"
+    }
+  }
+
+  contentsTitle = text : w.heading {
+    contents: "書き出す内容"
+  }
+
+  include = text : w.body {
+    width: 100%,
+    contents: "録音名・日時、予定の情報（会議URLや予定IDなど）\n文字起こし（話者・時刻付き）\n要約、チャット、参照URL（ある場合）\n論点マップ（ある場合）。ノートの隣の.canvasファイルに書き、ノートに埋め込みます"
+  }
+
+  notice = text : w.small {
+    contents: "同じ録音のノートを更新します。外部の変更が疑われる場合は、別名で保存できます。\nメモ本文の一覧と音声ファイルは書き出しません。"
+  }
+
+  reset = text : w.label {
+    contents: "保存先の設定を解除",
+    fill[0].color: c.colors.danger
+  }
+}
+
+export summary = frame : s.settings {
+  left: 980px,
+  top: 1060px,
+
+  page {
+    overrides: [
+      insert(intro, after = .nil),
+      insert(method, after = intro),
+      insert(account, after = method),
+      insert(model, after = account),
+      insert(chatModel, after = model),
+      insert(consent, after = chatModel),
+      insert(live, after = consent),
+      insert(chat, after = live),
+      insert(earlier, after = chat),
+      insert(reference, after = earlier),
+      insert(hint, after = reference)
+    ],
+    meta: {code: "App/Settings/SummaryPane.swift#SummaryPane"}
+  }
+
+  toolbar {
+    summary {
+      fill[0].color: c.colors.selected
+    }
+  }
+
+  intro = text : w.small {
+    contents: "OpenAIへの接続、モデル、録音内容の送信と、録音中のClaude Codeとのチャットを設定します。"
+  }
+
+  method = frame {
+    layout: {stack: {}},
+    fill: c.colors.paper,
+    corner-radius: 8px,
+    padding: 3px,
+    children: [login, api],
+
+    login = frame : w.tab {
+      corner-radius: 6px,
+      border[0].color: c.colors.line,
+      fill[0].color: c.colors.surface,
+
+      caption {
+        fill[0].color: c.colors.ink,
+        contents: "ChatGPTでサインイン"
+      }
+    }
+
+    api = frame : w.tab {
+      connections[0].target: apiKey,
+
+      caption {
+        contents: "APIキーを使う"
+      }
+    }
+  }
+
+  account = frame : s.section {
+    rows {
+      first {
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          key {
+            contents: "アカウント"
+          }
+
+          desc {
+            contents: "未サインイン"
+          }
+        }
+
+        button {
+          caption {
+            contents: "サインイン"
+          }
+
+          display: .visible
+        }
+      }
+    }
+
+    title {
+      contents: "ChatGPT"
+    }
+  }
+
+  model = frame : s.section {
+    rows {
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "gpt-5   ⌄"
+        }
+
+        copyBlock {
+          desc {
+            display: .none
+          }
+
+          key {
+            contents: "モデル"
+          }
+        }
+
+        button {
+          caption {
+            contents: "一覧を更新"
+          }
+
+          display: .visible
+        }
+      }
+    }
+
+    title {
+      contents: "要約に使うモデル"
+    }
+  }
+
+  chatModel = frame : s.section {
+    rows {
+      first {
+        value {
+          fill[0].color: c.colors.ink,
+          contents: "gpt-5   ⌄"
+        }
+
+        copyBlock {
+          desc {
+            display: .none
+          }
+
+          key {
+            contents: "モデル"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "チャットに使うモデル"
+    }
+  }
+
+  consent = frame : s.section {
+    rows {
+      overrides: [insert(auto, after = s.section.rows.first)],
+
+      first {
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          desc {
+            contents: "要約とチャットで共通の設定です。"
+          }
+
+          key {
+            contents: "初回の送信前に確認します"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "録音内容の送信  ⓘ"
+    }
+  }
+
+  live = frame : s.section {
+    rows {
+      first {
+        toggle {
+          fill[0].color: c.colors.control,
+
+          knob {
+            left: 2px
+          }
+
+          display: .visible
+        }
+
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          desc {
+            contents: "録音中のモデル（文字起こしの設定）を選んだ録音で動きます。"
+          }
+
+          key {
+            contents: "その場で要約する"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "録音中  ⓘ"
+    }
+  }
+
+  chat = frame : s.section {
+    rows {
+      overrides: [
+        insert(engine, after = s.section.rows.first),
+        insert(host, after = engine),
+        insert(firstTime, after = host)
+      ],
+
+      first {
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          desc {
+            contents: "オフにすると、録音のウィンドウは「URLかメモ」の入力欄だけになります。"
+          }
+
+          key {
+            contents: "録音のウィンドウにチャットを出す"
+          }
+        }
+
+        toggle {
+          display: .visible
+        }
+      }
+    }
+
+    title {
+      contents: "録音中のチャット  ⓘ"
+    }
+  }
+
+  earlier = frame : s.section {
+    rows {
+      first {
+        toggle {
+          fill[0].color: c.colors.control,
+
+          knob {
+            left: 2px
+          }
+
+          display: .visible
+        }
+
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          desc {
+            display: .none
+          }
+
+          key {
+            contents: "同じ予定の前回の要約も送る"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "前回の要約"
+    }
+  }
+
+  reference = frame : s.section {
+    rows {
+      first {
+        toggle {
+          fill[0].color: c.colors.control,
+
+          knob {
+            left: 2px
+          }
+
+          display: .visible
+        }
+
+        value {
+          display: .none
+        }
+
+        copyBlock {
+          desc {
+            contents: "要約では入力したURL、チャットでは質問に貼ったURLのページも、内容を送ります。"
+          }
+
+          key {
+            contents: "URLの内容を取得する"
+          }
+        }
+      }
+    }
+
+    title {
+      contents: "参照URL  ⓘ"
+    }
+  }
+
+  hint = text : w.body {
+    contents: "「要約を作成」を押すと、文字起こしとメモをOpenAIへ送ります。",
+    fill[0].color: c.colors.secondary
+  }
+
+  auto = frame : s.setting {
+    border[0].color: c.colors.line,
+    border[0].sides: .top,
+
+    button {
+      connections[0].target: exportPane,
+
+      caption {
+        contents: "書き出し設定を開く"
+      }
+
+      display: .visible
+    }
+
+    value {
+      display: .none
+    }
+
+    copyBlock {
+      desc {
+        contents: "オフ"
+      }
+
+      key {
+        contents: "録音後の自動送信"
+      }
+    }
+  }
+
+  engine = frame : s.choice {
+    copyBlock {
+      key {
+        contents: "Claude Codeのモデル"
+      }
+    }
+
+    value {
+      contents: "Sonnet   ⌄"
+    }
+  }
+
+  host = frame : s.choice {
+    copyBlock {
+      key {
+        contents: "Claude Codeを動かす場所"
+      }
+    }
+
+    value {
+      contents: "アプリの中   ⌄"
+    }
+  }
+
+  firstTime = frame : s.choice {
+    value {
+      display: .none
+    }
+
+    copyBlock {
+      key {
+        contents: "初めて使う前に確認します"
+      }
+    }
+  }
+}
+
+export apiKey = frame : summary {
+  left: 1960px,
+  top: 2010px,
+
+  page {
+    method {
+      api {
+        border[0].color: c.colors.line,
+        fill[0].color: c.colors.surface,
+        corner-radius: 6px
+      }
+
+      login {
+        border[0]: .nil,
+        fill[0]: .nil
+      }
+    }
+
+    account {
+      rows {
+        first {
+          button {
+            caption {
+              contents: "キーを保存"
+            }
+          }
+
+          copyBlock {
+            desc {
+              contents: "キーはmacOSのキーチェーンに保存します。"
+            }
+
+            key {
+              contents: "•••••••••••••••••••••••"
+            }
+          }
+        }
+      }
+
+      title {
+        contents: "APIキー"
+      }
+    }
+  }
+}

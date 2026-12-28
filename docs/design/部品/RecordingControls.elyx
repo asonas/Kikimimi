@@ -1,0 +1,138 @@
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/トークン/typography.elyx" as t
+
+@variants(recording)
+export ready = frame {
+  meta: {code: "App/Design/StatusIndicator.swift#StatusIndicator"},
+  left: 0px,
+  top: 0px,
+  layout: {stack: {align-items: .center, item-gap: 6px}},
+  children: [mark, label],
+
+  mark = frame {
+    width: 14px,
+    height: 14px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: dot,
+
+    dot = shape {
+      width: 10px,
+      height: 10px,
+      fill: c.colors.success,
+      type: .ellipse
+    }
+  }
+
+  label = text {
+    fill: c.colors.success,
+    contents: "動作中",
+    font-size: t.fontSize.label,
+    font-style: t.fontStyle.label,
+    line-height: t.lineRatio.label
+  }
+}
+
+export recording = frame : ready {
+  left: 150px,
+  top: 0px,
+
+  label {
+    fill[0].color: c.colors.danger,
+    contents: "録音中"
+  }
+
+  mark {
+    overrides: [insert(ring, after = ready.mark.dot)],
+
+    dot {
+      fill[0].color: c.colors.danger,
+      width: 6px,
+      height: 6px
+    }
+  }
+
+  ring = shape {
+    left: 1px,
+    top: 1px,
+    width: 12px,
+    height: 12px,
+    ignore-stack: .true,
+    border: {color: c.colors.danger, width: 1.2px},
+    type: .ellipse
+  }
+}
+
+@variants(danger)
+export secondary = frame {
+  meta: {code: "App/Design/KikimimiButtons.swift#KikimimiButtonStyle"},
+  left: 0px,
+  top: 80px,
+  height: 40px,
+  layout: {stack: {align-items: .center}},
+  fill: c.colors.surface,
+  border: c.colors.control,
+  corner-radius: 8px,
+  padding: [0px, 16px],
+  children: label,
+
+  label = text {
+    fill: c.colors.ink,
+    contents: "小さく表示",
+    font-size: t.fontSize.label,
+    font-style: t.fontStyle.label,
+    line-height: t.lineRatio.label
+  }
+}
+
+export danger = frame : secondary {
+  left: 180px,
+  top: 80px,
+  border[0].color: c.colors.dangerFill,
+  fill[0].color: c.colors.dangerFill,
+
+  label {
+    fill[0].color: .white,
+    contents: "録音を停止"
+  }
+}
+
+export warning = frame {
+  meta: {code: "App/Design/Notice.swift#Notice"},
+  left: 0px,
+  top: 180px,
+  width: 795px,
+  layout: {stack: {item-gap: 8px}},
+  fill: c.colors.warningBg,
+  corner-radius: 8px,
+  padding: [16px, 36px, 16px, 16px],
+  children: [symbol, copyBlock],
+
+  symbol = text {
+    fill: c.colors.warning,
+    contents: "⚠︎",
+    font-size: 16,
+    line-height: 1.375
+  }
+
+  copyBlock = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [title, message],
+
+    title = text {
+      fill: c.colors.warning,
+      contents: "相手の音声が途切れました",
+      font-size: t.fontSize.label,
+      font-style: t.fontStyle.label,
+      line-height: t.lineRatio.label
+    }
+
+    message = text {
+      width: 100%,
+      fill: c.colors.secondary,
+      contents: "この録音では再開できません。録音を止めて、録音するアプリを確認してください。",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small
+    }
+  }
+}

@@ -82,6 +82,7 @@ struct AgendaSidebar: View {
         let today = cal.startOfDay(for: now)
         let focused = cal.startOfDay(for: navigation.day)
         let groups = Dictionary(grouping: rows, by: { cal.startOfDay(for: $0.start) })
+        let hideNow = rows.contains { $0.isUnderway(at: now) }
         var days = Set(groups.keys)
         if !filtering {
             days.insert(today)
@@ -102,12 +103,12 @@ struct AgendaSidebar: View {
             var showNow = !filtering && day == today
             for row in items {
                 if showNow && row.start > now {
-                    result.append(Entry(id: .now, day: day))
+                    result.append(Entry(id: .now, day: day, hideNow: hideNow))
                     showNow = false
                 }
                 result.append(Entry(id: .row(row.id), day: day, row: row))
             }
-            if showNow { result.append(Entry(id: .now, day: day)) }
+            if showNow { result.append(Entry(id: .now, day: day, hideNow: hideNow)) }
         }
         return result
     }
@@ -247,6 +248,7 @@ private struct AgendaList: View {
         let day: Date
         var row: Agenda.Row?
         var empty = false
+        var hideNow = false
     }
 
     let env: AppEnvironment
@@ -267,7 +269,12 @@ private struct AgendaList: View {
                             AgendaListRow(env: env, row: row, now: now, selected: navigation.selected(row),
                                           trashing: $trashing, select: select).equatable()
                         } else if entry.id == .now {
-                            AgendaNow(now: now)
+                            // The frame on the row says what is now. The place stays: 「今日」 scrolls to it.
+                            if entry.hideNow {
+                                Color.clear.frame(height: 0).accessibilityHidden(true)
+                            } else {
+                                AgendaNow(now: now)
+                            }
                         } else {
                             HStack {
                                 AgendaDayLabel(day: entry.day)

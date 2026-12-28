@@ -1,0 +1,27 @@
+// App/Assets.xcassets/Kikimimi/ のライト値。action と actionBg はアセットのみで、KikimimiColor には未定義。
+export colors = tokens {
+  paper: rgb(96.0784%, 96.0784%, 95.6863%),
+  surface: .white,
+  ink: rgb(10.9804%, 9.8039%, 9.0196%),
+  secondary: rgb(34.1176%, 32.549%, 30.5882%),
+  line: rgb(83.9216%, 82.7451%, 81.9608%),
+  control: rgb(47.0588%, 44.3137%, 42.3529%),
+  selected: rgb(90.5882%, 89.8039%, 89.4118%),
+  success: rgb(15.2941%, 38.8235%, 26.6667%),
+  successBg: rgb(92.9412%, 96.0784%, 93.7255%),
+  warning: rgb(52.1569%, 30.1961%, 5.4902%),
+  warningBg: rgb(100%, 96.8627%, 90.1961%),
+  danger: rgb(65.098%, 18.0392%, 14.5098%),
+  dangerBg: rgb(98.4314%, 93.3333%, 91.7647%),
+  dangerFill: rgb(65.098%, 18.0392%, 14.5098%),
+  focus: rgb(100%, 83.1373%, 23.1373%),
+  meterPanel: rgb(10.9804%, 9.8039%, 9.0196%),
+  meterOff: rgb(27.0588%, 29.4118%, 27.451%),
+  meterGreen: rgb(41.1765%, 76.4706%, 54.5098%),
+  meterAmber: rgb(93.7255%, 74.5098%, 37.6471%),
+  meterRed: rgb(94.5098%, 55.6863%, 51.3726%),
+  speakerRemote: rgb(18.4314%, 49.8039%, 61.9608%),
+  speakerMe: rgb(72.1569%, 40%, 18.0392%),
+  action: rgb(11.7647%, 39.6078%, 46.6667%),
+  actionBg: rgb(92.549%, 95.6863%, 96.4706%)
+}

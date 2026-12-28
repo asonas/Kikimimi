@@ -28,6 +28,13 @@ private func noteGolden(_ name: String) throws -> String {
     return try String(contentsOf: url, encoding: .utf8)
 }
 
+@Test func sessionNoteStillRendersLegacySummaryCategories() {
+    let headings = ["概要", "主な話題", "決まったこと", "未解決の論点・質問", "次のステップ"]
+    let summary = headings.map { "## \($0)\n- 内容" }.joined(separator: "\n\n")
+    let output = SessionNoteRenderer.render(meta: noteMeta(), segments: noteSegments(), summary: summary, now: noteNow)
+    for heading in headings { #expect(output.contains("### \(heading)\n- 内容")) }
+}
+
 @Test func sessionNoteIncludesCalendarIdentifiersInFrontmatterOrder() throws {
     var meta = noteMeta()
     meta.event = SessionEvent(title: "EVENT-TITLE", start: meta.startedAt, end: meta.startedAt,

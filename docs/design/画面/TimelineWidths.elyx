@@ -1,0 +1,88 @@
+import "docs/design/画面/TimelineView.elyx" as timeline
+import "docs/design/トークン/timeline.elyx" as p
+
+narrow = frame : timeline.manualCheck {
+  left: 0px,
+  top: 0px,
+  width: 640px
+}
+
+medium = frame : timeline.manualCheck {
+  left: 880px,
+  top: 0px,
+  width: 800px
+}
+
+wide = frame : timeline.manualCheck {
+  left: 1920px,
+  top: 0px,
+  width: 1100px
+}
+
+live = frame : timeline.manualLive {
+  left: 0px,
+  top: 700px,
+  width: 640px
+}
+
+detail = frame : timeline.recordingDetail {
+  left: 880px,
+  top: 700px,
+  width: 640px,
+  height: 620px
+}
+
+event = frame : timeline.eventDetail {
+  left: 1920px,
+  top: 700px,
+  width: 640px,
+  height: 700px
+}
+
+longTitle = frame : timeline.recordingDetail {
+  doc: "長い件名の例。Elyxは自動で省略しないので「…」は手で入れている。",
+  left: 0px,
+  top: 1640px,
+
+  sidebar {
+    review {
+      detail {
+        title {
+          contents: "商店街の広報打ち合わせと来…"
+        }
+      }
+    }
+  }
+}
+
+menuLongTitle = frame : timeline.menuTimeline {
+  doc: "長い件名の例。Elyxは自動で省略しないので「…」は手で入れている。",
+  left: 1240px,
+  top: 1640px,
+
+  agenda {
+    review {
+      detail {
+        title {
+          contents: "商店街の広報打ち合わせと来春の朝…"
+        }
+      }
+    }
+  }
+}
+
+eventMinimum = frame : timeline.eventDetail {
+  doc: "最小サイズの640×510。録音の開始は下に固定し、上の内容だけがスクロールする。",
+  left: 2880px,
+  top: 700px,
+  width: 640px,
+  height: 510px,
+
+  reader {
+    footer {
+      border[0].color: p.palette.line,
+      border[0].sides: .top,
+      padding-top: 9px
+    }
+  }
+}

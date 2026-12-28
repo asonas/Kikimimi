@@ -48,7 +48,7 @@ final class SummaryJobs {
                 try Task.checkCancellation()
                 let issueMap = try await ResponsesClient().summarizeWithIssueMap(input: input, model: model, tokenSource: source) {
                     @MainActor result in
-                    let (summary, oneLines) = SummaryOutput.split(result)
+                    let (summary, oneLines) = SummaryOutput.split(result, transcript: materials.transcript)
                     try Task.checkCancellation()
                     if !materials.links.isEmpty {
                         let records = pages.enumerated().map { index, page in

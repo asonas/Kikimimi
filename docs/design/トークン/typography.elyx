@@ -1,0 +1,53 @@
+// App/Design/KikimimiTheme.swift の KikimimiFont。Font.system のサイズ（pt）。
+export fontSize = tokens {
+  title: 28,
+  heading: 18,
+  body: 16,
+  label: 14,
+  small: 13,
+  time: 48,
+  number: 14
+}
+
+// KikimimiTypography の最小高さ（pt）。SwiftUI の行間は max(0, lineHeight - fontSize × 1.2)。
+export lineHeight = tokens {
+  title: 40,
+  heading: 28,
+  body: 28,
+  label: 22,
+  small: 20,
+  time: 56,
+  number: 22
+}
+
+// Elyx の line-height 用の倍率（lineHeight / fontSize）。
+export lineRatio = tokens {
+  title: 1.4286,
+  heading: 1.5556,
+  body: 1.75,
+  label: 1.5714,
+  small: 1.5385,
+  time: 1.1667,
+  number: 1.5714
+}
+
+export fontStyle = tokens {
+  title: "Bold",
+  heading: "Bold",
+  body: "Regular",
+  label: "Medium",
+  small: "Regular",
+  time: "Regular",
+  number: "Medium"
+}
+
+// monospacedDigit() は数字のみ等幅。time と number では font-features: [.tabular-figures] を指定する。
+export monospacedDigit = tokens {
+  title: .false,
+  heading: .false,
+  body: .false,
+  label: .false,
+  small: .false,
+  time: .true,
+  number: .true
+}

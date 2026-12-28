@@ -248,6 +248,7 @@ struct AgendaRow: View {
     var body: some View {
         let past = row.event.map { $0.end <= now } ?? false
         let live = row.session.map { env.activeRef?.id == $0.id } ?? false
+        let underway = !menu && row.isUnderway(at: now)
         let muted = menu ? AgendaMenuColor.secondary : KikimimiColor.secondary
         Button(action: open) {
             HStack(spacing: 12) {
@@ -278,6 +279,13 @@ struct AgendaRow: View {
             }
             .contentShape(Rectangle())
         }
+        .overlay {
+            if underway {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(KikimimiColor.nowLine, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(.vertical, underway ? 3 : 0)
         .buttonStyle(.plain).help(row.title)
         .accessibilityLabel("\(SessionDate.formatted(row.start, "H時mm分"))、\(row.session == nil ? "予定" : "録音")、\(row.title)")
         .accessibilityValue(spokenStatus)
@@ -285,10 +293,11 @@ struct AgendaRow: View {
     }
 
     private var spokenStatus: String {
+        let prefix = !menu && row.isUnderway(at: now) ? "進行中、" : ""
         if case .recording(let live) = env.recorder.phase, row.session?.id == live.ref.id {
-            return "\(status)、経過時間 \(RecordingElapsed.string(startedAt: live.startedAt, now: .now))"
+            return "\(prefix)\(status)、経過時間 \(RecordingElapsed.string(startedAt: live.startedAt, now: .now))"
         }
-        return status
+        return prefix + status
     }
 
     private var mark: Color {

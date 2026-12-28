@@ -7,7 +7,7 @@ import Testing
 private func grown(_ previous: IssueGraph?, update n: Int) throws -> IssueGraph {
     let topic = previous == nil ? #"{"id":"t1","kind":"topic","text":"リリース日"},"# : ""
     return try IssueGraph.parse(Data(#"{"nodes":[\#(topic){"id":"q\#(n)","kind":"open","topic":"t1","text":"問い\#(n)"}]}"#.utf8),
-                                extending: previous)
+                                extending: previous, saidAt: TranscriptTimes("[00:00:00] 相手: 発言"))
 }
 
 /// A map whose outline is about `characters` long: one topic and decisions of 100 characters each.
@@ -15,7 +15,8 @@ private func graph(outlineOf characters: Int) throws -> IssueGraph {
     let decisions = (0..<max(0, (characters - 120) / 103)).map {
         #"{"id":"d\#($0)","kind":"decision","topic":"t1","text":"\#(String(repeating: "決", count: 100))"}"#
     }
-    return try IssueGraph.parse(Data(#"{"nodes":[{"id":"t1","kind":"topic","text":"リリース日"}\#(decisions.map { "," + $0 }.joined())]}"#.utf8))
+    return try IssueGraph.parse(Data(#"{"nodes":[{"id":"t1","kind":"topic","text":"リリース日"}\#(decisions.map { "," + $0 }.joined())]}"#.utf8),
+                                saidAt: TranscriptTimes("[00:00:00] 相手: 発言"))
 }
 
 enum LiveSummaryFailure: CaseIterable, Sendable {
@@ -112,7 +113,7 @@ private actor FakeSummarizer: LiveSummarizer {
     await waitUntil { summary.graph != nil }
     #expect(await fake.asked.isEmpty)
     #expect(await fake.written.first?.previous == nil)
-    #expect(summary.outline?.sections.map(\.items) == [["リリース日"], [], ["問い1"], []])
+    #expect(summary.outline?.markdown == "## 00:00:00 リリース日\n- 問い1")
     #expect(try String(contentsOf: ref.folder.liveSummary, encoding: .utf8) == summary.outline?.markdown)
     summary.end()
 }
@@ -163,7 +164,7 @@ private actor FakeSummarizer: LiveSummarizer {
     let first = try #require(summary.graph)
     await fake.answer([0.9])
     lines.add("d")
-    await waitUntil { summary.outline?.sections[2].items.count == 2 }
+    await waitUntil { summary.outline?.sections.first?.items.count == 2 }
     let second = try #require(summary.graph)
     #expect(Array(second.nodes.prefix(first.nodes.count)) == first.nodes)
     #expect(try String(contentsOf: ref.folder.liveSummary, encoding: .utf8) == IssueOutline(second).markdown)
@@ -183,14 +184,12 @@ private actor FakeSummarizer: LiveSummarizer {
     summary.end()
 }
 
-// The judge gets the outline with the carried lines, and the outline has no cap, so the lines carried before the
-// judge is skipped shrink as the outline grows, and past a point the judge reads only the newest items: the judge's
-// request stays under the size it had with a short outline.
+// Recent outline text is capped, so a long meeting does not force small updates past the judge.
 @Test(arguments: [
     (100, 7_000, true),
-    (6_000, 3_500, false),
+    (6_000, 6_500, false),
     (6_000, 2_500, true),
-    (9_500, 2_500, false),
+    (9_500, 2_500, true),
     (9_500, 1_500, true),
     (20_000, 1_500, true),
 ])
@@ -208,7 +207,8 @@ private actor FakeSummarizer: LiveSummarizer {
     if judged {
         await waitUntil { await fake.asked.count == 1 }
         let asked = try #require(await fake.asked.first)
-        #expect(asked.previous == IssueOutline(first).markdown(limit: LiveSummary.requestLimit - LiveSummary.minimumCarry))
+        #expect(asked.previous == IssueOutline(first).markdown(limit: LiveSummary.outlineLimit))
+        #expect(asked.previous.count <= 3_000)
         #expect(asked.previous.count + asked.newLines.count < LiveSummary.requestLimit)
         #expect(await fake.written.count == 1)
     } else {
@@ -279,7 +279,7 @@ private actor FakeSummarizer: LiveSummarizer {
     await fake.answer([0.9])
     await fake.failNext([failure.error])
     lines.add("決定")
-    await waitUntil { summary.outline?.sections[2].items.count == 2 }
+    await waitUntil { summary.outline?.sections.first?.items.count == 2 }
     let attempts = await fake.written
     #expect(attempts.count == 3)
     #expect(attempts[1].newLines == attempts[2].newLines)
@@ -316,7 +316,7 @@ private actor FakeSummarizer: LiveSummarizer {
     await waitUntil { await fake.asked.count == 2 }
     await fake.failNext([IssueGraphError.malformed])
     lines.add("決定")
-    await waitUntil { summary.outline?.sections[2].items.count == 2 }
+    await waitUntil { summary.outline?.sections.first?.items.count == 2 }
     #expect(await fake.written.count == 3)
     #expect(summary.state == .waiting)
     summary.end()

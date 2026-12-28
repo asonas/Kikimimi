@@ -1,0 +1,309 @@
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/トークン/typography.elyx" as t
+
+@variants(green)
+segments = frame {
+  left: 0px,
+  top: 0px,
+  width: 122px,
+  height: 18px,
+  layout: {grid: {columns: [1fr, 1fr, 1fr, 1fr, 1fr], column-gap: 3px}},
+  children: [a, b, d, e, f],
+
+  a = shape {
+    width: 100%,
+    height: 18px,
+    fill: c.colors.meterOff,
+    type: .rect
+  }
+
+  b = shape {
+    width: 100%,
+    height: 18px,
+    fill: c.colors.meterOff,
+    type: .rect
+  }
+
+  d = shape {
+    width: 100%,
+    height: 18px,
+    fill: c.colors.meterOff,
+    type: .rect
+  }
+
+  e = shape {
+    width: 100%,
+    height: 18px,
+    fill: c.colors.meterOff,
+    type: .rect
+  }
+
+  f = shape {
+    width: 100%,
+    height: 18px,
+    fill: c.colors.meterOff,
+    type: .rect
+  }
+}
+
+green = frame : segments {
+  left: 200px,
+  top: 0px,
+
+  f {
+    fill[0].color: c.colors.meterGreen
+  }
+
+  e {
+    fill[0].color: c.colors.meterGreen
+  }
+
+  d {
+    fill[0].color: c.colors.meterGreen
+  }
+
+  b {
+    fill[0].color: c.colors.meterGreen
+  }
+
+  a {
+    fill[0].color: c.colors.meterGreen
+  }
+}
+
+@variants(speech, loud)
+export meter = frame {
+  meta: {code: "App/Design/LevelMeter.swift#LevelMeter"},
+  left: 0px,
+  top: 90px,
+  width: 795px,
+  layout: {stack: {direction: .column, item-gap: 8px}},
+  fill: c.colors.meterPanel,
+  corner-radius: 8px,
+  padding: [20px, 24px],
+  children: [head, rail, scale],
+
+  head = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    children: [channel, value],
+
+    channel = text {
+      fill: .white,
+      contents: "自分  ·  マイク",
+      font-size: t.fontSize.label,
+      font-style: t.fontStyle.label,
+      line-height: t.lineRatio.label
+    }
+
+    value = text {
+      fill: .white,
+      contents: "入力停止",
+      font-size: t.fontSize.label,
+      font-style: t.fontStyle.label,
+      line-height: t.lineRatio.label,
+      font-features: .tabular-figures
+    }
+  }
+
+  rail = frame {
+    width: 100%,
+    height: 18px,
+    children: [bars, peak],
+
+    bars = frame {
+      width: 100%,
+      height: 18px,
+      layout: {grid: {columns: [1fr, 1fr, 1fr, 1fr, 1fr, 1fr], column-gap: 3px}},
+      children: [s1, s2, s3, s4, s5, s6],
+
+      s1 = frame : segments {
+        width: 100%
+      }
+
+      s2 = frame : segments {
+        width: 100%
+      }
+
+      s3 = frame : segments {
+        width: 100%
+      }
+
+      s4 = frame : segments {
+        width: 100%
+      }
+
+      s5 = frame : segments {
+        width: 100%
+      }
+
+      s6 = frame : segments {
+        width: 100%
+      }
+    }
+
+    peak = shape {
+      width: 2px,
+      height: 18px,
+      display: .none,
+      fill: .white,
+      type: .rect
+    }
+  }
+
+  scale = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between}},
+    children: [m60, m48, m36, m24, m12, zero],
+
+    m60 = text {
+      fill: .white,
+      contents: "−60",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+
+    m48 = text {
+      fill: .white,
+      contents: "−48",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+
+    m36 = text {
+      fill: .white,
+      contents: "−36",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+
+    m24 = text {
+      fill: .white,
+      contents: "−24",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+
+    m12 = text {
+      fill: .white,
+      contents: "−12",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+
+    zero = text {
+      fill: .white,
+      contents: "0",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+  }
+}
+
+export speech = frame : meter {
+  left: 0px,
+  top: 270px,
+
+  rail {
+    peak {
+      left: 596px,
+      display: .visible
+    }
+
+    bars {
+      @with-variant(green)
+      s4 {
+        left: .nil
+      }
+
+      @with-variant(green)
+      s3 {
+        left: .nil
+      }
+
+      @with-variant(green)
+      s2 {
+        left: .nil
+      }
+
+      @with-variant(green)
+      s1 {
+        left: .nil
+      }
+    }
+  }
+
+  head {
+    value {
+      contents: "−20 dBFS"
+    }
+  }
+}
+
+export loud = frame : meter {
+  left: 0px,
+  top: 450px,
+
+  rail {
+    bars {
+      s5 {
+        f {
+          fill[0].color: c.colors.meterAmber
+        }
+
+        e {
+          fill[0].color: c.colors.meterAmber
+        }
+
+        d {
+          fill[0].color: c.colors.meterGreen
+        }
+
+        b {
+          fill[0].color: c.colors.meterGreen
+        }
+
+        a {
+          fill[0].color: c.colors.meterGreen
+        }
+      }
+
+      @with-variant(green)
+      s4 {
+        left: .nil
+      }
+
+      @with-variant(green)
+      s3 {
+        left: .nil
+      }
+
+      @with-variant(green)
+      s2 {
+        left: .nil
+      }
+
+      @with-variant(green)
+      s1 {
+        left: .nil
+      }
+    }
+
+    peak {
+      left: 695.33px,
+      display: .visible
+    }
+  }
+
+  head {
+    value {
+      contents: "−10 dBFS"
+    }
+  }
+}

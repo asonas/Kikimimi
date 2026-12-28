@@ -28,8 +28,14 @@ struct KikimimiApp: App {
             .commands {
                 CommandGroup(after: .appInfo) {
                     Button("アップデートを確認…") { updater.checkForUpdates() }.disabled(!updater.canCheckForUpdates)
+                    LicensesCommand()
                 }
             }
+        Window("ライセンス", id: "licenses") { LicensesWindow() }
+            .defaultSize(width: 1000, height: 700)
+            .windowResizability(.contentMinSize)
+            .restorationBehavior(.disabled)
+            .commandsRemoved()
         Settings { SettingsView(env: env) }
             .defaultSize(width: 792, height: 680)
             .windowResizability(.contentMinSize)

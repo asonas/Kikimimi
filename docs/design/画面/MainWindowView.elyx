@@ -1,0 +1,663 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/部品/RecordingControls.elyx" as ui
+import "docs/design/ブロック/MainWindow.elyx" as m
+import "docs/design/画面/RecordingSessionView.elyx" as live
+import "docs/design/部品/LevelMeter.elyx" as meter
+import "docs/design/画面/SessionDetailView.elyx" as detail
+import "docs/design/画面/SettingsView.elyx" as preferences
+import "docs/design/画面/MiniRecorderView.elyx" as compact
+
+export setup = frame : m.emptyWindow {
+  left: 0px,
+  top: 0px,
+
+  page {
+    overrides: [
+      insert(intro, after = .nil),
+      insert(lead, after = intro),
+      insert(permissions, after = lead),
+      insert(later, after = permissions),
+      insert(help, after = later),
+      insert(go, after = help)
+    ],
+    meta: {code: "App/Main/OnboardingPage.swift#OnboardingPage"}
+  }
+
+  intro = text : w.title {
+    contents: "録音を始める準備"
+  }
+
+  lead = text : w.body {
+    contents: "最初に、音声の許可とマイクを確認します。"
+  }
+
+  permissions = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    fill: c.colors.paper,
+    corner-radius: 8px,
+    padding: 20px,
+    children: [mic, why, rule, screen, detail, ruleTwo, device, test, level],
+
+    mic = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: c.colors.success,
+        contents: "●  許可済み"
+      }
+
+      key {
+        contents: "マイクへのアクセス"
+      }
+    }
+
+    why = text : w.small {
+      contents: "自分の声を録音するために必要です。"
+    }
+
+    rule = frame : w.line {
+      width: 100%
+    }
+
+    screen = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: c.colors.success,
+        contents: "●  許可済み"
+      }
+
+      key {
+        contents: "画面収録へのアクセス"
+      }
+    }
+
+    detail = text : w.small {
+      contents: "相手のアプリの音声を取り込みます。映像は保存しません。"
+    }
+
+    ruleTwo = frame : w.line {
+      width: 100%
+    }
+
+    device = frame : w.row {
+      width: 100%,
+
+      key {
+        contents: "使用するマイク"
+      }
+
+      val {
+        contents: "MacBook Proのマイク  ⌄"
+      }
+    }
+
+    test = text : w.small {
+      contents: "意図したマイクに声が届くか、メーターで確認します。"
+    }
+
+    level = frame : meter.speech {
+      width: 100%,
+
+      head {
+        channel {
+          contents: "マイクの入力"
+        }
+      }
+    }
+  }
+
+  later = text : w.heading {
+    contents: "あとから設定できること"
+  }
+
+  help = text : w.small {
+    width: 100%,
+    contents: "文字起こしのモデル、カレンダー、要約とチャット、書き出し先は、録音の準備ができてから設定できます。"
+  }
+
+  go = frame : w.primary {
+    connections[0].target: prepare,
+
+    label {
+      contents: "録音を準備"
+    }
+  }
+}
+
+export firstRecording = frame : m.emptyWindow {
+  left: 1620px,
+  top: 0px,
+
+  page {
+    overrides: [
+      insert(titleFirst, after = .nil),
+      insert(message, after = titleFirst),
+      insert(prepareFirst, after = message)
+    ],
+    layout.stack.justify-content: .center,
+    layout.stack.align-items: .center
+  }
+
+  titleFirst = text : w.title {
+    contents: "最初の録音"
+  }
+
+  message = text : w.body {
+    width: 460px,
+    contents: "自分のマイクと相手のアプリを選びます。録音後に文字起こしを読んだり、チャットで質問したりできます。",
+    align: .center,
+    fill[0].color: c.colors.secondary
+  }
+
+  prepareFirst = frame : w.primary {
+    connections[0].target: prepare,
+
+    label {
+      contents: "録音を準備"
+    }
+  }
+}
+
+export event = frame : m.upcoming {
+  left: 0px,
+  top: 1100px,
+
+  page {
+    overrides: [
+      insert(name, after = .nil),
+      insert(date, after = name),
+      insert(place, after = date),
+      insert(location, after = place),
+      insert(people, after = location),
+      insert(attendees, after = people),
+      insert(links, after = attendees),
+      insert(url, after = links),
+      insert(notes, after = url),
+      insert(about, after = notes),
+      insert(start, after = about)
+    ],
+    meta: {code: "App/Main/EventDetailView.swift#EventDetailView"}
+  }
+
+  name = text : w.title {
+    contents: "駅前朝市の運営者インタビュー"
+  }
+
+  date = text : w.small {
+    contents: "今日 10:00 – 11:00  /  取材"
+  }
+
+  place = text : w.heading {
+    contents: "場所"
+  }
+
+  location = text : w.body {
+    contents: "Zoom"
+  }
+
+  people = text : w.heading {
+    contents: "参加者"
+  }
+
+  attendees = text : w.body {
+    contents: "青木 恵\n山田 悠"
+  }
+
+  links = text : w.heading {
+    contents: "リンク"
+  }
+
+  url = text : w.body {
+    contents: "https://example.com/meet/asaichi",
+    underline: .single
+  }
+
+  notes = text : w.heading {
+    contents: "説明"
+  }
+
+  about = text : w.body {
+    contents: "冬号の特集取材。朝市を始めたきっかけと、出店者の変化について伺う。"
+  }
+
+  start = frame : w.primary {
+    connections[0].target: scheduled,
+
+    label {
+      contents: "録音を準備"
+    }
+  }
+}
+
+export prepare = frame : m.window {
+  left: 1620px,
+  top: 1100px,
+
+  page {
+    overrides: [
+      insert(heading, after = .nil),
+      insert(recordName, after = heading),
+      insert(sound, after = recordName),
+      insert(sources, after = sound),
+      insert(ready, after = sources),
+      insert(footer, after = ready)
+    ],
+    meta: {code: "App/Main/PrepareRecordingView.swift#PrepareRecordingView"}
+  }
+
+  list {
+    rows {
+      l {
+        display: .none
+      }
+
+      a {
+        display: .none
+      }
+    }
+
+    sub {
+      val {
+        contents: "2件"
+      }
+    }
+  }
+
+  heading = text : w.title {}
+
+  recordName = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    children: [key, input],
+
+    key = text : w.label {}
+
+    input = frame : w.field {
+      width: 100%
+    }
+  }
+
+  sound = text : w.heading {}
+
+  sources = frame {
+    width: 100%,
+    layout: {stack: {item-gap: 24px}},
+    children: [me, remote],
+
+    me = frame {
+      width: 385px,
+      height: 290px,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      fill: c.colors.paper,
+      corner-radius: 8px,
+      padding: 16px,
+      children: [local, mic, device, level],
+
+      local = text : w.heading {
+        contents: "自分"
+      }
+
+      mic = text : w.small {
+        contents: "マイク"
+      }
+
+      device = frame : w.field {
+        width: 100%,
+
+        value {
+          contents: "MacBook Proのマイク　　　　⌄"
+        }
+      }
+
+      level = frame : meter.speech {
+        width: 100%,
+        padding-top: 14px,
+        padding-left: 14px,
+        padding-bottom: 14px,
+        padding-right: 14px,
+
+        rail {
+          peak {
+            left: 64%
+          }
+        }
+
+        head {
+          channel {
+            contents: "マイクの入力"
+          }
+        }
+      }
+    }
+
+    remote = frame {
+      width: 386px,
+      height: 290px,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      fill: c.colors.paper,
+      corner-radius: 8px,
+      padding: 16px,
+      children: [other, app, pick, hint],
+
+      other = text : w.heading {
+        contents: "相手"
+      }
+
+      app = text : w.small {
+        contents: "音声を録音するアプリ"
+      }
+
+      pick = frame : w.field {
+        width: 100%,
+
+        value {
+          contents: "Zoom Workplace　　　　　　　 ⌄"
+        }
+      }
+
+      hint = text : w.small {
+        contents: "相手の入力確認は録音開始後に行います。"
+      }
+    }
+  }
+
+  ready = text : w.label {
+    contents: "●  マイクの許可済み　・　●  画面収録の許可済み",
+    fill[0].color: c.colors.success
+  }
+
+  footer = frame {
+    left: 28px,
+    bottom: 24px,
+    width: 795px,
+    ignore-stack: .true,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    border: {color: c.colors.line, sides: .top},
+    padding-top: 16px,
+    children: [selected, cancel, start],
+
+    selected = text : w.label {
+      width: 535px,
+      contents: "相手の音声　Zoom Workplace"
+    }
+
+    cancel = frame : ui.secondary {
+      label {
+        contents: "キャンセル"
+      }
+    }
+
+    start = frame : w.primary {
+      connections[0].target: recording
+    }
+  }
+}
+
+export recording = frame : m.window {
+  left: 3240px,
+  top: 1100px,
+
+  page {
+    overrides: [insert(capture, after = .nil)],
+    padding-top: 36px,
+    padding-left: 0px,
+    padding-bottom: 0px,
+    padding-right: 0px
+  }
+
+  list {
+    rows {
+      a {
+        status {
+          fill[0].color: c.colors.danger,
+          contents: "●  録音中"
+        }
+
+        date {
+          contents: "12月21日 10:00　 —"
+        }
+      }
+    }
+
+    head {
+      add {
+        opacity: 0.4
+      }
+    }
+  }
+
+  capture = frame : live.bothLive {
+    session {
+      controls {
+        actions {
+          stopButton {
+            connections[0].target: detail.saving
+          }
+
+          mini {
+            connections[0].target: compact.mini
+          }
+        }
+      }
+    }
+  }
+}
+
+export scheduled = frame : prepare {
+  left: 1620px,
+  top: 2200px,
+
+  page {
+    overrides: [insert(date, after = prepare.heading)]
+  }
+
+  list {
+    rows {
+      n {
+        display: .none
+      }
+
+      d {
+        display: .none
+      }
+
+      m {
+        display: .none
+      }
+
+      b {
+        status {
+          contents: "録音を準備"
+        }
+
+        date {
+          contents: "編集部ミーティング",
+          font-size: 14,
+          fill[0].color: c.colors.ink
+        }
+
+        name {
+          contents: "今日  15:00 – 15:30",
+          font-size: 14,
+          font-style: "Medium",
+          fill[0].color: c.colors.secondary
+        }
+      }
+
+      a {
+        status {
+          contents: "録音を準備"
+        }
+
+        date {
+          contents: "駅前朝市の運営者インタビュー",
+          font-size: 14,
+          fill[0].color: c.colors.ink
+        }
+
+        display: .visible,
+
+        name {
+          contents: "今日  10:00 – 11:00",
+          font-size: 14,
+          font-style: "Medium",
+          fill[0].color: c.colors.secondary
+        }
+      }
+
+      l {
+        display: .visible
+      }
+    }
+
+    sub {
+      val {
+        display: .none
+      }
+
+      key {
+        contents: "これからの予定"
+      }
+    }
+
+    head {
+      display: .none
+    }
+  }
+
+  nav {
+    records {
+      fill[0]: .nil,
+      border[0]: .nil
+    }
+
+    events {
+      border[0].color: c.colors.ink,
+      fill[0].color: c.colors.selected,
+      border[0].width: 3px,
+      border[0].sides: .left
+    }
+  }
+
+  date = text : w.small {
+    contents: "今日 10:00 – 11:00  /  取材"
+  }
+}
+
+export recordings = frame : m.window {
+  left: 3240px,
+  top: 0px,
+
+  page {
+    overrides: [insert(choose, after = .nil)],
+    layout.stack.justify-content: .center,
+    layout.stack.align-items: .center
+  }
+
+  list {
+    rows {
+      a {
+        fill[0]: .nil,
+        connections[0].target: detail.transcript,
+
+        bar {
+          display: .none
+        }
+      }
+    }
+
+    head {
+      add {
+        connections[0].target: prepare
+      }
+    }
+  }
+
+  nav {
+    settings {
+      connections[0].target: preferences.recording
+    }
+
+    chats {
+      connections[0].target: detail.chats
+    }
+
+    events {
+      connections[0].target: event
+    }
+  }
+
+  choose = text : w.body {
+    contents: "録音を選んでください"
+  }
+}
+
+export upcomingList = frame : m.upcoming {
+  left: 0px,
+  top: 2200px,
+
+  page {
+    overrides: [insert(choose, after = .nil)],
+    layout.stack.justify-content: .center,
+    layout.stack.align-items: .center
+  }
+
+  list {
+    rows {
+      a {
+        fill[0]: .nil,
+        connections[0].target: event,
+
+        bar {
+          display: .none
+        }
+      }
+    }
+  }
+
+  choose = text : w.body {
+    contents: "予定を選んでください"
+  }
+}
+
+export permissions = frame : setup {
+  left: 0px,
+  top: -1100px,
+
+  page {
+    go {
+      opacity: 0.4,
+      connections[0]: .nil
+    }
+
+    permissions {
+      screen {
+        val {
+          fill[0].color: c.colors.ink,
+          connections[0].target: setup,
+          contents: "画面収録を許可"
+        }
+      }
+
+      mic {
+        val {
+          fill[0].color: c.colors.ink,
+          contents: "マイクを許可"
+        }
+      }
+
+      level {
+        display: .none
+      }
+
+      device {
+        val {
+          contents: "選択してください   ⌄"
+        }
+      }
+    }
+  }
+}

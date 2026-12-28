@@ -1,0 +1,206 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/部品/RecordingControls.elyx" as ui
+import "docs/design/ブロック/MainWindow.elyx" as m
+
+export session = frame : m.window {
+  left: 0px,
+  top: 0px,
+
+  page {
+    overrides: [
+      insert(header, after = .nil),
+      insert(actions, after = header),
+      insert(tabs, after = actions)
+    ],
+    meta: {code: "App/SessionDetailView.swift#SessionDetailView"}
+  }
+
+  header = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [name, date, info],
+
+    name = text : w.title {
+      contents: "駅前朝市の運営者インタビュー"
+    }
+
+    date = text : w.small {
+      contents: "2026年12月21日 10:00  /  32:18"
+    }
+
+    info = text : w.label {
+      top: 9px,
+      right: 6px,
+      ignore-stack: .true,
+      contents: "ⓘ  録音の情報"
+    }
+  }
+
+  actions = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [state, buttons],
+
+    state = frame : ui.ready {
+      label {
+        contents: "要約を作成済み"
+      }
+    }
+
+    buttons = frame {
+      layout: {stack: {item-gap: 12px}},
+      children: [copyMd, writeNote],
+
+      copyMd = frame : ui.secondary {
+        label {
+          contents: "Markdownをコピー"
+        }
+      }
+
+      writeNote = frame : w.primary {
+        label {
+          contents: "ノートを書き出す"
+        }
+      }
+    }
+  }
+
+  tabs = frame {
+    width: 100%,
+    layout: {stack: {item-gap: 8px}},
+    border: {color: c.colors.line, sides: .bottom},
+    children: [transcript, summary, chat, notes],
+
+    transcript = frame : w.tab {}
+
+    summary = frame : w.tab {
+      caption {
+        contents: "要約"
+      }
+    }
+
+    chat = frame : w.tab {
+      caption {
+        contents: "チャット"
+      }
+    }
+
+    notes = frame : w.tab {
+      caption {
+        contents: "メモ・URL"
+      }
+    }
+  }
+}
+
+export utterance = frame {
+  left: 1640px,
+  width: 795px,
+  layout: {stack: {item-gap: 14px}},
+  children: [stamp, words, edit],
+
+  stamp = frame {
+    width: 76px,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [time, person],
+
+    time = text : w.label {
+      contents: "00:11:38",
+      font-features: .tabular-figures,
+      fill[0].color: c.colors.secondary
+    }
+
+    person = text : w.label {
+      contents: "相手"
+    }
+  }
+
+  words = text : w.body {
+    width: 650px,
+    contents: "週末は駅前で朝市を開いています。"
+  }
+
+  edit = text : w.label {
+    contents: "修正"
+  }
+}
+
+export chat = frame {
+  meta: {code: "App/Chat/SessionChatView.swift#SessionChatView"},
+  left: 1640px,
+  top: 180px,
+  width: 795px,
+  height: 500px,
+  layout: {stack: {direction: .column, item-gap: 16px}},
+  fill: c.colors.surface,
+  children: [question, q, answer, a, model, composer],
+
+  question = text : w.small {
+    contents: "質問　 10:41"
+  }
+
+  q = text : w.body {
+    contents: "朝市の出店数と客層はどう変わりましたか？"
+  }
+
+  answer = text : w.small {
+    contents: "回答"
+  }
+
+  a = text : w.body {
+    width: 100%,
+    contents: "朝市は農家3軒で始まり、今では15軒ほどが出店しています。パン屋さんが加わったことで、子ども連れの方も訪れるようになりました。"
+  }
+
+  model = text : w.small {
+    contents: "gpt-5"
+  }
+
+  composer = frame {
+    bottom: 0px,
+    width: 100%,
+    ignore-stack: .true,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    border: {color: c.colors.line, sides: .top},
+    padding-top: 14px,
+    children: [input, notice],
+
+    input = frame {
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      children: [questionField, send],
+
+      questionField = frame : w.field {
+        width: 715px,
+
+        value {
+          fill[0].color: c.colors.control,
+          contents: "この録音について質問する"
+        }
+      }
+
+      send = frame : w.primary {
+        opacity: 0.4,
+
+        label {
+          contents: "送信"
+        }
+      }
+    }
+
+    notice = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: c.colors.danger,
+        contents: "チャットを消す"
+      }
+
+      key {
+        fill[0].color: c.colors.secondary,
+        contents: "質問のたびに、文字起こし、要約、メモと質問をOpenAIへ送信します。",
+        font-size: 13
+      }
+    }
+  }
+}
