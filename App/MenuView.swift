@@ -15,6 +15,9 @@ struct MenuView: View {
     @State private var windowID: ObjectIdentifier?
     @State private var notice: String?
 
+    private static let headerHeight: CGFloat = 93
+    private static let footerHeight: CGFloat = 44
+
     private enum Selection: Hashable {
         case row(Agenda.Row.ID)
         case manual
@@ -37,7 +40,7 @@ struct MenuView: View {
     var body: some View {
         VStack(spacing: 0) {
             AgendaWeek(day: day, rows: env.agenda.value.rows, select: choose, today: { choose(.now) }, menu: true)
-                .padding(18).frame(height: 150)
+                .padding(.horizontal, 12).padding(.vertical, 8).frame(height: Self.headerHeight)
                 .background(AgendaMenuColor.header)
                 .disabled(env.inputs.starting)
             VStack(spacing: 0) {
@@ -47,7 +50,7 @@ struct MenuView: View {
                         content
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
                     }
-                    .frame(height: min(max(0, screenHeight - 270), contentHeight))
+                    .frame(height: min(max(0, screenHeight - (Self.headerHeight + Self.footerHeight + 48)), contentHeight))
                     .task(id: target) {
                         guard let target else { return }
                         await Task.yield()
@@ -60,7 +63,7 @@ struct MenuView: View {
             .background(AgendaMenuColor.surface)
             .foregroundStyle(AgendaMenuColor.ink).tint(AgendaMenuColor.accent)
         }
-        .frame(width: 366)
+        .frame(width: 324)
         .background(RecorderWindowCapture { window in
             windowID = ObjectIdentifier(window)
             updateScreenHeight(window)
@@ -117,7 +120,7 @@ struct MenuView: View {
                 AgendaDayLabel(day: dates.first ?? day, menu: true)
                 Spacer()
                 AgendaOptions().foregroundStyle(AgendaMenuColor.secondary)
-            }.padding(.horizontal, 10).padding(.bottom, 10)
+            }.padding(.horizontal, 8).frame(minHeight: 28)
             status(for: rows)
             if !env.recordingPrompts.isEmpty {
                 EventPromptView(env: env, events: env.recordingPrompts)
@@ -130,7 +133,7 @@ struct MenuView: View {
                 let items = groups[date] ?? []
                 let today = cal.isDate(date, inSameDayAs: now) && cal.isDate(day, inSameDayAs: now)
                 if date != dates.first {
-                    AgendaDayLabel(day: date, menu: true).padding(.horizontal, 10).padding(.vertical, 6)
+                    AgendaDayLabel(day: date, menu: true).padding(.horizontal, 8).frame(minHeight: 28)
                 }
                 if items.isEmpty && selection != .manual {
                     Text("予定と録音はありません").foregroundStyle(AgendaMenuColor.secondary).padding(12)
@@ -138,7 +141,7 @@ struct MenuView: View {
                 dayRows(items, today: today)
             }
         }
-        .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 14)
+        .padding(.horizontal, 8).padding(.vertical, 6)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -160,7 +163,7 @@ struct MenuView: View {
     }
 
     private var manualPreparation: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("予定なしで録音").font(.system(size: 14, weight: .bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -174,10 +177,10 @@ struct MenuView: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(AgendaMenuColor.accent)
                 .disabled(env.inputs.starting)
-            }.frame(minHeight: 24)
+            }.frame(minHeight: 26)
             MenuPreparation(env: env, event: nil)
         }
-        .padding(14)
+        .padding(10)
         .background(AgendaMenuColor.selected, in: RoundedRectangle(cornerRadius: 12))
     }
 
@@ -194,9 +197,11 @@ struct MenuView: View {
             if env.readiness.readiness.canRecord {
                 StatusIndicator(text: message, tone: .attention).padding(10)
             } else {
-                Button(env.readiness.readiness.setupMessage + " 準備を続ける") {
+                Button {
                     env.navigation.showSetup()
                     AppDelegate.showMainWindow?()
+                } label: {
+                    Text(env.readiness.readiness.setupMessage + " 準備を続ける").multilineTextAlignment(.leading)
                 }.buttonStyle(.link).padding(10)
             }
         default: EmptyView()
@@ -230,7 +235,7 @@ struct MenuView: View {
             .disabled(row.event != nil && env.inputs.starting)
             if expanded, let event = row.event {
                 MenuPreparation(env: env, event: event)
-                    .padding(.horizontal, 14).padding(.top, 2).padding(.bottom, 16)
+                    .padding(.horizontal, 10).padding(.top, 2).padding(.bottom, 10)
                     .transition(reduceMotion ? .identity : .opacity)
             }
             if live, case .recording(let recording) = env.recorder.phase {
@@ -282,7 +287,7 @@ struct MenuView: View {
                 }
             }
         }
-        .padding(.horizontal, 20).frame(height: 72)
+        .font(.system(size: 13)).padding(.horizontal, 14).frame(height: Self.footerHeight)
     }
 
     private func updateScreenHeight(_ window: NSWindow) {
@@ -303,8 +308,8 @@ private struct MenuLive: View {
     let recording: RecordingPhase.Recording
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
                 ForEach([Track.remote, .me], id: \.self) { track in
                     let health = recording.health[track]
                     HStack(spacing: 5) {
@@ -315,9 +320,9 @@ private struct MenuLive: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityValue(health.label)
-                    .padding(.trailing, 16)
+                    .font(.system(size: 13)).fixedSize()
                 }
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
                 Button { env.recorderWindows.showMini(minimizeMain: false) } label: {
                     Label("小さく表示", systemImage: "pip.enter")
                         .font(.system(size: 12)).foregroundStyle(AgendaMenuColor.accent)
@@ -331,7 +336,7 @@ private struct MenuLive: View {
                 }
             }
             SessionNoteField(env: env, ref: recording.ref, menu: true)
-        }.padding(.horizontal, 10).padding(.vertical, 12)
+        }.padding(.horizontal, 8).padding(.vertical, 10)
     }
 }
 
@@ -371,16 +376,16 @@ private struct MenuPreparation: View {
     var body: some View {
         let draft = env.inputs.draft(for: event)
         let readiness = draft.readiness(in: env)
-        VStack(alignment: .leading, spacing: event == nil ? 12 : 14) {
+        VStack(alignment: .leading, spacing: 8) {
             if let event, let url = event.meetingURL {
                 Link(destination: url) {
                     HStack(spacing: 6) {
                         Text("\(event.meetingName) に参加")
                         Image(systemName: "arrow.up.right").font(.caption)
                     }
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 37)
-                    .background(AgendaMenuColor.accentFill, in: RoundedRectangle(cornerRadius: 8))
+                    .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 31)
+                    .background(AgendaMenuColor.accentFill, in: RoundedRectangle(cornerRadius: 7))
                 }
             }
             RecordingInputControls(env: env, event: event, draft: draft, compact: true)

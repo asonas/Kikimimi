@@ -64,7 +64,7 @@ struct SessionNoteField: View {
                 if menu {
                     TextField("メモやURLを入力", text: text)
                         .textFieldStyle(.plain).font(.system(size: 14))
-                        .padding(.horizontal, 12).frame(height: 50)
+                        .padding(.horizontal, 8).frame(height: 38)
                         .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 8))
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AgendaMenuColor.noteBorder) }
                         .help("Returnでメモを保存").accessibilityHint("Returnでメモを保存")
