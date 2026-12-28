@@ -19,7 +19,7 @@ struct SessionActivityView: View {
                 ProgressView().progressViewStyle(.linear).tint(KikimimiColor.ink).accessibilityLabel("保存中")
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(24)
-            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 14))
+            .background(KikimimiColor.savingPanel, in: RoundedRectangle(cornerRadius: 14))
         case .transcribing:
             SavedSessionView(env: env, session: session, job: job)
         case .needsAttention:

@@ -5,47 +5,48 @@ struct RecordingSessionView: View {
     let env: AppEnvironment
     let recording: RecordingPhase.Recording
     let meta: SessionMeta?
+    @State private var meterWidth: CGFloat = 0
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
                 StatusIndicator(text: "録音中", tone: .recording)
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                    .background(KikimimiColor.dangerBg, in: Capsule())
+                    .padding(.horizontal, 8).frame(height: 29)
+                    .background(KikimimiColor.agendaLiveBadge, in: Capsule())
                 TimelineView(.periodic(from: recording.startedAt, by: 1)) { context in
                     let elapsed = RecordingElapsed.string(startedAt: recording.startedAt, now: context.date)
                     Text(elapsed)
-                        .font(.system(size: 32, weight: .medium).monospacedDigit())
+                        .font(.system(size: 25, weight: .bold).monospacedDigit())
                         .lineLimit(1).fixedSize().accessibilityLabel("経過時間").accessibilityValue(elapsed)
                 }
-                Spacer()
+                Spacer(minLength: 0)
                 Button { env.recorderWindows.showMini() } label: {
                     Label("小さく表示", systemImage: "pip.enter")
                 }.buttonStyle(AgendaButtonStyle())
             }
             VStack(alignment: .leading, spacing: 12) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { meter(.me); meter(.remote) }
-                        .frame(minWidth: 650)
-                    VStack(spacing: 12) { meter(.me); meter(.remote) }
+                AgendaColumns(minimumWidth: 594, spacing: meterWidth < 594 ? 8 : 10) {
+                    meter(.me, compact: meterWidth < 594)
+                    meter(.remote, compact: meterWidth < 594)
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { meterWidth = $0 }
                 trackStatus(.me)
                 trackStatus(.remote)
             }
             LiveTranscriptPane(live: env.live, meta: meta, health: recording.health, offReason: env.settings.settings.liveModel == .off
                 ? "録音中のモデルが「使わない」になっています。" : "録音を始めた時、モデルの準備ができていませんでした。")
             VStack(alignment: .leading, spacing: 12) {
-                SessionNoteField(env: env, ref: recording.ref)
+                SessionNoteField(env: env, ref: recording.ref, mainRecording: true)
                 RecordingNotesList(env: env, ref: recording.ref, startedAt: recording.startedAt,
                                    meta: meta, maxHeight: 180)
                 if !hasFailure {
                     Text("ウィンドウを閉じても録音は続きます。")
-                        .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        .kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary)
                 }
             }
         }
     }
 
-    private func meter(_ track: Track) -> some View {
+    private func meter(_ track: Track, compact: Bool = false) -> some View {
         let label = track == .me ? "自分" : "相手"
         let source = meta?.tracks[track]?.source
         let name = if case let .mic(_, device, _, 1) = source {
@@ -53,8 +54,8 @@ struct RecordingSessionView: View {
         } else {
             source?.displayName ?? (track == .me ? "マイク" : "音声アプリ")
         }
-        return LiveLevelMeter(channel: "\(label)  ·  \(name)", sample: env.recorder.meterLevels?[track],
-                              failed: isFailed(recording.health[track]))
+        return LiveLevelMeter(channel: compact && env.live.state != .off ? label : "\(label)  ·  \(name)", sample: env.recorder.meterLevels?[track],
+                              failed: isFailed(recording.health[track]), compact: compact, singleLine: true)
     }
 
     @ViewBuilder private func trackStatus(_ track: Track) -> some View {

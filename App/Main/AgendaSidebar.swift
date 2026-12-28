@@ -29,43 +29,45 @@ struct AgendaSidebar: View {
             if showingSearch || !navigation.query.isEmpty {
                 TextField("件名やカレンダー名を検索", text: $navigation.query)
                     .focused($searching).textFieldStyle(.roundedBorder)
-                    .padding(.horizontal, 22).padding(.bottom, 12)
+                    .padding(.horizontal, 12).padding(.bottom, 12)
                     .onExitCommand { navigation.query = ""; showingSearch = false }
             }
             ScrollViewReader { proxy in
-                AgendaWeek(day: navigation.day, rows: rows, select: { date in
-                    jump(to: date, anchor: .day(Calendar.current.startOfDay(for: date)), proxy: proxy)
-                }, today: {
-                    now = Date()
-                    jump(to: now, anchor: .now, proxy: proxy)
-                })
-                .padding(.horizontal, 22).padding(.bottom, 20)
-                MainDivider().padding(.horizontal, 22)
-                if filtering {
-                    HStack {
-                        Text(filterTitle + " · \(rows.count)件")
-                        Spacer()
-                        Button("解除") { navigation.filter = .all; navigation.query = "" }.buttonStyle(.link)
-                    }.kikimimiText(.small).padding(.horizontal, 22).padding(.top, 8)
-                }
-                if filtering && rows.isEmpty {
-                    ContentUnavailableView("該当する項目がありません", systemImage: "magnifyingglass")
-                } else {
-                    AgendaList(env: env, entries: entries(rows), now: now, trashing: $trashing) { row in
-                        select(row, proxy: proxy)
+                VStack(spacing: 0) {
+                    AgendaWeek(day: navigation.day, rows: rows, select: { date in
+                        jump(to: date, anchor: .day(Calendar.current.startOfDay(for: date)), proxy: proxy)
+                    }, today: {
+                        now = Date()
+                        jump(to: now, anchor: .now, proxy: proxy)
+                    })
+                    .padding(.horizontal, 12).padding(.bottom, 0)
+                    AgendaDivider().padding(.horizontal, 12)
+                    if filtering {
+                        HStack {
+                            Text(filterTitle + " · \(rows.count)件")
+                            Spacer()
+                            Button("解除") { navigation.filter = .all; navigation.query = "" }.buttonStyle(.link)
+                        }.kikimimiText(.small).padding(.horizontal, 12).padding(.top, 8)
                     }
-                }
-                Color.clear.frame(height: 0)
-                    .onChange(of: navigation.revealRequest, initial: true) { _, _ in
-                        if let row = env.agenda.value.rows.first(where: navigation.selected) {
-                            jump(to: row.start, anchor: .row(row.id), proxy: proxy)
-                        } else {
-                            jump(to: navigation.day, anchor: .now, proxy: proxy)
+                    if filtering && rows.isEmpty {
+                        ContentUnavailableView("該当する項目がありません", systemImage: "magnifyingglass")
+                    } else {
+                        AgendaList(env: env, entries: entries(rows), now: now, trashing: $trashing) { row in
+                            select(row, proxy: proxy)
                         }
                     }
-                    .onChange(of: filtering) { _, active in
-                        if !active { jump(to: navigation.day, anchor: .day(Calendar.current.startOfDay(for: navigation.day)), proxy: proxy) }
-                    }
+                    Color.clear.frame(height: 0)
+                        .onChange(of: navigation.revealRequest, initial: true) { _, _ in
+                            if let row = env.agenda.value.rows.first(where: navigation.selected) {
+                                jump(to: row.start, anchor: .row(row.id), proxy: proxy)
+                            } else {
+                                jump(to: navigation.day, anchor: .now, proxy: proxy)
+                            }
+                        }
+                        .onChange(of: filtering) { _, active in
+                            if !active { jump(to: navigation.day, anchor: .day(Calendar.current.startOfDay(for: navigation.day)), proxy: proxy) }
+                        }
+                }
             }
             footer
         }
@@ -159,7 +161,7 @@ struct AgendaSidebar: View {
 
     private var tools: some View {
         @Bindable var navigation = navigation
-        return HStack(spacing: 18) {
+        return HStack(spacing: 16) {
             Spacer()
             Button {
                 showingSearch.toggle()
@@ -179,12 +181,37 @@ struct AgendaSidebar: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("絞り込み").help("絞り込み")
         }.buttonStyle(.plain).font(.system(size: 16))
-            .foregroundStyle(KikimimiColor.secondary).padding(.horizontal, 24).frame(height: 64)
+            .foregroundStyle(KikimimiColor.agendaSecondary).padding(.horizontal, 12).frame(height: 36)
     }
 
     private var footer: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if env.agenda.error != nil || !env.recoveredSessions.isEmpty
+                || !env.readiness.readiness.canRecord || env.calendar.access != .authorized {
+                notices.padding(.vertical, 10)
+            }
+            HStack(spacing: 12) {
+                Text("Kikimimi").font(.system(size: 15, weight: .bold))
+                Spacer(minLength: 0)
+                if env.activeRef == nil {
+                    NewRecordingButton(env: env)
+                        .keyboardShortcut("n", modifiers: .command)
+                        .focused($newRecordingFocused)
+                }
+                AgendaOptions()
+            }.frame(height: 44)
+                .onChange(of: navigation.detail) { previous, current in
+                    if previous == .prepare && current != .prepare && !env.recordingUnavailable {
+                        newRecordingFocused = true
+                    }
+                }
+        }
+        .padding(.horizontal, 12)
+        .overlay(alignment: .top) { AgendaDivider() }
+    }
+
+    private var notices: some View {
         VStack(alignment: .leading, spacing: 10) {
-            MainDivider().padding(.horizontal, -24)
             if let error = env.agenda.error {
                 Text(error).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
                 Button("再読み込み") { env.refreshAgenda() }
@@ -196,29 +223,15 @@ struct AgendaSidebar: View {
                 }.buttonStyle(.link)
             }
             if !env.readiness.readiness.canRecord {
-                Button(env.readiness.readiness.setupMessage + " 準備を続ける") { navigation.showSetup() }
-                    .buttonStyle(.link).foregroundStyle(KikimimiColor.warning)
+                Button { navigation.showSetup() } label: {
+                    Text(env.readiness.readiness.setupMessage + " 準備を続ける").multilineTextAlignment(.leading)
+                }.buttonStyle(.link).foregroundStyle(KikimimiColor.warning)
             }
             if env.calendar.access != .authorized {
                 Button("カレンダーのアクセスを設定…") { openSettings(.calendar) }.buttonStyle(.link)
             }
-            HStack(spacing: 14) {
-                Text("Kikimimi").font(.system(size: 17, weight: .bold))
-                Spacer(minLength: 0)
-                if env.activeRef == nil {
-                    NewRecordingButton(env: env)
-                        .keyboardShortcut("n", modifiers: .command)
-                        .focused($newRecordingFocused)
-                }
-                AgendaOptions()
-            }.frame(minHeight: 56)
-                .onChange(of: navigation.detail) { previous, current in
-                    if previous == .prepare && current != .prepare && !env.recordingUnavailable {
-                        newRecordingFocused = true
-                    }
-                }
         }
-        .padding(.horizontal, 24).padding(.bottom, 10)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -228,7 +241,7 @@ struct NewRecordingButton: View {
         Button { env.navigation.prepare() } label: {
             Label("新しい録音", systemImage: "plus")
         }
-        .buttonStyle(AgendaButtonStyle(minWidth: 139))
+        .buttonStyle(AgendaButtonStyle())
         .disabled(env.recordingUnavailable || env.navigation.detail == .prepare)
         .help("予定なしの録音を準備")
         .accessibilityHint("録音名と入力元を確認する画面を開きます")
@@ -276,21 +289,25 @@ private struct AgendaList: View {
                                 AgendaNow(now: now)
                             }
                         } else {
-                            HStack {
+                            AgendaFlow(spacing: 4) {
                                 AgendaDayLabel(day: entry.day)
-                                Spacer(minLength: 4)
                                 if entry.empty, Calendar.current.isDate(navigation.day, inSameDayAs: entry.day) {
                                     Text("予定と録音はありません").kikimimiText(.small)
-                                        .foregroundStyle(KikimimiColor.secondary)
+                                        .foregroundStyle(KikimimiColor.agendaSecondary)
                                 }
                             }
-                            .padding(.horizontal, 10).padding(.top, 18).padding(.bottom, 12)
+                            .padding(.horizontal, 6).frame(minHeight: 28)
+                            .overlay(alignment: .top) {
+                                if entry.id != entries.first?.id {
+                                    KikimimiColor.agendaLine.frame(height: 1).padding(.horizontal, 6)
+                                }
+                            }
                         }
                     }.id(entry.id)
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, 14).padding(.bottom, 36)
+            .padding(.horizontal, 6).padding(.bottom, 12)
         }
         // An identity anchor keeps the first visible row when an earlier week is inserted. It has to be view state: read
         // from anywhere else, a later redraw takes the row it finds for a request to scroll there.

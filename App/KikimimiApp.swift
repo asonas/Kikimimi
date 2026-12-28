@@ -22,7 +22,7 @@ struct KikimimiApp: App {
         MenuBarExtra { MenuView(env: env) } label: { LaunchIcon(env: env) }
             .menuBarExtraStyle(.window)
         Window("Kikimimi", id: "main") { MainWindowView(env: env) }
-            .defaultSize(width: 1120, height: 840)
+            .defaultSize(width: 920, height: 510 - MainWindowView.titleBarHeight)
             .windowStyle(.hiddenTitleBar)
             .windowToolbarStyle(.unified)
             .commands {

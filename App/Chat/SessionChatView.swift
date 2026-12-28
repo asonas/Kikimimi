@@ -152,6 +152,7 @@ struct SessionChatView: View {
             if loaded, let reason = unavailableReason {
                 HStack(spacing: 12) {
                     Text(reason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if transcriptAvailable, let pane = env.chatBlocker?.pane {
                         Button("設定を開く") { openSettings(pane) }.buttonStyle(KikimimiButtonStyle.text).fixedSize()
                     }
@@ -176,6 +177,7 @@ struct SessionChatView: View {
                     if let note = SendContents.readerNote(.chat, env.settings.settings) { Text(note) }
                 }
                 .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if !chat.exchanges.isEmpty || chat.pending != nil {
                     Button("チャットを消す") { confirmingClear = true }.buttonStyle(KikimimiButtonStyle.dangerText)

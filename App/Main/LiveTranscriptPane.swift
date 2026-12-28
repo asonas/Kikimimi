@@ -13,24 +13,22 @@ struct LiveTranscriptPane: View {
     @State private var reveal = StreamingReveal()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text("リアルタイム文字起こし").kikimimiText(.heading).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 6) {
+            AgendaFlow(spacing: 8) {
+                Text("リアルタイム文字起こし").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
                 status
-                Spacer(minLength: 0)
             }
             if case .failed(let reason) = live.state {
                 Notice(tone: .warning, title: "リアルタイム文字起こしを止めました",
                        message: "録音は続いています。録音を止めた後の文字起こしは、いつも通り行います。（\(reason)）")
             }
             if live.state == .off {
-                Text(offReason).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                Text(offReason).kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary)
             } else {
-                HStack(alignment: .top, spacing: 16) {
+                AgendaColumns(minimumWidth: 594, spacing: 10, verticalSpacing: 8) {
                     lane(.remote, title: "相手")
                     lane(.me, title: "自分")
                 }
-                .frame(height: live.editing == nil ? 172 : 260)
             }
         }
     }
@@ -49,12 +47,12 @@ struct LiveTranscriptPane: View {
     private func lane(_ track: Track, title: String) -> some View {
         let lines = live.lines.filter { $0.track == track }
         let speaking = live.provisional[track]
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 Image(systemName: track == .me ? "mic" : "display")
                     .foregroundStyle(health[track] == .live ? KikimimiColor.success : KikimimiColor.secondary)
                     .accessibilityHidden(true)
-                Text(title).kikimimiText(.body).bold().fixedSize()
+                Text(title).font(.system(size: 15, weight: .bold)).fixedSize()
                 if let source = meta?.tracks[track]?.source.displayName {
                     Text(source).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
                         .lineLimit(1).help(source)
@@ -82,9 +80,10 @@ struct LiveTranscriptPane: View {
                 }
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 12))
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: live.editing == nil ? 112 : 200)
+        .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(title)の発言")
     }

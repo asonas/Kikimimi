@@ -7,14 +7,14 @@ struct SavedSessionView: View {
     let session: SessionListing
     let job: TranscriptionJobState?
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 StatusIndicator(text: session.recovered ? "録音を復元しました" : "録音を保存しました", tone: .ready)
                 MainDivider()
                 transcription
             }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(24)
-            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 8))
             HStack {
                 Text("音声ファイルを確認する").kikimimiText(.label)
                 Spacer()
@@ -22,7 +22,7 @@ struct SavedSessionView: View {
                     .buttonStyle(KikimimiButtonStyle.secondary)
             }
             Text("文字起こしが完了すると、要約とチャットを利用できます。")
-                .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                .kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary)
         }
     }
 
@@ -51,20 +51,20 @@ struct SavedSessionView: View {
     }
 
     private var progressPanel: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(panelTitle).kikimimiText(.body).bold().accessibilityAddTraits(.isHeader)
+                Text(panelTitle).font(.system(size: 18, weight: .bold)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if case .running = job {
-                    Text("\(Int(fraction * 100))%").kikimimiText(.label).monospacedDigit()
-                        .foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
+                    Text("\(Int(fraction * 100))%").font(.system(size: 16, weight: .bold)).monospacedDigit()
+                        .foregroundStyle(KikimimiColor.agendaProgressText).accessibilityHidden(true)
                 }
             }
             if case .running = job {
-                ProgressView(value: fraction).progressViewStyle(.linear).tint(KikimimiColor.ink)
+                ProgressView(value: fraction).progressViewStyle(.linear).tint(KikimimiColor.agendaProgress)
                     .accessibilityLabel("文字起こし").accessibilityValue("\(Int(fraction * 100))パーセント")
             }
-            if let panelDescription { Text(panelDescription).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+            if let panelDescription { Text(panelDescription).kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary) }
             if job == nil || job == .done {
                 Button("文字起こしを開始") { env.transcription.enqueue(session.ref) }
                     .buttonStyle(KikimimiButtonStyle.secondary)

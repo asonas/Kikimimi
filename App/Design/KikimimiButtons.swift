@@ -4,26 +4,33 @@ struct KikimimiButtonStyle: ButtonStyle {
     enum Kind { case primary, secondary, danger, text, dangerText }
     let kind: Kind
     private let compact: Bool
+    private let height: CGFloat?
+    private let horizontalPadding: CGFloat?
     static let primary = Self(kind: .primary)
     static let secondary = Self(kind: .secondary)
     static let compactSecondary = Self(kind: .secondary, compact: true)
     static let danger = Self(kind: .danger)
     static let text = Self(kind: .text)
+    static let headerText = Self(kind: .text, height: 28, horizontalPadding: 8)
     static let dangerText = Self(kind: .dangerText)
 
-    private init(kind: Kind, compact: Bool = false) {
+    private init(kind: Kind, compact: Bool = false, height: CGFloat? = nil, horizontalPadding: CGFloat? = nil) {
         self.kind = kind
         self.compact = compact
+        self.height = height
+        self.horizontalPadding = horizontalPadding
     }
 
     func makeBody(configuration: Configuration) -> some View {
-        StyledButtonLabel(configuration: configuration, kind: kind, compact: compact)
+        StyledButtonLabel(configuration: configuration, kind: kind, compact: compact, height: height, horizontalPadding: horizontalPadding)
     }
 
     private struct StyledButtonLabel: View {
         let configuration: ButtonStyleConfiguration
         let kind: Kind
         let compact: Bool
+        let height: CGFloat?
+        let horizontalPadding: CGFloat?
         @Environment(\.isEnabled) private var enabled
         @Environment(\.isFocused) private var focused
         private var fill: Color {
@@ -46,7 +53,7 @@ struct KikimimiButtonStyle: ButtonStyle {
         var body: some View {
             configuration.label.font(KikimimiFont.label.font)
                 .foregroundStyle(foreground)
-                .padding(.horizontal, compact ? 12 : 16).frame(minHeight: compact ? 32 : 40)
+                .padding(.horizontal, horizontalPadding ?? (compact ? 12 : 16)).frame(minHeight: height ?? (compact ? 32 : 40))
                 .background(fill, in: RoundedRectangle(cornerRadius: 8))
                 .overlay { if kind == .secondary { RoundedRectangle(cornerRadius: 8).strokeBorder(KikimimiColor.control, lineWidth: 1) } }
                 .contentShape(RoundedRectangle(cornerRadius: 8))
@@ -144,9 +151,9 @@ struct KikimimiTabStyle: ButtonStyle {
         let selected: Bool
         @Environment(\.isFocused) private var focused
         var body: some View {
-            configuration.label.font(.system(size: 15, weight: selected ? .bold : .medium))
-                .foregroundStyle(selected ? KikimimiColor.agendaInk : KikimimiColor.secondary)
-                .padding(.horizontal, 8).frame(minHeight: 44)
+            configuration.label.font(.system(size: 14, weight: selected ? .bold : .medium))
+                .foregroundStyle(selected ? KikimimiColor.agendaTab : KikimimiColor.agendaSecondary)
+                .padding(.horizontal, 6).frame(height: 33)
                 .overlay(alignment: .bottom) { if selected { Rectangle().fill(KikimimiColor.recordingMark).frame(height: 2) } }
                 .contentShape(Rectangle())
                 .opacity(configuration.isPressed ? 0.75 : 1)

@@ -16,7 +16,7 @@ struct OnboardingPage: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("録音を始める準備").kikimimiText(.title)
                 Text("最初に、音声の許可とマイクを確認します。")
-                    .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                    .kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary)
             }
             VStack(spacing: 0) {
                 row(1, title: "マイクへのアクセス", description: "自分の声を録音するために必要です。") {
@@ -44,8 +44,8 @@ struct OnboardingPage: View {
             }
             Text("あとから設定できること").kikimimiText(.heading)
             Text("文字起こしのモデル、カレンダー、要約とチャット、書き出し先は、録音の準備ができてから設定できます。")
-                .kikimimiText(.body).foregroundStyle(KikimimiColor.secondary)
-            HStack(spacing: 12) {
+                .kikimimiText(.body).foregroundStyle(KikimimiColor.agendaSecondary)
+            AgendaFlow(spacing: 12) {
                 if env.readiness.readiness.canRecord {
                     Button("録音を準備") { env.navigation.prepare() }
                         .buttonStyle(KikimimiButtonStyle.primary).disabled(env.recordingUnavailable)
@@ -78,11 +78,19 @@ struct OnboardingPage: View {
 
     private var microphoneControl: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            MicrophoneDevicePicker(env: env, devices: devices, changed: { previewing = false })
-                .frame(minHeight: 40).fixedSize()
-            if let device = channelPickerDevice {
-                MicrophoneChannelPicker(env: env, device: device, changed: { previewing = false })
+            ViewThatFits(in: .horizontal) {
+                MicrophoneDevicePicker(env: env, devices: devices, changed: { previewing = false })
                     .frame(minHeight: 40).fixedSize()
+                MicrophoneDevicePicker(env: env, devices: devices, changed: { previewing = false })
+                    .frame(minHeight: 40)
+            }
+            if let device = channelPickerDevice {
+                ViewThatFits(in: .horizontal) {
+                    MicrophoneChannelPicker(env: env, device: device, changed: { previewing = false })
+                        .frame(minHeight: 40).fixedSize()
+                    MicrophoneChannelPicker(env: env, device: device, changed: { previewing = false })
+                        .frame(minHeight: 40)
+                }
             }
             switch micDevice {
             case .use: StatusIndicator(text: "選択済み", tone: .ready, subject: "使用するマイク")
@@ -108,10 +116,10 @@ struct OnboardingPage: View {
                                     @ViewBuilder control: () -> Control) -> some View {
         let heading = VStack(alignment: .leading, spacing: 4) {
             Text(title).kikimimiText(.heading)
-            Text(description).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+            Text(description).kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary)
         }
         return HStack(alignment: .top, spacing: 20) {
-            Text("\(number)").kikimimiText(.heading).foregroundStyle(KikimimiColor.secondary).frame(width: 24)
+            Text("\(number)").kikimimiText(.heading).foregroundStyle(KikimimiColor.agendaSecondary).frame(width: 24)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 20) {
                     heading.frame(maxWidth: .infinity, alignment: .leading)
@@ -124,5 +132,6 @@ struct OnboardingPage: View {
             }
         }
         .padding(.vertical, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

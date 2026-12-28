@@ -3,23 +3,24 @@ import SwiftUI
 import RecorderCore
 
 struct MainWindowView: View {
+    // Scene and view frame sizes exclude the title bar.
+    static let titleBarHeight = NSWindow.frameRect(forContentRect: .zero, styleMask: .titled).height
     let env: AppEnvironment
     @State private var trashing: SessionListing?
 
     var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 0) {
-                AgendaSidebar(env: env, trashing: $trashing)
-                    .frame(width: min(440, max(352, geometry.size.width * 398 / 1232)))
-                    .background(KikimimiColor.agendaPanel.ignoresSafeArea())
-                KikimimiColor.line.frame(width: 1).ignoresSafeArea()
-                VStack(spacing: 0) {
-                    header
-                    detail.frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+        HStack(spacing: 0) {
+            AgendaSidebar(env: env, trashing: $trashing)
+                .frame(width: 287)
+                .background(KikimimiColor.agendaPanel.ignoresSafeArea())
+            KikimimiColor.agendaLine.frame(width: 1).ignoresSafeArea()
+            VStack(spacing: 0) {
+                header
+                detail.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(minWidth: 1100, minHeight: 640)
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 640, minHeight: 510 - Self.titleBarHeight)
         .background(RecorderWindowCapture { env.recorderWindows.captureMain($0) }.frame(width: 0, height: 0))
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { notification in
             if let window = notification.object as? NSWindow { env.recorderWindows.mainRestored(window) }
@@ -37,7 +38,7 @@ struct MainWindowView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 8) {
             Group {
                 if env.navigation.detail == .prepare {
                     TimelineView(.everyMinute) { context in
@@ -47,23 +48,26 @@ struct MainWindowView: View {
                     Text(dates)
                 }
             }
-            .kikimimiText(.label).monospacedDigit().foregroundStyle(KikimimiColor.secondary)
+            .font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(KikimimiColor.agendaSecondary)
+            .lineLimit(1).truncationMode(.tail).help(dates ?? SessionDate.formatted(.now, "M月d日（E）  HH:mm"))
             Spacer(minLength: 8)
             if let active = env.activeRef {
                 if env.navigation.detail != .session(active.id) {
                     Button("録音を表示") { env.navigation.showSession(active) }
-                        .buttonStyle(KikimimiButtonStyle.text)
+                        .buttonStyle(KikimimiButtonStyle.headerText).fixedSize().layoutPriority(1)
                 }
                 if case .recording = env.recorder.phase {
                     Button { env.stopRecording() } label: {
                         Label("録音を停止", systemImage: "stop.fill")
-                    }.buttonStyle(RecordButtonStyle(stop: true))
+                    }.buttonStyle(RecordButtonStyle(stop: true)).fixedSize().layoutPriority(1)
                 } else {
                     StatusIndicator(text: "保存中", tone: .progress)
                 }
             }
         }
-        .padding(.horizontal, 40).frame(minHeight: 74)
+        .frame(height: 39)
+        .overlay(alignment: .bottom) { KikimimiColor.agendaLine.frame(height: 1) }
+        .padding(.horizontal, 16)
     }
 
     private var dates: String? {

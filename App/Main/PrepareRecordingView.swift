@@ -19,23 +19,22 @@ struct PrepareRecordingView: View {
     private func preparation(_ proxy: ScrollViewProxy) -> some View {
         let draft = env.inputs.draft(for: event)
         let readiness = draft.readiness(in: env)
-        return MainPage {
+        return MainPage(spacing: event == nil ? 10 : 8) {
             if let event {
                 EventDetailView(event: event)
-                MainDivider()
+                AgendaDivider()
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("録音の準備").kikimimiText(.title).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("録音の準備").font(.system(size: 23, weight: .bold)).accessibilityAddTraits(.isHeader)
                     Text("予定なしの録音です。録音名が空欄の場合は開始日時を使います。")
-                        .kikimimiText(.label).foregroundStyle(KikimimiColor.secondary)
+                        .font(.system(size: 13)).foregroundStyle(KikimimiColor.agendaSecondary)
                 }
             }
             if readiness.screen == .grantedNeedsRelaunch { PermissionRelaunchNotice(env: env) }
-            VStack(alignment: .leading, spacing: event == nil ? 24 : 14) {
+            VStack(alignment: .leading, spacing: event == nil ? 11 : 8) {
                 if event != nil {
-                    HStack {
+                    AgendaFlow(spacing: 8, trailingLast: true) {
                         Text("録音の準備").kikimimiText(.heading).accessibilityAddTraits(.isHeader)
-                        Spacer()
                         previewButton(readiness)
                     }
                 }
@@ -43,10 +42,10 @@ struct PrepareRecordingView: View {
                     .id("recording-inputs")
                     .onScrollVisibilityChange(threshold: 0.85) { inputsVisible = $0 }
                 if event == nil {
-                    HStack(spacing: 16) {
+                    AgendaFlow(spacing: 8) {
                         previewButton(readiness)
                         Text("相手の音声は録音開始後に確認できます。")
-                            .kikimimiText(.small).foregroundStyle(KikimimiColor.secondary)
+                            .kikimimiText(.small).foregroundStyle(KikimimiColor.agendaSecondary)
                     }
                 }
                 if checking && enabled {
@@ -60,38 +59,37 @@ struct PrepareRecordingView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
-                MainDivider().opacity(event == nil || !inputsVisible ? 1 : 0)
+            VStack(alignment: .leading, spacing: 9) {
+                AgendaDivider().opacity(event == nil || !inputsVisible ? 1 : 0)
                 if let error = draft.error {
                     Text(error).kikimimiText(.small).foregroundStyle(KikimimiColor.danger).textSelection(.enabled)
                 }
-                HStack(spacing: 12) {
+                AgendaFlow(spacing: 8, trailingLast: true) {
                     if !inputsVisible, event != nil {
                         Button {
                             proxy.scrollTo("recording-inputs", anchor: .center)
                         } label: {
-                            HStack(spacing: 10) {
+                            AgendaFlow(spacing: 6) {
                                 Label(draft.mic(in: env)?.deviceName ?? "マイクを選択", systemImage: "mic")
                                 Label(draft.source(for: event, in: env)?.label ?? "相手の音声を選択", systemImage: "display")
                                 Text("変更").underline()
-                            }.lineLimit(1)
+                            }
                         }.buttonStyle(.plain)
                     } else if let event {
                         Text(event.meetingURL == nil ? "この予定に録音を保存します。" : "この予定に録音を保存します。会議に参加しても録音は始まりません。")
-                            .foregroundStyle(KikimimiColor.secondary)
+                            .foregroundStyle(KikimimiColor.agendaSecondary)
                     } else {
                         Button("キャンセル") {
                             checking = false
                             env.cancelPreparation()
-                        }.buttonStyle(AgendaButtonStyle()).keyboardShortcut(.cancelAction)
+                        }.buttonStyle(AgendaButtonStyle(height: 34, fontSize: 14)).keyboardShortcut(.cancelAction)
                             .disabled(env.inputs.starting)
                     }
-                    Spacer(minLength: 0)
                     StartRecordingButton(env: env, event: event, origin: .main)
-                }.kikimimiText(.small)
+                }.font(.system(size: 12))
             }
             .frame(maxWidth: 992, alignment: .leading)
-            .padding(.horizontal, 40).padding(.bottom, 32)
+            .padding(.horizontal, 16).padding(.bottom, 12)
             .frame(maxWidth: .infinity).background(KikimimiColor.surface)
         }
         .onChange(of: active) { _, active in if !active { checking = false } }
@@ -109,12 +107,12 @@ struct PrepareRecordingView: View {
         return Button { checking.toggle() } label: {
             Label(checking ? "確認を終了" : "マイクの入力を確認", systemImage: "mic")
         }
-        .buttonStyle(AgendaButtonStyle())
+        .buttonStyle(AgendaButtonStyle(height: event == nil ? 30 : 28, strongBorder: event == nil))
         .disabled(env.recordingUnavailable || readiness.mic != .authorized || !connected)
     }
 
     private func permissions(_ readiness: Readiness) -> some View {
-        HStack(spacing: 28) {
+        AgendaFlow(spacing: 12) {
             if readiness.mic == .authorized {
                 StatusIndicator(text: "マイク：許可済み", tone: .ready)
             } else {
@@ -142,7 +140,7 @@ struct StartRecordingButton: View {
         } label: {
             Label(env.inputs.starting ? "準備中…" : "録音を開始", systemImage: "record.circle")
         }
-        .buttonStyle(RecordButtonStyle(menu: origin == .menu))
+        .buttonStyle(RecordButtonStyle(menu: origin == .menu, manual: event == nil && origin == .main))
         .disabled(env.recordingUnavailable || draft.source(for: event, in: env) == nil || !draft.readiness(in: env).canRecord)
     }
 }
@@ -156,7 +154,7 @@ struct RecordingInputControls: View {
     @FocusState private var titleFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 8 : event == nil ? 24 : 14) {
+        VStack(alignment: .leading, spacing: compact ? 8 : event == nil ? 11 : 8) {
             if !compact || event == nil || draft.title != nil {
                 titleField
             }
@@ -166,10 +164,7 @@ struct RecordingInputControls: View {
                     sourceLine("相手") { remote }
                 }.buttonStyle(.borderless).tint(AgendaMenuColor.ink).font(.system(size: 13))
             } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) { micCard; remoteCard }.frame(minWidth: 670)
-                    VStack(spacing: 12) { micCard; remoteCard }
-                }
+                AgendaColumns(minimumWidth: 480) { micCard; remoteCard }
             }
             if let message = warning {
                 Text(message).font(.callout).foregroundStyle(KikimimiColor.warning)
@@ -185,14 +180,14 @@ struct RecordingInputControls: View {
 
     private var titleField: some View {
         let inline = compact || event != nil
-        let border = compact ? AgendaMenuColor.noteBorder : KikimimiColor.agendaBorder
+        let border = compact ? AgendaMenuColor.titleBorder : KikimimiColor.agendaBorder
         let focus = compact ? AgendaMenuColor.accent : KikimimiColor.focus
-        return VStack(alignment: .leading, spacing: 8) {
-            if !inline { Text("録音名").kikimimiText(.label).accessibilityHidden(true) }
+        return VStack(alignment: .leading, spacing: 5) {
+            if !inline { Text("録音名").font(.system(size: 14, weight: .bold)).accessibilityHidden(true) }
             HStack(spacing: compact ? 12 : 18) {
                 if inline {
                     Text("録音名").kikimimiText(compact ? .small : .label)
-                        .foregroundStyle(compact ? AgendaMenuColor.secondary : KikimimiColor.secondary)
+                        .foregroundStyle(compact ? AgendaMenuColor.secondary : KikimimiColor.agendaSecondary)
                         .fixedSize().accessibilityHidden(true)
                 }
                 TextField("空欄なら開始日時", text: Binding(
@@ -202,8 +197,8 @@ struct RecordingInputControls: View {
                     .focused($titleFocused)
                     .onAppear { if event == nil, enabled, !env.recordingUnavailable { titleFocused = true } }
             }
-            .padding(.horizontal, compact ? 10 : 12)
-            .frame(minHeight: compact ? 42 : inline ? 45 : 52)
+            .padding(.horizontal, compact ? 8 : 10)
+            .frame(height: compact ? 36 : inline ? 37 : 36)
             .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(titleFocused ? focus : border, lineWidth: titleFocused ? 2 : 1)
@@ -217,7 +212,7 @@ struct RecordingInputControls: View {
             Text(label).foregroundStyle(AgendaMenuColor.secondary).fixedSize()
             Spacer(minLength: 0)
             picker().lineLimit(1)
-        }.frame(minHeight: 29)
+        }.frame(minHeight: 24)
     }
 
     private var micCard: some View {
@@ -229,16 +224,17 @@ struct RecordingInputControls: View {
     }
 
     private func sourceCard(_ title: String, icon: String, @ViewBuilder picker: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if event == nil { Text(title).kikimimiText(.label) }
+        VStack(alignment: .leading, spacing: 5) {
+            if event == nil { Text(title).font(.system(size: 14, weight: .bold)) }
             HStack(spacing: 12) {
-                Image(systemName: icon).font(.system(size: 17)).frame(width: 20)
-                    .foregroundStyle(KikimimiColor.secondary).accessibilityHidden(true)
-                picker().lineLimit(1).buttonStyle(.borderless).font(KikimimiFont.label.font)
+                Image(systemName: icon).font(.system(size: 16)).frame(width: 20)
+                    .foregroundStyle(KikimimiColor.agendaSourceIcon).accessibilityHidden(true)
+                picker().lineLimit(1).buttonStyle(.borderless).font(.system(size: 14, weight: .medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 55)
-            .background(KikimimiColor.agendaPanel, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 10).padding(.vertical, 5).frame(minHeight: 35)
+            .background(KikimimiColor.agendaSource, in: RoundedRectangle(cornerRadius: 7))
+            .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(KikimimiColor.agendaSourceBorder) }
             .help(title)
         }
     }

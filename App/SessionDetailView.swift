@@ -64,15 +64,16 @@ struct SessionDetailView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(session.displayName).kikimimiText(.title).lineLimit(2).help(session.displayName).textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.displayName).font(.system(size: 23, weight: .bold)).lineLimit(2).help(session.displayName).textSelection(.enabled)
                     .accessibilityAddTraits(.isHeader)
-                if !subtitle.isEmpty { Text(subtitle).kikimimiText(.label).foregroundStyle(KikimimiColor.secondary).monospacedDigit() }
+                if !subtitle.isEmpty { Text(subtitle).font(.system(size: 13)).foregroundStyle(KikimimiColor.agendaSecondary).monospacedDigit() }
             }
             Spacer(minLength: 0)
             if page != .recording && page != .saving {
-                Button { showingInfo = true } label: { Label("録音の情報", systemImage: "info.circle") }
+                Button { showingInfo = true } label: { Image(systemName: "info.circle") }
                     .buttonStyle(KikimimiButtonStyle.text).fixedSize()
+                    .accessibilityLabel("録音の情報").help("録音の情報")
             }
         }
     }
@@ -80,12 +81,13 @@ struct SessionDetailView: View {
     private var chatPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            documentTabs
-            MainDivider()
+            VStack(alignment: .leading, spacing: 0) {
+                documentTabs
+                AgendaDivider()
+            }
             if state.exportOutdated {
-                HStack {
+                AgendaFlow(spacing: 8) {
                     StatusIndicator(text: "ノートに未反映の変更があります", tone: .attention)
-                    Spacer()
                     if env.settings.settings.exportFolder == nil {
                         Button("保存先を設定", action: showExportSettings).buttonStyle(KikimimiButtonStyle.text)
                     } else {
@@ -99,7 +101,7 @@ struct SessionDetailView: View {
                             hasExport: state.meta?.export != nil)
         }
         .frame(maxWidth: 992, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 40).padding(.vertical, 20)
+        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
     }
 
     @ViewBuilder private var pendingNotes: some View {
@@ -122,7 +124,7 @@ struct SessionDetailView: View {
                 autoFollowUpNotice
                 VStack(alignment: .leading, spacing: 0) {
                     documentTabs
-                    MainDivider()
+                    AgendaDivider()
                 }
                 switch currentTab {
                 case .transcript:
@@ -150,7 +152,7 @@ struct SessionDetailView: View {
                 case .summary: SessionSummaryView(env: env, ref: session.ref, transcriptAvailable: state.markdownAvailable)
                 case .chat: EmptyView()
                 case .notes:
-                    if state.notes.isEmpty { Text("この録音にはメモがありません。").foregroundStyle(KikimimiColor.secondary) }
+                    if state.notes.isEmpty { Text("この録音にはメモがありません。").foregroundStyle(KikimimiColor.agendaSecondary) }
                     else { SessionNotesView(rows: state.notes) }
                 }
             } else {
@@ -190,7 +192,7 @@ struct SessionDetailView: View {
     private var documentActions: some View {
         let hasExport = state.meta?.export != nil
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 16) {
+            AgendaFlow(spacing: 8) {
                 StatusIndicator(text: session.hasSummary ? "要約を作成済み" : "文字起こし済み", tone: .ready)
                 if env.autoFollowUp.isRunning(session.ref) {
                     StatusIndicator(text: "要約・書き出し中", tone: .progress)
@@ -200,7 +202,7 @@ struct SessionDetailView: View {
                     StatusIndicator(text: "ノートを書き出し済み", tone: .ready)
                 }
             }
-            HStack(spacing: 12) {
+            AgendaFlow(spacing: 8) {
                 if currentTab == .transcript {
                     Button(copied ? "コピーしました" : "Markdownをコピー", action: copyMarkdown)
                         .buttonStyle(KikimimiButtonStyle.secondary).fixedSize().disabled(!state.markdownAvailable)
@@ -230,7 +232,7 @@ struct SessionDetailView: View {
     }
 
     private var documentTabs: some View {
-        HStack(spacing: 18) {
+        HStack(spacing: 4) {
             ForEach(SessionDocumentTab.allCases, id: \.self) { tab in
                 Button(tab.rawValue) {
                     env.navigation.select(tab, for: session.id)

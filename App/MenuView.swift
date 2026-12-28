@@ -276,7 +276,7 @@ struct MenuView: View {
                     } label: {
                         Label("新しい録音", systemImage: "plus")
                     }
-                    .buttonStyle(AgendaButtonStyle(menu: true, minWidth: 117))
+                    .buttonStyle(AgendaButtonStyle(menu: true))
                     .focused($newRecordingFocused)
                     .disabled(env.recordingUnavailable)
                 }

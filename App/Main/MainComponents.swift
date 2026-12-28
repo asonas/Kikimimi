@@ -2,12 +2,13 @@ import SwiftUI
 import RecorderCore
 
 struct MainPage<Content: View>: View {
+    var spacing: CGFloat = 8
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) { content }
+            VStack(alignment: .leading, spacing: spacing) { content }
                 .frame(maxWidth: 992, alignment: .leading)
-                .padding(.horizontal, 40).padding(.vertical, 24)
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .top)
         }
         .foregroundStyle(KikimimiColor.agendaInk).background(KikimimiColor.surface)
@@ -16,6 +17,10 @@ struct MainPage<Content: View>: View {
 
 struct MainDivider: View {
     var body: some View { KikimimiColor.line.frame(height: 1).accessibilityHidden(true) }
+}
+
+struct AgendaDivider: View {
+    var body: some View { KikimimiColor.agendaLine.frame(height: 1).accessibilityHidden(true) }
 }
 
 struct MainSheet<Content: View>: View {

@@ -54,6 +54,7 @@ struct SessionNoteField: View {
     let env: AppEnvironment
     let ref: SessionRef
     var menu = false
+    var mainRecording = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -67,6 +68,13 @@ struct SessionNoteField: View {
                         .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 8))
                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(AgendaMenuColor.noteBorder) }
                         .help("Returnでメモを保存").accessibilityHint("Returnでメモを保存")
+                } else if mainRecording {
+                    TextField("メモやURLを入力してReturnで保存", text: text)
+                        .textFieldStyle(.plain).font(.system(size: 14))
+                        .padding(.horizontal, 10).frame(height: 36)
+                        .background(KikimimiColor.surface, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(KikimimiColor.agendaNoteBorder) }
+                        .accessibilityLabel("メモやURL").accessibilityHint("Returnでメモを保存")
                 } else {
                     TextField("メモやURLを入力してReturnで保存", text: text)
                         .kikimimiField().accessibilityLabel("メモやURL")
