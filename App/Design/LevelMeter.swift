@@ -8,13 +8,16 @@ struct LevelMeter: View {
     var accessibilityState: String = ""
     var valueText: String? = nil
     var compact = false
+    var singleLine = false
 
     var body: some View {
         Group {
             if compact {
                 HStack(spacing: 8) {
-                    Text(channel).kikimimiText(.small).frame(width: 32, alignment: .leading)
-                    rail.frame(height: 8)
+                    channelLabel.kikimimiText(.small)
+                        .frame(width: singleLine ? nil : 32, alignment: .leading)
+                        .layoutPriority(singleLine ? 1 : 0)
+                    rail.frame(minWidth: singleLine ? 80 : nil).frame(height: 8)
                     if valueText == "入力停止" {
                         Text("入力停止").kikimimiText(.small).foregroundStyle(KikimimiColor.meterAmber)
                     }
@@ -28,10 +31,17 @@ struct LevelMeter: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(channel)、\(accessibilityState.isEmpty ? coarseState : accessibilityState)")
     }
+    @ViewBuilder private var channelLabel: some View {
+        if singleLine {
+            Text(channel).lineLimit(1).truncationMode(.tail).help(channel)
+        } else {
+            Text(channel)
+        }
+    }
     private var standard: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
-                Text(channel).frame(maxWidth: .infinity, alignment: .leading)
+                channelLabel.frame(maxWidth: .infinity, alignment: .leading)
                 MeterValueText(value: valueText ?? LevelMeterScale.valueText(dbFS: dbFS)).equatable()
             }
             .kikimimiText(.label)

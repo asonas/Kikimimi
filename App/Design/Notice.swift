@@ -37,21 +37,42 @@ struct Notice: View {
     var action: Action? = nil
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: tone.symbol).font(KikimimiFont.label.font).foregroundStyle(tone.foreground)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).kikimimiText(.label).foregroundStyle(tone.foreground)
-                if let message { Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                symbol
+                words.frame(minWidth: 200, idealWidth: 200, maxWidth: .infinity, alignment: .leading)
+                Spacer(minLength: 12)
+                actionButton
             }
-            Spacer(minLength: 12)
-            if let action {
-                Button(action.label, action: action.perform).buttonStyle(KikimimiButtonStyle.secondary)
-                    .disabled(!action.isEnabled)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    symbol
+                    words
+                }
+                actionButton
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading).padding(16)
         .background(tone.background, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var symbol: some View {
+        Image(systemName: tone.symbol).font(KikimimiFont.label.font).foregroundStyle(tone.foreground)
+            .accessibilityHidden(true)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).kikimimiText(.label).foregroundStyle(tone.foreground)
+            if let message { Text(message).kikimimiText(.small).foregroundStyle(KikimimiColor.secondary) }
+        }
+    }
+
+    @ViewBuilder private var actionButton: some View {
+        if let action {
+            Button(action.label, action: action.perform).buttonStyle(KikimimiButtonStyle.secondary)
+                .disabled(!action.isEnabled)
+        }
     }
 }
 

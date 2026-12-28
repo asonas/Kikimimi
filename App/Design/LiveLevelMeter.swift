@@ -50,11 +50,12 @@ struct LiveLevelMeter: View {
     var expectedLive = true
     var failed = false
     var compact = false
+    var singleLine = false
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @State private var display = MeterDisplay()
     var body: some View {
         LevelMeter(channel: channel, dbFS: display.reading.level, peakDBFS: display.reading.peak,
-                   accessibilityState: stateText, valueText: display.reading.valueText, compact: compact)
+                   accessibilityState: stateText, valueText: display.reading.valueText, compact: compact, singleLine: singleLine)
             .onChange(of: display.reading.state) { _, _ in
                 guard NSWorkspace.shared.isVoiceOverEnabled else { return }
                 NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
