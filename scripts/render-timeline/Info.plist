@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>as.ason.Kikimimi.render-timeline</string>
+<key>LSUIElement</key><true/>
+<key>CFBundleExecutable</key><string>RenderTimeline</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+</dict></plist>
