@@ -584,10 +584,10 @@ export floating = frame {
     overrides: [insert(enter, after = w.field.value)],
 
     value {
+      fill[0].color: p.palette.secondary,
       contents: "メモやURLを入力",
       font-size: 13,
-      line-height: 1.5,
-      fill[0].color: p.palette.secondary
+      line-height: 1.5
     }
   }
 

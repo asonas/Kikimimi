@@ -10,9 +10,9 @@ import "docs/design/素材/monitor.svg" as displayGlyph
 import "docs/design/素材/mic.svg" as micGlyph
 import "docs/design/素材/stop.svg" as stopGlyph
 import "docs/design/画面/MiniRecorderView.elyx" as compact
+import "docs/design/素材/timeline/resize.svg" as resize
 import "docs/design/素材/timeline/copy.svg" as copySvg
 import "docs/design/素材/timeline/video.svg" as video
-import "docs/design/素材/timeline/resize.svg" as resize
 import "docs/design/素材/timeline/check.svg" as tick
 
 export recordingDetail = frame : t.window {
@@ -60,10 +60,10 @@ export recordingDetail = frame : t.window {
       border[0].width: 2px,
 
       caption {
+        fill[0].color: p.palette.orangeText,
         contents: "要約",
-        font-style: "Bold",
         font-size: 14,
-        fill[0].color: p.palette.orangeText
+        font-style: "Bold"
       }
     }
 
@@ -86,8 +86,8 @@ export recordingDetail = frame : t.window {
       padding-right: 6px,
 
       caption {
-        contents: "メモ・URL",
         fill[0].color: p.palette.secondary,
+        contents: "メモ・URL",
         font-size: 14
       }
     }
@@ -99,8 +99,8 @@ export recordingDetail = frame : t.window {
       padding-right: 6px,
 
       caption {
-        contents: "チャット",
         fill[0].color: p.palette.secondary,
+        contents: "チャット",
         font-size: 14
       }
     }
@@ -148,18 +148,18 @@ export recordingDetail = frame : t.window {
       layout.stack.justify-content: .start,
 
       val {
+        fill[0].color: p.palette.ink,
         width: 100%,
         contents: "駅前にテーブルを並べた最初の週末",
-        fill[0].color: p.palette.ink,
         font-size: 14
       }
 
       key {
+        fill[0].color: p.palette.orangeText,
         contents: "02:14",
         font-size: 13,
         font-style: "Bold",
-        font-features: .tabular-figures,
-        fill[0].color: p.palette.orangeText
+        font-features: .tabular-figures
       }
     }
 
@@ -169,18 +169,18 @@ export recordingDetail = frame : t.window {
       layout.stack.justify-content: .start,
 
       val {
+        fill[0].color: p.palette.ink,
         width: 100%,
         contents: "出店者が増えて変わった、日曜の朝の風景",
-        fill[0].color: p.palette.ink,
         font-size: 14
       }
 
       key {
+        fill[0].color: p.palette.orangeText,
         contents: "11:38",
         font-size: 13,
         font-style: "Bold",
-        font-features: .tabular-figures,
-        fill[0].color: p.palette.orangeText
+        font-features: .tabular-figures
       }
     }
 
@@ -190,18 +190,18 @@ export recordingDetail = frame : t.window {
       layout.stack.justify-content: .start,
 
       val {
+        fill[0].color: p.palette.ink,
         width: 100%,
         contents: "冬号に掲載する写真と取材の段取り",
-        fill[0].color: p.palette.ink,
         font-size: 14
       }
 
       key {
+        fill[0].color: p.palette.orangeText,
         contents: "24:50",
         font-size: 13,
         font-style: "Bold",
-        font-features: .tabular-figures,
-        fill[0].color: p.palette.orangeText
+        font-features: .tabular-figures
       }
     }
 
@@ -461,11 +461,11 @@ export eventDetail = frame : t.window {
     overrides: [insert(caption, after = .nil)],
 
     value {
+      fill[0].color: p.palette.ink,
       width: 100%,
       contents: "冬号の編集会議",
       font-size: 15,
-      font-style: "Medium",
-      fill[0].color: p.palette.ink
+      font-style: "Medium"
     }
   }
 
@@ -924,9 +924,9 @@ export manualPrepare = frame : t.window {
     }
 
     interview {
-      border[0]: .nil,
-      fill[0]: .nil,
       shadow[0]: .nil,
+      fill[0]: .nil,
+      border[0]: .nil,
       connections[0].target: recordingDetail
     }
   }
@@ -957,12 +957,12 @@ export manualPrepare = frame : t.window {
         border[0].color: p.palette.fieldEdge,
 
         value {
+          fill[0].color: p.palette.ink,
           width: 100%,
           contents: "冬号の取材メモ",
-          font-style: "Medium",
-          line-height: 1.55,
           font-size: 16,
-          fill[0].color: p.palette.ink
+          font-style: "Medium",
+          line-height: 1.55
         }
       }
     }
@@ -1605,16 +1605,16 @@ export manualSaved = frame : manualLive {
       }
     }
 
+    interview {
+      connections[0].target: recordingDetail
+    }
+
     marker {
       stamp {
         clock {
           contents: "13:29"
         }
       }
-    }
-
-    interview {
-      connections[0].target: recordingDetail
     }
   }
 
