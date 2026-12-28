@@ -235,11 +235,9 @@ export eventDetail = frame : t.window {
 
   reader {
     overrides: [
-      insert(call, after = t.window.reader.headline),
-      insert(agenda, after = call),
-      insert(body, after = agenda),
-      insert(previous, after = body),
-      insert(setup, after = previous)
+      insert(content, after = t.window.reader.bar),
+      insert(footer, after = content),
+      remove(t.window.reader.headline)
     ],
 
     bar {
@@ -258,15 +256,7 @@ export eventDetail = frame : t.window {
       }
     }
 
-    headline {
-      desc {
-        contents: "45分　·　編集部カレンダー　·　参加者 4人"
-      }
-
-      title {
-        contents: "冬号の編集会議"
-      }
-    }
+    overflow: .clip
   }
 
   sidebar {
@@ -289,6 +279,24 @@ export eventDetail = frame : t.window {
       fill[0]: .nil,
       shadow[0]: .nil,
       connections[0].target: recordingDetail
+    }
+  }
+
+  content = frame {
+    width: 100%,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    overflow: .scroll,
+    children: [headline, call, agenda, body, previous, setup],
+
+    headline = frame : t.window.reader.headline {
+      desc {
+        contents: "45分　·　編集部カレンダー　·　参加者 4人"
+      }
+
+      title {
+        contents: "冬号の編集会議"
+      }
     }
   }
 
@@ -399,35 +407,35 @@ export eventDetail = frame : t.window {
     }
   }
 
+  footer = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 10px}},
+    children: [hint, start],
+
+    hint = text : w.small {
+      width: 100%,
+      contents: "この予定に録音を保存します。会議への参加だけでは録音は始まりません。",
+      font-size: 12,
+      fill[0].color: p.palette.secondary
+    }
+
+    start = frame : t.newRecording {
+      connections[0].target: eventLive
+    }
+  }
+
   setup = frame {
     meta: {code: "App/Main/PrepareRecordingView.swift#PrepareRecordingView"},
     width: 100%,
     layout: {stack: {direction: .column, item-gap: 8px}},
     border: {color: p.palette.line, sides: .top},
     padding-top: 9px,
-    children: [head, name, inputs, footer],
+    children: [head, name, inputs],
 
     title = text : w.heading {
       contents: "録音の準備",
       font-size: 18,
       fill[0].color: p.palette.ink
-    }
-
-    footer = frame {
-      width: 100%,
-      layout: {stack: {align-items: .center, item-gap: 10px}},
-      children: [hint, start],
-
-      hint = text : w.small {
-        width: 100%,
-        contents: "この予定に録音を保存します。会議への参加だけでは録音は始まりません。",
-        font-size: 12,
-        fill[0].color: p.palette.secondary
-      }
-
-      start = frame : t.newRecording {
-        connections[0].target: eventLive
-      }
     }
 
     inputs = frame : flow.inputs {
