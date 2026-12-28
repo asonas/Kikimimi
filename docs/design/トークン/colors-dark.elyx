@@ -1,0 +1,29 @@
+import "docs/design/トークン/colors.elyx" as light
+
+// App/Assets.xcassets/Kikimimi/ のダーク値。両モードで共通の5色はライトと同じ値を参照。
+export darkColors = tokens {
+  paper: rgb(14.902%, 13.7255%, 12.9412%),
+  surface: rgb(10.9804%, 9.8039%, 9.0196%),
+  ink: rgb(96.0784%, 96.0784%, 95.6863%),
+  secondary: rgb(65.8824%, 63.5294%, 61.9608%),
+  line: rgb(26.6667%, 25.098%, 23.5294%),
+  control: rgb(54.1176%, 51.3726%, 49.4118%),
+  selected: rgb(22.7451%, 21.1765%, 20%),
+  success: rgb(48.6275%, 81.1765%, 60.3922%),
+  successBg: rgb(12.1569%, 18.0392%, 14.5098%),
+  warning: rgb(91.3726%, 70.9804%, 36.0784%),
+  warningBg: rgb(20%, 16.0784%, 10.1961%),
+  danger: rgb(94.1176%, 52.1569%, 47.8431%),
+  dangerBg: rgb(22.7451%, 12.1569%, 10.9804%),
+  dangerFill: rgb(72.1569%, 21.9608%, 18.0392%),
+  meterPanel: rgb(5.8824%, 5.4902%, 5.098%),
+  speakerRemote: rgb(41.9608%, 72.1569%, 83.9216%),
+  speakerMe: rgb(89.0196%, 60.3922%, 38.4314%),
+  action: rgb(48.6275%, 78.4314%, 83.9216%),
+  actionBg: rgb(10.5882%, 16.8627%, 18.8235%),
+  focus: light.colors.focus,
+  meterOff: light.colors.meterOff,
+  meterGreen: light.colors.meterGreen,
+  meterAmber: light.colors.meterAmber,
+  meterRed: light.colors.meterRed
+}

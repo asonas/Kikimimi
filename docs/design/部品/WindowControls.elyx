@@ -1,0 +1,147 @@
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/トークン/typography.elyx" as t
+import "docs/design/部品/RecordingControls.elyx" as ui
+
+export title = text {
+  left: 0px,
+  top: 0px,
+  fill: c.colors.ink,
+  contents: "録音の準備",
+  font-size: t.fontSize.title,
+  font-style: t.fontStyle.title,
+  line-height: t.lineRatio.title
+}
+
+export heading = text {
+  top: 80px,
+  fill: c.colors.ink,
+  contents: "録音する音声",
+  font-size: t.fontSize.heading,
+  font-style: t.fontStyle.heading,
+  line-height: t.lineRatio.heading
+}
+
+export body = text {
+  top: 150px,
+  fill: c.colors.ink,
+  contents: "マイク",
+  font-size: t.fontSize.body,
+  line-height: t.lineRatio.body
+}
+
+export label = text {
+  top: 220px,
+  fill: c.colors.ink,
+  contents: "録音名",
+  font-size: t.fontSize.label,
+  font-style: t.fontStyle.label,
+  line-height: t.lineRatio.label
+}
+
+export small = text {
+  top: 290px,
+  fill: c.colors.secondary,
+  contents: "2026年12月21日",
+  font-size: t.fontSize.small,
+  line-height: t.lineRatio.small
+}
+
+export primary = frame : ui.secondary {
+  left: 300px,
+  top: 0px,
+  border[0].color: c.colors.ink,
+  fill[0].color: c.colors.ink,
+
+  label {
+    fill[0].color: c.colors.surface,
+    contents: "録音を開始"
+  }
+}
+
+export field = frame {
+  left: 300px,
+  top: 100px,
+  width: 400px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  fill: c.colors.surface,
+  border: c.colors.control,
+  corner-radius: 8px,
+  padding: 12px,
+  children: value,
+
+  value = text : body {
+    contents: "駅前朝市の運営者インタビュー"
+  }
+}
+
+export line = frame {
+  left: 300px,
+  top: 200px,
+  width: 400px,
+  height: 1px,
+  fill: c.colors.line
+}
+
+export row = frame {
+  left: 300px,
+  top: 260px,
+  width: 400px,
+  layout: {stack: {justify-content: .space-between, align-items: .center}},
+  children: [key, val],
+
+  key = text : body {}
+
+  val = text : label {
+    contents: "MacBook Proのマイク"
+  }
+}
+
+export panel = frame {
+  left: 300px,
+  top: 350px,
+  width: 400px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  fill: c.colors.paper,
+  corner-radius: 8px,
+  padding: 16px
+}
+
+export tab = frame {
+  left: 0px,
+  top: 400px,
+  layout: {stack: {align-items: .center}},
+  padding: [10px, 16px],
+  children: caption,
+
+  caption = text : label {
+    contents: "文字起こし",
+    fill[0].color: c.colors.secondary
+  }
+}
+
+export lights = frame {
+  top: 500px,
+  layout: {stack: {item-gap: 8px}},
+  children: [red, yellow, green],
+
+  red = shape {
+    width: 12px,
+    height: 12px,
+    fill: rgb(100%, 37.6471%, 34.902%),
+    type: .ellipse
+  }
+
+  yellow = shape {
+    width: 12px,
+    height: 12px,
+    fill: rgb(100%, 74.1176%, 26.6667%),
+    type: .ellipse
+  }
+
+  green = shape {
+    width: 12px,
+    height: 12px,
+    fill: rgb(15.6863%, 78.4314%, 25.8824%),
+    type: .ellipse
+  }
+}

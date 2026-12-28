@@ -1,0 +1,253 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/部品/RecordingControls.elyx" as ui
+import "docs/design/画面/MainWindowView.elyx" as main
+import "docs/design/画面/SessionDetailView.elyx" as detail
+import "docs/design/画面/SettingsView.elyx" as settings
+
+export idle = frame {
+  meta: {code: "App/MenuView.swift#MenuView"},
+  left: 0px,
+  top: 0px,
+  width: 260px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  fill: c.colors.paper,
+  border: c.colors.line,
+  corner-radius: 12px,
+  padding: 16px,
+  children: [brand, add, open, line, prefs, quit],
+
+  brand = text : w.label {
+    contents: "Kikimimi",
+    font-style: "Bold"
+  }
+
+  add = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 2px,
+    padding-left: 10px,
+    padding-bottom: 2px,
+    padding-right: 10px,
+    border[0].color: c.colors.line,
+    connections[0].target: main.prepare,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      contents: "新しい録音",
+      font-size: 13,
+      fill[0].color: c.colors.ink
+    }
+  }
+
+  open = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 2px,
+    padding-left: 10px,
+    padding-bottom: 2px,
+    padding-right: 10px,
+    border[0].color: c.colors.line,
+    connections[0].target: main.recordings,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      contents: "ウィンドウを開く",
+      font-size: 13,
+      fill[0].color: c.colors.ink
+    }
+  }
+
+  line = frame : w.line {
+    width: 100%
+  }
+
+  prefs = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 2px,
+    padding-left: 10px,
+    padding-bottom: 2px,
+    padding-right: 10px,
+    border[0].color: c.colors.line,
+    connections[0].target: settings.recording,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      contents: "設定…",
+      font-size: 13,
+      fill[0].color: c.colors.ink
+    }
+  }
+
+  quit = frame : w.tab {
+    corner-radius: 5px,
+    padding-top: 2px,
+    padding-left: 10px,
+    padding-bottom: 2px,
+    padding-right: 10px,
+    border[0].color: c.colors.line,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      contents: "終了",
+      font-size: 13,
+      fill[0].color: c.colors.ink
+    }
+  }
+}
+
+export setup = frame : idle {
+  left: 350px,
+  top: 0px,
+  overrides: [insert(notice, after = idle.brand)],
+
+  add {
+    connections[0].target: main.permissions,
+
+    caption {
+      contents: "準備を続ける"
+    }
+  }
+
+  notice = text : w.small {
+    width: 100%,
+    contents: "マイクと画面収録の許可が必要です。"
+  }
+}
+
+export eventPrompt = frame : idle {
+  left: 700px,
+  top: 0px,
+  width: 350px,
+  overrides: [insert(prompt, after = idle.brand)],
+
+  add {
+    caption {
+      contents: "予定なしで録音を準備"
+    }
+  }
+
+  prompt = frame {
+    meta: {code: "App/MenuView.swift#EventPromptView"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [title, name, date, source, buttons, lineEnd],
+
+    title = text : w.label {
+      contents: "録音しますか？",
+      font-style: "Bold"
+    }
+
+    name = text : w.body {
+      contents: "駅前朝市の運営者インタビュー",
+      font-style: "Bold"
+    }
+
+    date = text : w.small {
+      contents: "今日 10:00 – 11:00  /  取材"
+    }
+
+    source = frame : w.row {
+      width: 100%,
+
+      key {
+        contents: "相手の音声",
+        font-size: 13
+      }
+
+      val {
+        contents: "Zoom Workplace   ⌄"
+      }
+    }
+
+    buttons = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between}},
+      children: [skip, start],
+
+      skip = frame : ui.secondary {
+        connections[0].target: idle,
+
+        label {
+          contents: "今回はしない"
+        }
+      }
+
+      start = frame : w.primary {
+        connections[0].target: main.recording
+      }
+    }
+
+    lineEnd = frame : w.line {
+      width: 100%
+    }
+  }
+}
+
+export active = frame : idle {
+  left: 0px,
+  top: 380px,
+  overrides: [insert(state, after = idle.brand)],
+
+  add {
+    connections[0].target: detail.saving,
+
+    caption {
+      contents: "録音を停止"
+    }
+  }
+
+  open {
+    display: .none
+  }
+
+  state = frame {
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    children: [recording, timer],
+
+    recording = frame : ui.recording {}
+
+    timer = text : w.label {
+      contents: "12:28",
+      font-features: .tabular-figures
+    }
+  }
+}
+
+export saving = frame : idle {
+  left: 350px,
+  top: 380px,
+  overrides: [insert(message, after = idle.open)],
+
+  open {
+    display: .none
+  }
+
+  add {
+    display: .none
+  }
+
+  message = text : w.label {
+    contents: "録音を保存しています"
+  }
+}
+
+export transcribing = frame : idle {
+  left: 700px,
+  top: 540px,
+  overrides: [insert(progress, after = idle.quit)],
+
+  progress = text : w.small {
+    top: 17px,
+    right: 16px,
+    ignore-stack: .true,
+    contents: "文字起こし中 62%"
+  }
+}
+
+export preparing = frame : saving {
+  left: 0px,
+  top: 740px,
+
+  message {
+    contents: "録音を準備しています"
+  }
+}

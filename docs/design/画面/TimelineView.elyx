@@ -1,0 +1,1816 @@
+import "docs/design/ブロック/Timeline.elyx" as t
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/timeline.elyx" as p
+import "docs/design/素材/timeline/sound.svg" as sound
+import "docs/design/素材/timeline/next.svg" as next
+import "docs/design/素材/timeline/record.svg" as recordGlyph
+import "docs/design/素材/timeline/more.svg" as more
+import "docs/design/ブロック/RecordingFlow.elyx" as flow
+import "docs/design/素材/monitor.svg" as displayGlyph
+import "docs/design/素材/mic.svg" as micGlyph
+import "docs/design/素材/stop.svg" as stopGlyph
+import "docs/design/画面/MiniRecorderView.elyx" as compact
+import "docs/design/素材/timeline/copy.svg" as copySvg
+import "docs/design/素材/timeline/video.svg" as video
+import "docs/design/素材/timeline/resize.svg" as resize
+import "docs/design/素材/timeline/check.svg" as tick
+
+export recordingDetail = frame : t.window {
+  left: 0px,
+  top: 0px,
+
+  reader {
+    overrides: [
+      insert(player, after = t.window.reader.headline),
+      insert(tabs, after = player),
+      insert(summaryBody, after = tabs)
+    ]
+  }
+
+  sidebar {
+    footer {
+      create {
+        connections[0].target: manualPrepare
+      }
+    }
+
+    meeting {
+      connections[0].target: eventDetail
+    }
+  }
+
+  player = frame : t.player {
+    width: 100%
+  }
+
+  tabs = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 4px, wrap: .true}},
+    border: {color: p.palette.line, sides: .bottom},
+    padding-right: 24px,
+    children: [summary, transcript, notes, chat, copyButton],
+
+    summary = frame : w.tab {
+      padding-top: 5px,
+      padding-left: 6px,
+      padding-bottom: 5px,
+      padding-right: 6px,
+      border[0].color: p.palette.orange,
+      border[0].sides: .bottom,
+      border[0].width: 2px,
+
+      caption {
+        contents: "要約",
+        font-style: "Bold",
+        font-size: 14,
+        fill[0].color: p.palette.orangeText
+      }
+    }
+
+    transcript = frame : w.tab {
+      padding-top: 5px,
+      padding-left: 6px,
+      padding-bottom: 5px,
+      padding-right: 6px,
+
+      caption {
+        fill[0].color: p.palette.secondary,
+        font-size: 14
+      }
+    }
+
+    notes = frame : w.tab {
+      padding-top: 5px,
+      padding-left: 6px,
+      padding-bottom: 5px,
+      padding-right: 6px,
+
+      caption {
+        contents: "メモ・URL",
+        fill[0].color: p.palette.secondary,
+        font-size: 14
+      }
+    }
+
+    chat = frame : w.tab {
+      padding-top: 5px,
+      padding-left: 6px,
+      padding-bottom: 5px,
+      padding-right: 6px,
+
+      caption {
+        contents: "チャット",
+        fill[0].color: p.palette.secondary,
+        font-size: 14
+      }
+    }
+
+    copyButton = asset {
+      top: 7px,
+      right: 4px,
+      width: 18px,
+      height: 18px,
+      ignore-stack: .true,
+      fill: p.palette.secondary,
+      contents: copySvg
+    }
+  }
+
+  summaryBody = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    children: [title, overview, topics, one, two, three, divider, memo, note],
+
+    title = text : w.heading {
+      width: 100%,
+      contents: "朝市の成り立ちと来場者の変化",
+      font-size: 18,
+      fill[0].color: p.palette.ink
+    }
+
+    overview = text : w.body {
+      width: 100%,
+      contents: "地元の農家3軒で始まった駅前朝市は、今では毎週約15軒が出店する規模に。パン屋が加わったことで、子ども連れの来場者も増えました。冬号では、朝市の歩みを写真とともに紹介します。",
+      font-size: 14,
+      line-height: 1.5,
+      fill[0].color: p.palette.ink
+    }
+
+    topics = text : w.heading {
+      contents: "話題ごとに聴く",
+      font-size: 16,
+      fill[0].color: p.palette.ink
+    }
+
+    one = frame : w.row {
+      width: 100%,
+      layout.stack.item-gap: 12px,
+      layout.stack.justify-content: .start,
+
+      val {
+        width: 100%,
+        contents: "駅前にテーブルを並べた最初の週末",
+        fill[0].color: p.palette.ink,
+        font-size: 14
+      }
+
+      key {
+        contents: "02:14",
+        font-size: 13,
+        font-style: "Bold",
+        font-features: .tabular-figures,
+        fill[0].color: p.palette.orangeText
+      }
+    }
+
+    two = frame : w.row {
+      width: 100%,
+      layout.stack.item-gap: 12px,
+      layout.stack.justify-content: .start,
+
+      val {
+        width: 100%,
+        contents: "出店者が増えて変わった、日曜の朝の風景",
+        fill[0].color: p.palette.ink,
+        font-size: 14
+      }
+
+      key {
+        contents: "11:38",
+        font-size: 13,
+        font-style: "Bold",
+        font-features: .tabular-figures,
+        fill[0].color: p.palette.orangeText
+      }
+    }
+
+    three = frame : w.row {
+      width: 100%,
+      layout.stack.item-gap: 12px,
+      layout.stack.justify-content: .start,
+
+      val {
+        width: 100%,
+        contents: "冬号に掲載する写真と取材の段取り",
+        fill[0].color: p.palette.ink,
+        font-size: 14
+      }
+
+      key {
+        contents: "24:50",
+        font-size: 13,
+        font-style: "Bold",
+        font-features: .tabular-figures,
+        fill[0].color: p.palette.orangeText
+      }
+    }
+
+    divider = frame : w.line {
+      width: 100%,
+      fill[0].color: p.palette.line
+    }
+
+    memo = text : w.heading {
+      contents: "録音中のメモ",
+      font-size: 16,
+      fill[0].color: p.palette.ink
+    }
+
+    note = text : w.body {
+      width: 100%,
+      contents: "12:01　 初回の朝市の写真を借りられるか確認する。",
+      font-size: 14,
+      font-features: .tabular-figures,
+      fill[0].color: p.palette.ink,
+      subrange[0].fill[0].color: p.palette.orangeText,
+      subrange[0].font-size: 13,
+      subrange[0].range: [0, 5]
+    }
+  }
+}
+
+export eventDetail = frame : t.window {
+  left: 1540px,
+  top: 0px,
+
+  reader {
+    overrides: [
+      insert(call, after = t.window.reader.headline),
+      insert(agenda, after = call),
+      insert(body, after = agenda),
+      insert(previous, after = body),
+      insert(setup, after = previous)
+    ],
+
+    bar {
+      actions {
+        exportButton {
+          display: .none
+        }
+
+        about {
+          display: .none
+        }
+      }
+
+      stamp {
+        contents: "12月21日（月）　13:30 – 14:15"
+      }
+    }
+
+    headline {
+      desc {
+        contents: "45分　·　編集部カレンダー　·　参加者 4人"
+      }
+
+      title {
+        contents: "冬号の編集会議"
+      }
+    }
+  }
+
+  sidebar {
+    footer {
+      create {
+        connections[0].target: manualPrepare
+      }
+    }
+
+    meeting {
+      border[0].color: rgb(67.8431%, 78.0392%, 91.3726%),
+      fill[0].color: p.palette.selected,
+      shadow[0].drop-shadow.color: .transparent,
+      shadow[0].drop-shadow.offset: [0px, 2px],
+      shadow[0].drop-shadow.blur-radius: 7px
+    }
+
+    interview {
+      border[0]: .nil,
+      fill[0]: .nil,
+      shadow[0]: .nil,
+      connections[0].target: recordingDetail
+    }
+  }
+
+  call = frame {
+    width: 100%,
+    height: 42px,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: rgb(95.2941%, 96.4706%, 98.4314%),
+    corner-radius: 7px,
+    padding: [0px, 12px],
+    children: [camera, provider, join],
+
+    camera = asset {
+      width: 21px,
+      height: 21px,
+      fill: p.palette.blue,
+      contents: video
+    }
+
+    provider = text : w.body {
+      contents: "Google Meet",
+      font-size: 14,
+      font-style: "Medium",
+      fill[0].color: p.palette.ink
+    }
+
+    join = frame : w.tab {
+      top: 6px,
+      right: 8px,
+      ignore-stack: .true,
+      corner-radius: 7px,
+      padding-top: 4px,
+      padding-left: 10px,
+      padding-bottom: 4px,
+      padding-right: 10px,
+      border[0].color: rgb(0%, 0%, 0%, 8.2353%),
+      fill[0].color: .white,
+
+      caption {
+        fill[0].color: p.palette.blue,
+        contents: "会議に参加  ↗"
+      }
+    }
+  }
+
+  agenda = text : w.heading {
+    contents: "予定の説明",
+    font-size: 16,
+    fill[0].color: p.palette.ink
+  }
+
+  body = text : w.body {
+    width: 100%,
+    contents: "駅前朝市の取材を振り返り、冬号の特集ページの構成を決めます。写真の選定、初稿の担当と締め切りも確認しましょう。",
+    font-size: 14,
+    line-height: 1.55,
+    fill[0].color: p.palette.ink
+  }
+
+  previous = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 4px}},
+    children: [title, row],
+
+    title = text : w.heading {
+      contents: "関連する録音",
+      font-size: 16,
+      fill[0].color: p.palette.ink
+    }
+
+    row = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          align-items: .center,
+          item-gap: 12px,
+          wrap: .true,
+          line-gap: 2px
+        }
+      },
+      connections: {target: recordingDetail},
+      children: [glyph, name, duration, go],
+
+      glyph = asset {
+        width: 20px,
+        height: 20px,
+        fill: p.palette.orange,
+        contents: sound
+      }
+
+      name = text : w.body {
+        contents: "駅前朝市の運営者インタビュー",
+        font-size: 14,
+        fill[0].color: p.palette.ink
+      }
+
+      duration = text : w.small {
+        contents: "今日 10:00　·　32分18秒",
+        fill[0].color: p.palette.secondary
+      }
+
+      go = asset {
+        width: 14px,
+        height: 14px,
+        fill: p.palette.secondary,
+        contents: next
+      }
+    }
+  }
+
+  setup = frame {
+    meta: {code: "App/Main/PrepareRecordingView.swift#PrepareRecordingView"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    border: {color: p.palette.line, sides: .top},
+    padding-top: 9px,
+    children: [head, name, inputs, footer],
+
+    title = text : w.heading {
+      contents: "録音の準備",
+      font-size: 18,
+      fill[0].color: p.palette.ink
+    }
+
+    footer = frame {
+      width: 100%,
+      layout: {
+        stack: {
+          justify-content: .space-between,
+          align-items: .center,
+          item-gap: 10px
+        }
+      },
+      children: [hint, start],
+
+      hint = text : w.small {
+        width: 100%,
+        contents: "この予定に録音を保存します。会議への参加だけでは録音は始まりません。",
+        font-size: 12,
+        fill[0].color: p.palette.secondary
+      }
+
+      start = frame : t.newRecording {
+        connections[0].target: eventLive
+      }
+    }
+
+    inputs = frame : flow.inputs {
+      width: 100%
+    }
+  }
+
+  head = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [setup.title, check],
+
+    check = frame : flow.micCheck {}
+  }
+
+  name = frame : w.field {
+    width: 100%,
+    padding-top: 5px,
+    padding-left: 10px,
+    padding-bottom: 5px,
+    padding-right: 10px,
+    border[0].color: p.palette.fieldEdge,
+    layout.stack.item-gap: 18px,
+    layout.stack.justify-content: .start,
+    overrides: [insert(caption, after = .nil)],
+
+    value {
+      width: 100%,
+      contents: "冬号の編集会議",
+      font-size: 15,
+      font-style: "Medium",
+      fill[0].color: p.palette.ink
+    }
+  }
+
+  caption = text : w.label {
+    fill[0].color: p.palette.secondary
+  }
+}
+
+export menuTimeline = frame {
+  meta: {code: "App/MenuView.swift#MenuView"},
+  left: 1060px,
+  top: 2180px,
+  width: 324px,
+  layout: {stack: {direction: .column}},
+  fill: p.menu.surface,
+  border: {
+    color: rgb(27.0588%, 21.9608%, 50.1961%, 14.902%),
+    position: .outside
+  },
+  shadow: {
+    drop-shadow: {
+      color: rgb(8.2353%, 9.8039%, 13.3333%, 20.7843%),
+      offset: point(0px, 16px),
+      blur-radius: 40px
+    }
+  },
+  corner-radius: 14px,
+  overflow: .clip,
+  children: [calendar, agenda, footer],
+
+  calendar = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    fill: {
+      linear-gradient: {
+        from: point(0%, 0%),
+        to: point(90%, 100%),
+        stops: [
+          stop(0%, rgb(91.3726%, 89.4118%, 99.2157%)),
+          stop(100%, rgb(96.0784%, 95.6863%, 100%))
+        ]
+      }
+    },
+    padding: [8px, 12px],
+    children: [month, days],
+
+    month = frame : t.dateBar {
+      width: 100%,
+
+      buttons {
+        today {
+          label {
+            fill[0].color: p.menu.accent
+          }
+        }
+      }
+
+      title {
+        fill[0].color: p.menu.ink
+      }
+    }
+
+    days = frame : t.week {
+      width: 100%,
+
+      mon {
+        num {
+          fill[0].color: p.menu.accent
+        }
+      }
+    }
+  }
+
+  agenda = frame {
+    width: 100%,
+    layout: {stack: {direction: .column}},
+    padding: [6px, 8px],
+    children: [date, previous, now, nextCall, review],
+
+    date = frame {
+      width: 100%,
+      height: 28px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      padding: [0px, 8px, 4px],
+      children: [label, options],
+
+      label = text {
+        fill: p.menu.ink,
+        subrange: {range: [0, 2], fill: p.menu.accent},
+        contents: "今日　12月21日 月曜日",
+        font-size: 14,
+        font-style: "Bold"
+      }
+
+      options = asset {
+        width: 18px,
+        height: 18px,
+        fill: p.menu.secondary,
+        contents: more
+      }
+    }
+
+    previous = frame : t.entry {
+      width: 100%,
+      height: 45px,
+      connections[0].target: recordingDetail,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.menu.secondary
+          }
+
+          glyph {
+            fill[0].color: p.menu.record
+          }
+        }
+
+        title {
+          fill[0].color: p.menu.ink
+        }
+      }
+
+      time {
+        fill[0].color: p.menu.secondary
+      }
+    }
+
+    now = frame : t.now {
+      width: 100%,
+      height: 23px,
+
+      rule {
+        fill[0].color: rgb(70.1961%, 64.3137%, 90.1961%),
+        width: 248px
+      }
+
+      stamp {
+        fill[0].color: p.menu.selected,
+
+        clock {
+          fill[0].color: p.menu.accent
+        }
+      }
+    }
+
+    nextCall = frame : t.event {
+      width: 100%,
+      height: 45px,
+      connections[0].target: menuEvent,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.menu.secondary
+          }
+
+          glyph {
+            fill[0].color: p.menu.scheduled
+          }
+        }
+
+        title {
+          fill[0].color: p.menu.ink
+        }
+      }
+
+      bar {
+        fill[0].color: p.menu.scheduled
+      }
+
+      time {
+        fill[0].color: p.menu.secondary
+      }
+    }
+
+    review = frame : t.event {
+      width: 100%,
+      height: 45px,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.menu.secondary,
+            contents: "17:00まで  ·  Zoom"
+          }
+
+          glyph {
+            fill[0].color: p.menu.scheduled
+          }
+        }
+
+        title {
+          fill[0].color: p.menu.ink,
+          contents: "商店街の広報打ち合わせ"
+        }
+      }
+
+      bar {
+        fill[0].color: p.menu.scheduled
+      }
+
+      time {
+        fill[0].color: p.menu.secondary,
+        contents: "16:00"
+      }
+    }
+  }
+
+  footer = frame {
+    width: 100%,
+    height: 44px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    border: {color: p.menu.line, sides: .top},
+    padding: [0px, 14px],
+    children: [open, record],
+
+    open = frame {
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      connections: {target: recordingDetail},
+      children: [glyph, label],
+
+      glyph = asset {
+        width: 16px,
+        height: 16px,
+        fill: p.menu.secondary,
+        contents: resize
+      }
+
+      label = text {
+        fill: p.menu.ink,
+        contents: "メインで開く",
+        font-size: 13
+      }
+    }
+
+    record = frame : t.newDraft {
+      border[0].color: p.menu.line,
+      connections[0].target: menuPrepare,
+      fill[0].color: p.menu.selected,
+
+      label {
+        fill[0].color: p.menu.accent,
+        font-style: "Bold"
+      }
+
+      glyph {
+        fill[0].color: p.menu.accent
+      }
+    }
+  }
+}
+
+export menuEvent = frame : menuTimeline {
+  left: 1540px,
+  top: 2180px,
+
+  footer {
+    record {
+      fill[0].color: p.menu.record,
+      border[0].color: p.menu.record,
+      connections[0].target: menuLive,
+
+      label {
+        fill[0].color: .white,
+        contents: "録音を開始"
+      }
+
+      glyph {
+        fill[0].color: .white,
+        width: 18px,
+        height: 18px,
+        contents: recordGlyph
+      }
+    }
+
+    open {
+      connections[0].target: eventDetail
+    }
+  }
+
+  agenda {
+    overrides: [insert(expanded, after = menuTimeline.agenda.nextCall)],
+
+    nextCall {
+      fill[0].color: p.menu.selected,
+      connections[0].target: menuTimeline,
+      corner-radius: [12px, 12px, 0px, 0px]
+    }
+  }
+
+  expanded = frame {
+    meta: {code: "App/MenuView.swift#MenuPreparation"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    fill: p.menu.selected,
+    corner-radius: [0px, 0px, 12px, 12px],
+    padding: [2px, 10px, 10px],
+    children: [join, mic, source],
+
+    join = frame : w.tab {
+      width: 100%,
+      corner-radius: 7px,
+      padding-top: 5px,
+      padding-left: 10px,
+      padding-bottom: 5px,
+      padding-right: 10px,
+      fill[0].color: p.menu.accent,
+      layout.stack.justify-content: .center,
+
+      caption {
+        fill[0].color: .white,
+        contents: "Google Meet に参加  ↗",
+        font-size: 13
+      }
+    }
+
+    mic = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: p.menu.ink,
+        contents: "MacBook Proのマイク  ⌄",
+        font-size: 13
+      }
+
+      key {
+        fill[0].color: p.menu.secondary,
+        contents: "自分",
+        font-size: 13
+      }
+    }
+
+    source = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: p.menu.ink,
+        contents: "Google Chrome  ⌄",
+        font-size: 13
+      }
+
+      key {
+        fill[0].color: p.menu.secondary,
+        contents: "相手",
+        font-size: 13
+      }
+    }
+  }
+}
+
+export menuLive = frame : menuTimeline {
+  left: 2020px,
+  top: 2180px,
+
+  footer {
+    record {
+      fill[0].color: p.menu.stop,
+      border[0].color: p.menu.stop,
+      connections[0].target: menuEventSaved,
+
+      label {
+        fill[0].color: .white,
+        contents: "録音を停止"
+      }
+
+      glyph {
+        fill[0].color: .white,
+        width: 14px,
+        height: 14px,
+        contents: stopGlyph
+      }
+    }
+
+    open {
+      connections[0].target: eventLive
+    }
+  }
+
+  agenda {
+    overrides: [insert(controls, after = menuTimeline.agenda.nextCall)],
+
+    nextCall {
+      fill[0].color: p.menu.live,
+      connections[0]: .nil,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.menu.record,
+            contents: "録音中  ·  00:00:08"
+          }
+
+          glyph {
+            fill[0].color: p.menu.record,
+            contents: sound
+          }
+        }
+      }
+
+      bar {
+        fill[0].color: p.palette.orange
+      }
+    }
+  }
+
+  controls = frame : flow.controls {
+    head {
+      mini {
+        connections[0].target: eventMini
+      }
+    }
+  }
+}
+
+export manualPrepare = frame : t.window {
+  left: 0px,
+  top: 1080px,
+
+  reader {
+    overrides: [
+      insert(form, after = t.window.reader.headline),
+      insert(footer, after = form)
+    ],
+    layout.stack.item-gap: 10px,
+
+    headline {
+      overrides: [remove(t.window.reader.headline.desc)],
+      layout.stack.item-gap: 4px,
+
+      title {
+        contents: "録音の準備"
+      }
+    }
+
+    bar {
+      actions {
+        display: .none
+      }
+
+      stamp {
+        contents: "12月21日（月）　13:28"
+      }
+    }
+  }
+
+  sidebar {
+    meeting {
+      connections[0].target: eventDetail
+    }
+
+    footer {
+      create {
+        opacity: 0.48
+      }
+    }
+
+    interview {
+      border[0]: .nil,
+      fill[0]: .nil,
+      shadow[0]: .nil,
+      connections[0].target: recordingDetail
+    }
+  }
+
+  form = frame {
+    meta: {code: "App/Main/PrepareRecordingView.swift#PrepareRecordingView"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 11px}},
+    children: [name, sources, test],
+
+    name = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: [label, input],
+
+      label = text : w.label {
+        font-size: 14,
+        font-style: "Bold",
+        fill[0].color: p.palette.ink
+      }
+
+      input = frame : w.field {
+        width: 100%,
+        padding-top: 5px,
+        padding-left: 10px,
+        padding-bottom: 5px,
+        padding-right: 10px,
+        border[0].color: p.palette.fieldEdge,
+
+        value {
+          width: 100%,
+          contents: "冬号の取材メモ",
+          font-style: "Medium",
+          line-height: 1.55,
+          font-size: 16,
+          fill[0].color: p.palette.ink
+        }
+      }
+    }
+
+    sources = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 5px}},
+      children: inputs,
+
+      inputs = frame : flow.inputs {
+        width: 100%,
+
+        appColumn {
+          remote {
+            overrides: [
+              insert(appPermission, after = flow.inputs.remote.device)
+            ],
+
+            arrow {
+              right: 9px
+            }
+
+            layout.stack.item-gap: 6px,
+            padding-right: 28px
+          }
+
+          captionApp {
+            contents: "相手の音声",
+            display: .visible
+          }
+        }
+
+        micColumn {
+          local {
+            overrides: [insert(micPermission, after = flow.inputs.local.device)],
+
+            arrow {
+              right: 9px
+            }
+
+            layout.stack.item-gap: 6px,
+            padding-right: 28px
+          }
+
+          caption {
+            display: .visible
+          }
+        }
+      }
+    }
+  }
+
+  footer = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    border: {color: p.palette.line, sides: .top},
+    padding-top: 9px,
+    children: [cancel, start],
+
+    cancel = frame : t.newDraft {
+      height: 34px,
+      connections[0].target: recordingDetail,
+
+      glyph {
+        display: .none
+      }
+
+      label {
+        contents: "キャンセル",
+        font-size: 14
+      }
+    }
+
+    start = frame : t.newRecording {
+      height: 38px,
+      connections[0].target: manualLive,
+
+      label {
+        font-size: 15
+      }
+    }
+  }
+
+  test = frame {
+    width: 100%,
+    layout: {
+      stack: {align-items: .center, item-gap: 12px, wrap: .true, line-gap: 5px}
+    },
+    children: [check, signal],
+
+    check = frame : flow.micCheck {
+      height: 30px,
+      border[0].color: p.palette.fieldEdge,
+      connections[0].target: manualCheck
+    }
+  }
+
+  signal = frame : flow.signal {
+    display: .none,
+    corner-radius: 6px,
+    padding-top: 3px,
+    padding-left: 7px,
+    padding-bottom: 3px,
+    padding-right: 7px,
+    fill[0].color: p.palette.positiveBg,
+
+    label {
+      font-size: 13
+    }
+  }
+
+  micPermission = frame {
+    meta: {accessibilityLabel: "マイクへのアクセス許可済み"},
+    width: 16px,
+    height: 16px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: p.palette.positive,
+    corner-radius: 8px,
+    children: micTick,
+
+    micTick = asset {
+      width: 14px,
+      height: 14px,
+      fill: .white,
+      contents: tick
+    }
+  }
+
+  appPermission = frame {
+    meta: {accessibilityLabel: "画面収録の許可済み"},
+    width: 16px,
+    height: 16px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: p.palette.positive,
+    corner-radius: 8px,
+    children: appTick,
+
+    appTick = asset {
+      width: 14px,
+      height: 14px,
+      fill: .white,
+      contents: tick
+    }
+  }
+}
+
+export eventLive = frame : t.window {
+  left: 3080px,
+  top: 0px,
+
+  reader {
+    overrides: [insert(session, after = t.window.reader.headline)],
+
+    headline {
+      desc {
+        contents: "13:30 – 14:15 の予定　·　Google Meet"
+      }
+
+      title {
+        contents: "冬号の編集会議"
+      }
+    }
+
+    bar {
+      actions {
+        overrides: [
+          insert(stop, after = t.window.reader.bar.actions.exportButton)
+        ],
+
+        exportButton {
+          display: .none
+        }
+
+        about {
+          display: .none
+        }
+      }
+
+      stamp {
+        contents: "12月21日（月）　13:28 開始"
+      }
+    }
+  }
+
+  sidebar {
+    meeting {
+      fill[0].color: p.menu.live,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.menu.record,
+            contents: "録音中  ·  00:00:08"
+          }
+
+          glyph {
+            fill[0].color: p.menu.record,
+            contents: sound
+          }
+        }
+      }
+
+      bar {
+        fill[0].color: p.palette.orange
+      }
+    }
+
+    footer {
+      create {
+        display: .none
+      }
+
+      layout.stack.justify-content: .space-between
+    }
+
+    interview {
+      border[0]: .nil,
+      fill[0]: .nil,
+      shadow[0]: .nil
+    }
+  }
+
+  stop = frame : flow.stop {
+    connections[0].target: eventSaved
+  }
+
+  session = frame : flow.capture {
+    width: 100%,
+
+    timer {
+      mini {
+        connections[0].target: eventMini
+      }
+    }
+  }
+}
+
+export manualLive = frame : t.window {
+  left: 3080px,
+  top: 1080px,
+
+  reader {
+    overrides: [insert(session, after = t.window.reader.headline)],
+
+    headline {
+      desc {
+        contents: "予定なし　·　Google Chrome"
+      }
+
+      title {
+        contents: "冬号の取材メモ"
+      }
+    }
+
+    bar {
+      actions {
+        overrides: [
+          insert(stop, after = t.window.reader.bar.actions.exportButton)
+        ],
+
+        exportButton {
+          display: .none
+        }
+
+        about {
+          display: .none
+        }
+      }
+
+      stamp {
+        contents: "12月21日（月）　13:28 開始"
+      }
+    }
+  }
+
+  sidebar {
+    overrides: [insert(newEntry, after = t.window.sidebar.interview)],
+
+    footer {
+      create {
+        display: .none
+      }
+
+      layout.stack.justify-content: .space-between
+    }
+
+    interview {
+      border[0]: .nil,
+      fill[0]: .nil,
+      shadow[0]: .nil
+    }
+  }
+
+  newEntry = frame : flow.liveEntry {}
+
+  stop = frame : flow.stop {
+    connections[0].target: manualSaved
+  }
+
+  session = frame : flow.capture {
+    width: 100%,
+
+    timer {
+      mini {
+        connections[0].target: manualMini
+      }
+    }
+
+    live {
+      lanes {
+        me {
+          a {
+            words {
+              contents: "ありがとうございます。お待ちしています。"
+            }
+
+            time {
+              contents: "00:00:05"
+            }
+          }
+        }
+
+        remote {
+          a {
+            words {
+              contents: "朝市の写真は、今週中にお送りします。"
+            }
+
+            time {
+              contents: "00:00:01"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+export menuPrepare = frame : menuTimeline {
+  left: 3080px,
+  top: 2180px,
+
+  footer {
+    record {
+      fill[0].color: p.menu.record,
+      border[0].color: p.menu.record,
+      connections[0].target: menuManualLive,
+
+      label {
+        fill[0].color: .white,
+        contents: "録音を開始"
+      }
+
+      glyph {
+        fill[0].color: .white,
+        width: 18px,
+        height: 18px,
+        contents: recordGlyph
+      }
+    }
+
+    open {
+      connections[0].target: manualPrepare
+    }
+  }
+
+  agenda {
+    overrides: [insert(draft, after = menuTimeline.agenda.previous)]
+  }
+
+  draft = frame {
+    meta: {code: "App/MenuView.swift#MenuPreparation"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    fill: p.menu.selected,
+    corner-radius: 12px,
+    padding: 10px,
+    children: [head, name, local, remote],
+
+    head = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: p.menu.accent,
+        connections[0].target: menuTimeline,
+        contents: "キャンセル",
+        font-size: 13
+      }
+
+      key {
+        fill[0].color: p.menu.ink,
+        contents: "予定なしで録音",
+        font-size: 14,
+        font-style: "Bold"
+      }
+    }
+
+    name = frame : w.field {
+      width: 100%,
+      padding-top: 5px,
+      padding-left: 8px,
+      padding-bottom: 5px,
+      padding-right: 8px,
+      border[0].color: rgb(83.5294%, 81.5686%, 90.1961%),
+      fill[0].color: .white,
+      layout.stack.item-gap: 12px,
+      layout.stack.justify-content: .start,
+      overrides: [insert(label, after = .nil)],
+
+      value {
+        fill[0].color: p.menu.ink,
+        contents: "冬号の取材メモ",
+        font-size: 14
+      }
+    }
+
+    local = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: p.menu.ink,
+        contents: "MacBook Proのマイク  ⌄",
+        font-size: 13
+      }
+
+      key {
+        fill[0].color: p.menu.secondary,
+        contents: "自分",
+        font-size: 13
+      }
+    }
+
+    remote = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: p.menu.ink,
+        contents: "Google Chrome  ⌄",
+        font-size: 13
+      }
+
+      key {
+        fill[0].color: p.menu.secondary,
+        contents: "相手",
+        font-size: 13
+      }
+    }
+  }
+
+  label = text : w.small {
+    contents: "録音名",
+    fill[0].color: p.menu.secondary
+  }
+}
+
+export menuManualLive = frame : menuTimeline {
+  left: 3560px,
+  top: 2180px,
+
+  footer {
+    record {
+      fill[0].color: p.menu.stop,
+      border[0].color: p.menu.stop,
+      connections[0].target: menuManualSaved,
+
+      label {
+        fill[0].color: .white,
+        contents: "録音を停止"
+      }
+
+      glyph {
+        fill[0].color: .white,
+        width: 14px,
+        height: 14px,
+        contents: stopGlyph
+      }
+    }
+
+    open {
+      connections[0].target: manualLive
+    }
+  }
+
+  agenda {
+    overrides: [
+      insert(manual, after = menuTimeline.agenda.previous),
+      insert(controls, after = manual)
+    ],
+
+    nextCall {
+      connections[0]: .nil
+    }
+  }
+
+  manual = frame : flow.liveEntry {
+    width: 100%,
+    height: 45px,
+
+    detail {
+      title {
+        fill[0].color: p.menu.ink
+      }
+    }
+
+    time {
+      fill[0].color: p.menu.secondary
+    }
+  }
+
+  controls = frame : flow.controls {
+    head {
+      mini {
+        connections[0].target: manualMini
+      }
+    }
+  }
+}
+
+export eventSaved = frame : eventLive {
+  left: 4620px,
+  top: 0px,
+
+  reader {
+    overrides: [insert(progress, after = eventLive.session)],
+
+    session {
+      display: .none
+    }
+
+    bar {
+      actions {
+        display: .none
+      }
+
+      stamp {
+        contents: "12月21日（月）　13:28 – 13:29"
+      }
+    }
+
+    headline {
+      desc {
+        contents: "録音済み　·　1分12秒　·　Google Chrome"
+      }
+    }
+  }
+
+  sidebar {
+    footer {
+      create {
+        connections[0].target: manualPrepare,
+        display: .visible
+      }
+
+      layout.stack.justify-content: .start
+    }
+
+    meeting {
+      fill[0].color: .white,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.palette.secondary,
+            contents: "文字起こし中  ·  32%"
+          }
+        }
+      }
+    }
+
+    interview {
+      connections[0].target: recordingDetail
+    }
+
+    marker {
+      stamp {
+        clock {
+          contents: "13:29"
+        }
+      }
+    }
+  }
+
+  progress = frame : flow.processing {
+    width: 100%
+  }
+}
+
+export manualSaved = frame : manualLive {
+  left: 4620px,
+  top: 1080px,
+
+  reader {
+    overrides: [insert(progress, after = manualLive.session)],
+
+    session {
+      display: .none
+    }
+
+    bar {
+      actions {
+        display: .none
+      }
+
+      stamp {
+        contents: "12月21日（月）　13:28 – 13:29"
+      }
+    }
+
+    headline {
+      desc {
+        contents: "録音済み　·　1分12秒　·　Google Chrome"
+      }
+    }
+  }
+
+  sidebar {
+    footer {
+      create {
+        connections[0].target: manualPrepare,
+        display: .visible
+      }
+
+      layout.stack.justify-content: .start
+    }
+
+    meeting {
+      connections[0].target: eventDetail
+    }
+
+    newEntry {
+      fill[0].color: .white,
+
+      detail {
+        metaLine {
+          desc {
+            fill[0].color: p.palette.secondary,
+            contents: "文字起こし中  ·  32%"
+          }
+        }
+      }
+    }
+
+    marker {
+      stamp {
+        clock {
+          contents: "13:29"
+        }
+      }
+    }
+
+    interview {
+      connections[0].target: recordingDetail
+    }
+  }
+
+  progress = frame : flow.processing {
+    width: 100%
+  }
+}
+
+export menuEventSaved = frame : menuTimeline {
+  left: 2500px,
+  top: 2180px,
+
+  footer {
+    open {
+      connections[0].target: eventSaved
+    }
+  }
+
+  agenda {
+    nextCall {
+      connections[0].target: eventSaved,
+
+      detail {
+        metaLine {
+          glyph {
+            fill[0].color: p.menu.record,
+            contents: sound
+          }
+
+          desc {
+            contents: "文字起こし中  ·  32%"
+          }
+        }
+      }
+
+      bar {
+        fill[0].color: p.palette.orange
+      }
+    }
+
+    now {
+      stamp {
+        clock {
+          contents: "13:29"
+        }
+      }
+    }
+  }
+}
+
+export menuManualSaved = frame : menuTimeline {
+  left: 4040px,
+  top: 2180px,
+
+  footer {
+    open {
+      connections[0].target: manualSaved
+    }
+  }
+
+  agenda {
+    overrides: [insert(manual, after = menuTimeline.agenda.previous)],
+
+    now {
+      stamp {
+        clock {
+          contents: "13:29"
+        }
+      }
+    }
+  }
+
+  manual = frame : flow.liveEntry {
+    width: 100%,
+    height: 45px,
+    connections[0].target: manualSaved,
+    fill[0]: .nil,
+
+    detail {
+      metaLine {
+        desc {
+          fill[0].color: p.menu.secondary,
+          contents: "文字起こし中  ·  32%"
+        }
+      }
+
+      title {
+        fill[0].color: p.menu.ink
+      }
+    }
+
+    time {
+      fill[0].color: p.menu.secondary
+    }
+  }
+}
+
+export manualCheck = frame : manualPrepare {
+  left: 1540px,
+  top: 1080px,
+
+  reader {
+    form {
+      test {
+        check {
+          connections[0].target: manualPrepare,
+
+          label {
+            contents: "確認を終了"
+          }
+        }
+
+        signal {
+          display: .visible
+        }
+      }
+    }
+  }
+}
+
+export manualMini = frame : compact.floating {
+  left: 4140px,
+  top: 1080px,
+
+  controls {
+    actions {
+      stop {
+        connections[0].target: manualSaved
+      }
+    }
+  }
+
+  titlebar {
+    open {
+      connections[0].target: manualLive
+    }
+  }
+}
+
+export eventMini = frame : compact.floating {
+  left: 4140px,
+  top: 0px,
+
+  controls {
+    actions {
+      stop {
+        connections[0].target: eventSaved
+      }
+    }
+  }
+
+  titlebar {
+    open {
+      connections[0].target: eventLive
+    }
+
+    title {
+      contents: "冬号の編集会議"
+    }
+  }
+
+  feed {
+    second {
+      micIcon {
+        contents: displayGlyph
+      }
+
+      stampMe {
+        contents: "00:00:06"
+      }
+
+      me {
+        label {
+          contents: "相手"
+        }
+      }
+    }
+
+    first {
+      displayIcon {
+        contents: micGlyph
+      }
+
+      remote {
+        label {
+          contents: "自分"
+        }
+      }
+    }
+
+    secondWords {
+      contents: "よろしくお願いします。写真を共有しますね。"
+    }
+
+    firstWords {
+      contents: "冬号の特集から始めましょうか。"
+    }
+  }
+}

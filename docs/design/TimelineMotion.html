@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kikimimi — 録音の準備から停止まで</title>
+<style>
+:root{--ink:#29263b;--sub:#69657a;--accent:#5d48ad;--selected:#f0edfc;--line:#e7e4f0;--paper:#fefdff;--start:#c44721;--stop:#cb3733;--live:#fff0e9;--orange:#ee562b;--blue:#5073b4;--ease:cubic-bezier(.2,.8,.25,1)}
+*{box-sizing:border-box} [hidden]{display:none!important}
+body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 24% 8%,#fcf2e3,transparent 58%),linear-gradient(145deg,#eef1f6,#c9cfde);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:var(--ink)}
+button,input,select{font:inherit;color:inherit}button,select{border:0;background:none;cursor:pointer;padding:0}button:disabled,select:disabled{cursor:default}button:not(:disabled):active{transform:scale(.98)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #7662bd;outline-offset:1px}
+#main :focus-visible{outline-color:#5073b4}.prepare .naming:focus-within,.scheduled-form .naming:focus-within{outline:2px solid #7662bd}.prepare .naming input:focus,.scheduled-form .naming input:focus{outline:none}
+#main h1,#main h2,#main b,#compact h2,.date strong,.prepare strong{font-weight:600}
+button,.split,.pair,.row,.week,.month,.now,.week-nav,.small,.lights,.badge,.inputs,.source,.naming,.tabbar{display:flex;align-items:center;gap:7px}
+.split,.week,.month,.source{justify-content:space-between}.pair{gap:14px}.small{font-size:13px;color:var(--sub)}
+.symbol{display:inline-block;flex:none;filter:invert(15%) sepia(6%) saturate(2000%) hue-rotate(209deg)}
+#toggle.live .symbol,.action.start .symbol,.action.stop .symbol,.play .symbol{filter:invert(1)}
+#panel .draft .symbol,.text-link .symbol{filter:invert(33%) sepia(47%) saturate(1189%) hue-rotate(215deg) brightness(84%)}
+.past small .symbol,.live small .symbol,.accent .symbol{filter:invert(42%) sepia(96%) saturate(2000%) hue-rotate(346deg) brightness(89%)}
+.scheduled small .symbol,.join .symbol{filter:invert(47%) sepia(24%) saturate(1216%) hue-rotate(180deg) brightness(91%)}
+button{justify-content:center;white-space:nowrap}.text-link{color:var(--accent);font-size:13px;font-weight:500}.text-link:hover{text-decoration:underline}
+.pill{height:36px;border:1px solid #dadbe0;border-radius:22px;background:white;padding:0 15px;font-size:13px;font-weight:500;transition:background-color .2s,color .2s}
+.pill:hover{background:#f9f9fb}.pill:disabled{opacity:.48}.action{font-weight:600;border:0}.action.draft{background:var(--selected);color:var(--accent);box-shadow:inset 0 0 0 1px var(--line)}
+.action.start{background:var(--start);color:white}.action.stop{background:var(--stop);color:white}.action:not(:disabled):hover{filter:brightness(.94)}.action.saving{color:var(--sub);background:#efeff3;opacity:1}
+input{width:100%;min-width:0;height:50px;border:1px solid #cdc8dd;border-radius:8px;padding:0 12px;font-size:14px;background:white}input::placeholder{color:var(--sub)}
+nav{height:32px;display:flex;align-items:center;justify-content:center;background:#ffffff80}#toggle{padding:3px 12px;border-radius:6px}#toggle[aria-expanded=true]{background:#0001}#toggle.live{background:#e8443c;color:white}
+#hint{position:absolute;top:22vh;left:0;right:0;text-align:center;line-height:2;color:#565b66}#hint button{margin:18px auto}
+.caption{position:fixed;bottom:5px;font-size:11px;color:#525763;left:0;width:100%;text-align:center;pointer-events:none}
+.window{background:white;border-radius:20px;overflow:hidden;box-shadow:0 18px 42px #15192230,0 0 0 1px #15162026}
+#panel{position:absolute;top:37px;left:50%;translate:-50% 0;width:min(366px,96vw);max-height:calc(100dvh - 58px);display:flex;flex-direction:column;border-radius:21px;background:var(--paper);box-shadow:0 18px 42px #1519223d,0 0 0 1px #15162030;transform-origin:50% 0;opacity:0;transform:translateY(-10px) scale(.94);transition:opacity .13s,transform .15s ease-in;pointer-events:none;z-index:3}
+#panel.open{opacity:1;transform:none;transition:transform .29s cubic-bezier(.19,.93,.28,1.09),opacity .14s;pointer-events:auto}
+.calendar{padding:18px 18px 20px;flex:none;height:150px;background:linear-gradient(115deg,#e9e4fd,#f5f4ff)}
+.month{font-size:21px;font-weight:650;line-height:30px;white-space:nowrap}.week-nav{gap:14px}.week-nav>span{height:29px;display:flex;gap:14px;align-items:center;padding:0 12px;background:white;border-radius:20px;border:1px solid #0001;font-size:13px;font-weight:500}.week-nav>span:first-child{color:var(--accent)}
+.week{margin-top:14px;text-align:center;font-size:12px;color:var(--sub);gap:0}.week>div{flex:1}.week b{display:block;margin:4px auto 6px;width:34px;line-height:34px;border-radius:50%;font-size:17px;font-weight:500;color:var(--ink)}.week>div:nth-last-child(-n+2) b{color:#858790}.week>div:first-child b{background:var(--accent);color:white;font-weight:700}.week i{display:block;margin:auto;background:var(--blue);width:5px;height:5px;border-radius:50%}.week>div:first-child i{box-shadow:-8px 0 var(--orange);transform:translateX(4px)}
+.scroll{overflow:auto;min-height:0;scrollbar-width:none;overscroll-behavior:contain}#agenda{padding:18px 10px 14px}.date{font-weight:600;padding:0 10px 10px;height:34px}.date strong{color:var(--accent);margin-right:12px}
+.row{height:67px;width:100%;padding:0 12px;justify-content:flex-start;text-align:left;gap:12px;border-radius:12px;color:var(--ink)}.row:not(:disabled):hover{background:#24204408}.row time{color:var(--sub);width:47px;font-variant-numeric:tabular-nums;flex:none}
+.info{border-left:3px solid var(--orange);padding-left:12px;line-height:21px;font-weight:600;flex:1;min-width:0}.scheduled .info{border-color:var(--blue)}.row-title,.info small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.info small{margin-top:2px;font-weight:400;color:var(--sub);font-size:12px}.info small .symbol{vertical-align:-3px;margin-right:6px;color:var(--start)}.scheduled small .symbol{color:var(--blue)}
+.now{height:38px;padding:0 5px;gap:0}.now b{font-size:12px;line-height:20px;font-variant-numeric:tabular-nums;padding:0 10px;background:var(--selected);color:var(--accent);border-radius:16px}.now:after{content:'';height:1px;background:#b3a4e6;opacity:.7;flex:1}
+.item{border-radius:12px;transition:background .2s}.item.selected{background:var(--selected)}.row.live{background:var(--live)}.live .info small{color:var(--start);font-variant-numeric:tabular-nums}
+.expand{display:grid;grid-template-rows:0fr;transition:grid-template-rows .25s var(--ease),opacity .18s;opacity:0}.selected .expand{grid-template-rows:1fr;opacity:1}.expand>div{overflow:hidden}
+.prepare{display:grid;gap:13px;padding:14px;font-size:13px}.prepare strong{font-size:14px}.prepare .source{min-height:25px;color:var(--sub)}.prepare .picker{max-width:80%}.prepare select{color:var(--ink);max-width:100%;text-align-last:right}.prepare .naming{border:1px solid #d5d0e6;border-radius:8px;color:var(--sub);background:white;padding:0 10px;white-space:nowrap;gap:12px}.prepare input{height:40px;border:0;color:var(--ink);padding:0}
+.prepare.for-event{padding-top:2px;padding-bottom:16px}.meet{height:37px;background:var(--accent);color:white;border-radius:8px;font-weight:600}.meet:hover{filter:brightness(1.08)}
+.live-fields{padding:12px 10px;display:grid;gap:12px}.live-fields.for-event{padding-block:21px}.live-fields>.split{height:27px;font-size:13px}.live-fields .text-link{font-size:12px;gap:4px}.inputs{gap:24px}.inputs span:before,.ok:before{display:inline-block;content:'';margin-right:5px;border-radius:50%;width:9px;height:9px;background:#22845d}
+#panel footer{border-top:1px solid var(--line);height:72px;flex:none;padding:0 20px;font-size:13px}
+/* The main window and menu share one recording. Opening either is always explicit. */
+#main{position:absolute;inset:48px 18px 28px;margin:auto;max-width:1232px;max-height:840px;display:grid;grid-template-columns:clamp(312px,32.3%,398px) 1fr;color:#20232b;--ink:#20232b;--sub:#626670;--line:#e4e4e6;--accent:#c44119;--blue:#4379c2;--pad:clamp(22px,3.2vw,40px)}
+#sidebar,#reader{display:flex;min-height:0;min-width:0;flex-direction:column}#sidebar{background:#f4f4f6;border-right:1px solid var(--line)}#sidebar .calendar{background:none;height:140px;padding:0 24px}#sidebar .month{font-size:22px}#sidebar .week-nav>span{color:var(--ink)}#sidebar .week>div:first-child b{background:var(--orange)}
+.tools{height:64px;padding:0 24px;flex:none}.lights{gap:8px}.lights button,.lights i{border-radius:50%;height:12px;width:12px;background:#ff6057}.lights button:hover:before{content:'×';font-size:11px}.lights i{background:#ffbd2e}.lights i:last-child{background:#28c840}
+#list{flex:1;padding:0 16px}#list .date{border-top:1px solid var(--line);height:52px;margin:0 9px;padding:0;color:var(--sub);font-weight:500}#list .row{height:74px}#list .row-title{font-size:15px}#list .row.current:not(.live){background:white;box-shadow:0 2px 7px #0000000e,inset 0 0 0 1px #0000000a}#list .now b{background:#e8443c;color:white}#list .now:after{background:#e8443c}
+#sidebar footer{height:76px;flex:none;border-top:1px solid var(--line);padding:0 24px}#sidebar footer b{font-size:17px;letter-spacing:-.03em;margin-right:auto}#sidebar .draft{background:white;box-shadow:inset 0 0 0 1px #dadbe0;color:var(--ink);font-weight:500}
+#reader>header,#content,#bottom{padding-inline:var(--pad)}#reader>header{min-height:74px;color:var(--sub);font-variant-numeric:tabular-nums}#content{flex:1;padding-top:21px;padding-bottom:30px}#content h1,#compact h2{font-size:29px;line-height:1.4;overflow-wrap:anywhere;margin:0 0 10px}#content h2{font-size:18px;margin:0 0 14px}#content p{font-size:15px;line-height:1.9;margin:0}#content section{margin-top:24px}.subtitle{color:var(--sub)}.join{background:#f3f6fb;padding:14px 18px;border-radius:12px}.join button,.join .symbol{color:var(--blue)}.join .pill{height:38px}
+#reader .action{height:40px;padding:0 18px;font-size:14px}#bottom>div{padding:20px 0 30px;border-top:1px solid var(--line)}.manual .naming{margin-top:24px;display:block}.manual .naming input{margin-top:8px}.full-form .naming{font-weight:600}.full-form input{font-size:15px;border-color:#cbcdd4;font-weight:400}.source-grid,.meters,.lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.manual .source-grid{margin-top:24px}.full-form .source{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-weight:600}.full-form .picker{display:flex;gap:12px;align-items:center;padding:0 14px;height:55px;border-radius:10px;background:#f4f4f6}.picker select{flex:1;min-width:0;font-weight:500}.full-form .symbol{color:var(--sub)}.test{margin-top:22px}.permissions{margin-top:20px;color:#246849;font-size:13px;gap:24px}
+.scheduled-form{padding-top:18px;border-top:1px solid var(--line);margin-top:32px}.scheduled-form .split{margin-bottom:14px}.scheduled-form .naming{border:1px solid #cbcdd4;border-radius:8px;white-space:nowrap;padding-inline:12px;gap:16px;color:var(--sub);margin-bottom:14px}.scheduled-form input{height:43px;border:none;color:var(--ink);padding:0}
+.meter{padding:15px;background:#1e1b1a;color:#fff;border-radius:9px;font-weight:550;font-size:13px;min-width:0}.meter .split span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.meter b{white-space:nowrap}.scale{font-variant-numeric:tabular-nums;font-size:12px}.rail{background:#474943;height:18px;margin:11px 0;mask:repeating-linear-gradient(90deg,black 0 calc(3.333% - 3px),transparent calc(3.333% - 3px) 3.333%)}.rail:before{content:'';display:block;height:100%;width:var(--level);background:#72c891;animation:audio .85s steps(7,end) infinite alternate}.meter+ .meter .rail:before{animation-duration:1.1s;animation-delay:-.6s}@keyframes audio{0%{width:24%}45%{width:var(--level)}70%{width:48%}}
+.badge{border-radius:18px;background:#fdece8;color:#bb3128;font-weight:600;font-size:13px;padding:5px 12px}.clock{font-size:32px;font-weight:500}.clock,.elapsed{font-variant-numeric:tabular-nums}.lane,.processing,.summary{font-size:14px;border-radius:12px;background:#f4f4f6;padding:20px}.lane{min-height:166px}.lane .small{padding-bottom:14px;border-bottom:1px solid #dedee3;margin-bottom:14px;flex-wrap:wrap}.lane b{color:var(--ink);font-size:15px}.lane time,.summary time{font-size:12px;color:var(--sub);margin-right:12px}.memo-list{margin-top:12px;overflow-wrap:anywhere}.processing{padding:24px}.processing .ok{color:#246849;border-bottom:1px solid #e4e4e6;padding-bottom:18px;margin-bottom:18px}.progress{height:5px;border-radius:4px;background:linear-gradient(90deg,#20232b 32%,#dedee5 32%);margin:18px 0}
+.player{background:#f6f6f8;border-radius:14px;padding:18px 22px;gap:20px}.play{display:grid;place-items:center;background:#20232b;color:white;border-radius:50%;width:46px;height:46px;flex:none}.wave{flex:1}.wave div:first-child{height:44px;position:relative}.wave img{position:absolute;width:100%;height:100%;object-fit:fill;filter:invert(82%)}.wave img+img{clip-path:inset(0 63% 0 0);filter:invert(42%) sepia(96%) saturate(2000%) hue-rotate(346deg)}.wave small:first-child,.accent{color:var(--accent)}.tabbar{border-bottom:1px solid var(--line);gap:24px;color:var(--sub);margin-top:24px}.tabbar b{border-bottom:2px solid var(--orange);color:var(--ink);padding:10px 8px}.topics{display:grid;grid-template-columns:auto 1fr;gap:14px}.topics time{color:var(--accent);font-size:13px}
+#compact{position:absolute;width:min(410px,96vw);right:clamp(8px,4vw,64px);top:68px;padding:18px;max-height:calc(100dvh - 100px);z-index:2}#compact h2{font-size:18px;margin-top:20px}#compact .clock{font-size:20px}#compact .pair{gap:8px}#compact .inputs,#compact .summary,#compact .note{margin-top:18px}.summary{line-height:1.8}.summary p{margin:12px 0 0}#compact .summary b{font-size:13px}
+#toast{position:absolute;z-index:4;bottom:29px;left:50%;translate:-50% 0;max-width:90vw;background:#29263b;color:white;border-radius:12px;padding:10px 16px;font-size:13px;box-shadow:0 3px 14px #1112;pointer-events:none}#toast:empty,#back{display:none}
+@media(max-width:1060px){#main{inset-inline:8px;--pad:22px}#sidebar .month{font-size:19px}#sidebar .calendar{padding-inline:18px}#sidebar .week-nav{gap:8px}#sidebar .week-nav>span{gap:10px;padding-inline:9px}.source-grid,.meters,.lanes{grid-template-columns:1fr}.lane{min-height:auto}#bottom .small{font-size:12px}.test,.permissions{flex-wrap:wrap}.tabbar{gap:12px}}
+@media(max-width:790px){#main{display:flex}#sidebar,#reader{flex:1}#main:not(.browse) #sidebar,#main.browse #reader{display:none}#back{display:flex;font-size:13px}#reader>header>.small{display:none}#content{padding-top:4px}#content h1{font-size:24px}#reader .action{padding:0 14px}.clock{font-size:23px}.pair{gap:9px}.inputs{gap:10px}#content .split,.tabbar{flex-wrap:wrap}#compact{right:50%;translate:50% 0}.tabbar{font-size:12px}.scheduled-form .split{gap:12px}}
+@media(max-width:365px){.week-nav,.week-nav>span{gap:6px}.week-nav>span{padding-inline:8px}.month{font-size:18px}.calendar{padding-inline:12px}#panel footer{padding-inline:12px}.inputs{gap:8px}.live-fields .text-link{font-size:11px}}
+@media(max-height:570px){.calendar,#sidebar .calendar{height:auto;padding:8px 18px}.week{display:none}#sidebar footer,#panel footer{height:58px}#reader>header{min-height:56px}#bottom>div{padding-block:10px}}
+@media(prefers-reduced-motion:reduce){*,*:before{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<nav><button id="toggle" aria-label="Kikimimi" aria-controls="panel" aria-expanded="false"></button></nav>
+<div id="hint"><span id="hintText">上の波形をクリックして開く</span><button class="pill" data-action="main">メインで開く</button></div>
+<main class="window" id="main" aria-label="Kikimimi メインウィンドウ" hidden>
+  <aside id="sidebar">
+    <div class="tools split"><div class="lights"><button aria-label="メインを閉じる" data-action="closeMain"></button><i></i><i></i></div><div class="pair" id="tools"></div></div>
+    <header class="calendar"></header><div id="list" class="scroll"></div>
+    <footer class="split"><b>Kikimimi</b><div id="create"></div><span aria-hidden="true">•••</span></footer>
+  </aside>
+  <article id="reader">
+    <header class="split"><button id="back" data-action="browse">‹ 一覧</button><span class="small" id="stamp"></span><div id="actions" class="pair"></div></header>
+    <div class="scroll" id="content"></div><div id="bottom"></div>
+  </article>
+</main>
+<aside id="compact" class="window scroll" aria-label="常駐ミニ録音ウィンドウ" hidden></aside>
+<div id="panel" class="window" role="region" aria-label="メニューバーの録音パネル" inert>
+  <header class="calendar"></header><section id="agenda" class="scroll"></section>
+  <footer class="split"><button id="openMain" data-action="main">メインで開く</button><div id="menuAction"></div></footer>
+</div>
+<div id="toast" role="status"></div>
+<div class="caption">操作試作　·　実際の録音、保存、外部への接続は行いません</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const panel = $('panel'), toggle = $('toggle'), main = $('main'), mini = $('compact');
+const icon = (name,size=16) => `<img class="symbol" src="素材/${name}.svg" width="${size}" height="${size}" alt="">`;
+const glyph = (name,size) => icon('timeline/'+name,size);
+const escapeHTML = value => String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2,'0');
+const time = seconds => `${pad(Math.floor(seconds/3600)%24)}:${pad(Math.floor(seconds/60)%60)}`;
+const duration = seconds => `${time(seconds)}:${pad(seconds%60)}`;
+const date = '12月21日（月）';
+const nowAtOpen = (13*60+28)*60;
+const rows = [
+  {id:'early',at:9*3600,title:'朝のアイデアメモ',state:'past',detail:'4分26秒',app:'Google Chrome'},
+  {id:'interview',at:10*3600,title:'駅前朝市の運営者インタビュー',state:'past',detail:'32分18秒',app:'Zoom Workplace'},
+  {id:'meeting',at:13.5*3600,title:'冬号の編集会議',state:'event',until:'14:15',provider:'Google Meet',app:'Google Chrome'},
+  {id:'review',at:16*3600,title:'商店街の広報打ち合わせ',state:'event',until:'17:00',provider:'Zoom',app:'Zoom Workplace'}
+];
+const find = id => rows.find(row=>row.id===id);
+const mics=['MacBook Proのマイク','AirPods Pro','USBマイク'];
+const apps=['Google Chrome','Zoom Workplace','Safari'];
+const drafts = new Map();
+function draft(key) {
+  if(!drafts.has(key)) drafts.set(key,{name:find(key)?.title||'',mic:mics[0],app:find(key)?.app||apps[0]});
+  return drafts.get(key);
+}
+let selection = null, current = 'interview', active = null, latest = null;
+let previous = {key:current,list:0,content:0};
+let take = 0, clock = nowAtOpen, checking = false, restoreMain = false, toastTimer;
+let lastPrimaryAction = -Infinity;
+const elapsed = () => active ? Math.floor((performance.now()-active.began)/1000) : 0;
+const busy = () => active?.state === 'saving';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+function notify(message) {
+  clearTimeout(toastTimer); $('toast').textContent=message;
+  toastTimer=setTimeout(()=>$('toast').textContent='',1800);
+}
+function action(mode,disabled=false) {
+  const [symbol,label] = {draft:[glyph('plus',15),'新しい録音'],start:[glyph('record',18),'録音を開始'],stop:[icon('stop',14),'録音を停止'],saving:['','保存中…']}[mode];
+  return `<button class="pill action ${mode}" data-action="${mode}" ${disabled||mode==='saving'?'disabled':''}>${symbol}${label}</button>`;
+}
+function picker(key,field,items,compact) {
+  const local=field==='mic';
+  const label=compact?(local?'自分':'相手'):(local?'自分のマイク':'相手の音声を録音するアプリ');
+  return `<label class="source">${label}<span class="picker">${compact?'':icon(local?'mic':'monitor',20)}<select data-key="${key}" data-field="${field}" aria-label="${local?'自分のマイク':'相手の音声'}">${items.map(item=>`<option ${item===draft(key)[field]?'selected':''}>${item}</option>`).join('')}</select></span></label>`;
+}
+function naming(key) {
+  return `<label class="naming">録音名<input data-key="${key}" data-field="name" placeholder="空欄なら開始日時" value="${escapeHTML(draft(key).name)}" autocomplete="off"></label>`;
+}
+function setup(key) {
+  const event=find(key);
+  const heading=event?`<button class="meet" data-action="join">${event.provider} に参加 ↗</button>`:
+    `<div class="split"><strong>予定なしで録音</strong><button class="text-link" data-action="cancel">キャンセル</button></div>`;
+  return `<div class="prepare ${event?'for-event':''}">${heading}${!event||draft(key).name!==event.title?naming(key):''}${picker(key,'mic',mics,true)}${picker(key,'app',apps,true)}</div>`;
+}
+const sources='<div class="inputs"><span>相手の音声</span><span>自分の音声</span></div>';
+function smallButton(style) {
+  return `<button data-action="mini" class="${style}">${icon('mini')}小さく表示</button>`;
+}
+function note(row,full=false) {
+  return `<input class="note" data-note="${row.id}" placeholder="メモやURLを入力${full?'してReturnで保存':''}" value="${escapeHTML(row.memo||'')}" aria-label="メモやURLを入力してReturnで保存" title="Returnでメモを保存" autocomplete="off">`;
+}
+function notes(row) {
+  return (row.notes||[]).map(text=>`<div>${escapeHTML(text)}</div>`).join('');
+}
+function status(row) {
+  switch(row.state) {
+    case 'event': return `${row.until}まで　·　${row.provider}`;
+    case 'live': return `録音中　·　<span class="elapsed">${duration(elapsed())}</span>`;
+    case 'saving': return '保存中…';
+    case 'processing': return '文字起こし中　·　32%';
+    default: return `録音済み　·　${row.detail}`;
+  }
+}
+function rowHTML(row,menu) {
+  const event=row.state==='event', live=row.state==='live';
+  const state=event?'scheduled':live?'live':'past';
+  const opener=menu&&event?'choose':menu?'openRow':'select';
+  const disabled=busy()||menu&&(row===active||event&&active);
+  const expanded=menu&&event?`aria-expanded="${selection===row.id}"`:'';
+  const rowButton=`<button class="row ${state} ${!menu&&row.id===current?'current':''}" data-action="${opener}" data-id="${row.id}" ${expanded} ${disabled?'disabled':''}>
+    <time>${time(row.at)}</time><span class="info"><span class="row-title">${escapeHTML(row.title)}</span><small>${event?icon('calendar',14):glyph('sound',15)}${status(row)}</small></span></button>`;
+  if(!menu) return rowButton;
+  if(event&&!active) return expandable(row.id,rowButton);
+  return rowButton+(live?`<div class="live-fields ${row.provider?'for-event':''}"><div class="split">${sources}${smallButton('text-link')}</div>${note(row)}</div>`:'');
+}
+function expandable(key,heading='') {
+  return `<div class="item" data-item="${key}">${heading}<div class="expand" inert><div>${setup(key)}</div></div></div>`;
+}
+function timeline(menu) {
+  let html=`<div class="date split"><span><strong>今日</strong>12月21日 月曜日</span>${menu?glyph('more',18):''}</div>`;
+  const marker=(!active&&menu?expandable('manual'):'')+`<div class="now"><b>${time(clock)}</b></div>`;
+  const shown=rows.filter(row=>!menu||row.id!=='early').sort((a,b)=>a.at-b.at);
+  const dividing=shown.findIndex(row=>row.at>clock);
+  shown.forEach((row,i)=>{if(i===dividing)html+=marker;html+=rowHTML(row,menu)});
+  return html+(dividing<0?marker:'');
+}
+function revealMenu(key,animate=false) {
+  const list=$('agenda');
+  for(const item of list.querySelectorAll('.item')) {
+    const on=item.dataset.item===key;
+    item.classList.toggle('selected',on);
+    item.querySelector('.expand').inert=!on;
+    item.querySelector('.row')?.setAttribute('aria-expanded',String(on));
+  }
+  $('menuAction').innerHTML=action(active?(busy()?'saving':'stop'):key?'start':'draft');
+  if(!panel.inert) {
+    const target=key?list.querySelector('.selected'):list.querySelector('.live-fields');
+    if(target) requestAnimationFrame(()=>{
+      if(!target.isConnected) return;
+      const y=target.getBoundingClientRect().top-list.getBoundingClientRect().top;
+      const height=target.scrollHeight+(target.querySelector('.expand')?.scrollHeight||0)-(target.querySelector('.expand')?.offsetHeight||0);
+      if(y<0||y+height>list.clientHeight) list.scrollBy({top:y<0?y:Math.min(y,y+height-list.clientHeight),behavior:animate&&!reduced.matches?'smooth':'instant'});
+    });
+  }
+}
+function renderMenu() {
+  $('agenda').innerHTML=timeline(true);
+  revealMenu(selection);
+}
+function selectMenu(key) {
+  if(active)return;
+  selection=selection===key?null:key;
+  revealMenu(selection,true);
+  if(selection==='manual') $('agenda').querySelector('[data-field="name"][data-key="manual"]').focus({preventScroll:true});
+  else if(!selection) $('menuAction').firstChild.focus({preventScroll:true});
+}
+function meter(label,level=70) {
+  return `<div class="meter"><div class="split"><span>${escapeHTML(label)}</span><b>−${level===70?20:30} dBFS</b></div><div class="rail" style="--level:${level}%"></div><div class="split scale">${['−60','−48','−36','−24','−12','0'].map(n=>`<span>${n}</span>`).join('')}</div></div>`;
+}
+function fullSetup(key) {
+  const manual=key==='manual';
+  const check=`<button class="pill" data-action="check" aria-pressed="${checking}">${icon('mic')}${checking?'確認を終了':'マイクの入力を確認'}</button>`;
+  return `<div class="full-form ${manual?'manual':'scheduled-form'}">
+    ${manual?'':`<div class="split"><b style="font-size:18px">録音の準備</b>${check}</div>`}
+    ${naming(key)}<div class="source-grid">${picker(key,'mic',mics,false)}${picker(key,'app',apps,false)}</div>
+    ${manual?`<div class="test pair">${check}<span class="small">相手の音声は録音開始後に確認できます。</span></div>`:''}
+    ${checking?`<section>${meter('マイクの入力')}</section>`:''}
+    ${manual?'<div class="permissions pair"><span class="ok">マイク：許可済み</span><span class="ok">画面収録：許可済み</span></div>':''}</div>`;
+}
+function eventDetails(row) {
+  const winter=row.id==='meeting';
+  return `<section class="join split"><span class="pair">${glyph('video',21)}${row.provider}</span><button class="pill" data-action="join">会議に参加 ↗</button></section>
+    <section><h2>予定の説明</h2><p>${winter?'駅前朝市の取材を振り返り、冬号の特集ページの構成を決めます。<br>写真の選定、初稿の担当と締め切りも確認しましょう。':'商店街の広報誌に掲載する写真と取材日程を確認します。'}</p></section>
+    <section><h2>関連する録音</h2><button class="pair" data-action="select" data-id="interview"><span class="accent">${glyph('sound',20)}</span>駅前朝市の運営者インタビュー ${glyph('next')}</button></section>`;
+}
+function liveDetails(row) {
+  return `<section class="split"><div class="pair"><span class="badge">${glyph('record')}録音中</span><span class="clock elapsed">${duration(elapsed())}</span></div>${smallButton('pill')}</section>
+    <section class="meters">${meter('自分  ·  '+row.mic)}${meter('相手  ·  '+row.app,52)}</section>
+    <section><h2>リアルタイム文字起こし</h2><div class="lanes">${['相手','自分'].map((who,i)=>`<div class="lane"><div class="small">${icon(i?'mic':'monitor')}<b>${who}</b>${escapeHTML(i?row.mic:row.app)}</div><div data-speech="${i}"></div></div>`).join('')}</div></section>
+    <section>${note(row,true)}<div class="memo-list">${notes(row)}</div><span class="small">ウィンドウを閉じても録音は続きます。</span></section>`;
+}
+function savedDetails(row) {
+  if(row.id==='interview')return `<section class="player pair"><span class="play">${glyph('play',18)}</span><div class="wave"><div><img src="素材/timeline/wave.svg" alt=""><img src="素材/timeline/wave.svg" alt=""></div><div class="split"><small>12:01</small><small>32:18</small></div></div><span class="small">1.0×</span></section>
+    <div class="tabbar"><b>要約</b>文字起こし　 メモ・URL　 チャット</div><section><h2>朝市の成り立ちと来場者の変化</h2><p>地元の農家3軒で始まった駅前朝市は、今では毎週約15軒が出店する規模に。パン屋が加わったことで、子ども連れの来場者も増えました。冬号では、朝市の歩みを写真とともに紹介します。</p></section>
+    <section><h2>話題ごとに聴く</h2><div class="topics"><time>02:14</time>駅前にテーブルを並べた最初の週末<time>11:38</time>出店者が増えて変わった、日曜の朝の風景<time>24:50</time>冬号に掲載する写真と取材の段取り</div></section><section><h2>録音中のメモ</h2><div class="topics"><time>12:01</time>初回の朝市の写真を借りられるか確認する。</div></section>`;
+  if(row.state==='saving')return '<section class="processing">録音を保存しています…</section>';
+  const processing=row.state==='processing';
+  return `<section class="processing"><div class="ok">録音を保存しました</div>${processing?'<div class="split"><b>文字起こし中</b>32%</div><div class="progress"></div><span class="small">ウィンドウを閉じても処理は続きます。</span>':'文字起こしが完了しました。'}</section>${row.notes?.length||row.memo?`<section><h2>録音中のメモ</h2><div class="memo-list">${notes(row)}</div>${row.memo?note(row,true):''}</section>`:''}`;
+}
+function renderMain() {
+  if(main.hidden)return;
+  const row=find(current), manual=current==='manual', event=row?.state==='event';
+  const start=row?.started??row?.at??clock;
+  const end=event?row.until:row?.ended!=null?time(row.ended):row?.id==='interview'?'10:32':null;
+  $('stamp').textContent=`${date}　${time(start)}${end?' – '+end:row?.state==='live'?' 開始':''}`;
+  $('actions').innerHTML=active?(current!==active.id?'<button data-action="showLive">録音を表示</button>':'')+action(busy()?'saving':'stop'):
+    row?.state==='past'?glyph('info',19)+icon('share',19):'';
+  $('create').innerHTML=active?'':action('draft',manual);
+  $('list').innerHTML=timeline(false);
+  const title=manual?'録音の準備':row.title;
+  let subtitle,content,bottom='';
+  if(manual||event) {
+    subtitle=manual?'予定なしの録音です。録音名が空欄の場合は開始日時を使います。':row.id==='meeting'?'45分　·　編集部カレンダー　·　参加者 4人':'60分　·　編集部カレンダー';
+    content=manual?'':eventDetails(row);
+    if(active&&manual){
+      content='<section class="processing">別の録音が進行中です。停止すると、入力した内容で準備を再開できます。</section>';
+    } else if(!active){
+      content+=fullSetup(current);
+      const hint=manual?'<button class="pill" data-action="cancel">キャンセル</button>':'<span class="small">この予定に録音を保存します。会議に参加しても録音は始まりません。</span>';
+      bottom=`<div class="split">${hint}${action('start')}</div>`;
+    }
+  } else if(row.state==='live'){
+    subtitle=row.provider?`${time(row.at)} – ${row.until} の予定　·　${row.provider}`:`予定なし　·　${row.app}`;
+    content=liveDetails(row);
+  } else {
+    subtitle=row.state==='saving'?'保存中…':`録音済み　·　${row.detail}　·　${row.app}`;
+    content=savedDetails(row);
+  }
+  $('content').innerHTML=`<h1>${escapeHTML(title)}</h1><div class="subtitle">${subtitle}</div>${content}`;
+  $('bottom').innerHTML=bottom;
+  tick();
+}
+function showRow(key) {
+  if(key==='manual'&&current!=='manual'){
+    previous={key:current,list:$('list').scrollTop,content:$('content').scrollTop};
+  }
+  if(current!==key){checking=false;$('content').scrollTop=0}
+  current=key; main.classList.remove('browse');renderMain();
+  if(key==='manual'&&!active)$('content').querySelector('input')?.focus({preventScroll:true});
+  $('list').querySelector('.current')?.scrollIntoView({block:'nearest'});
+}
+function showPanel(on) {
+  panel.inert=!on;panel.classList.toggle('open',on);toggle.setAttribute('aria-expanded',String(on));
+  $('hint').hidden=on||!main.hidden||!mini.hidden;
+  $('hintText').textContent=active&&!busy()?'録音中です。上の波形から録音に戻れます。':'上の波形をクリックして開く';
+  if(on){
+    $('toast').textContent='';
+    if(checking){checking=false;renderMain()}
+    renderMenu();
+  }
+}
+function openMain(key) {
+  main.hidden=false;mini.hidden=true;restoreMain=false;showPanel(false);
+  showRow(key||active?.id||selection||latest?.id||current);
+}
+function openMini(fromMenu) {
+  if(!active||busy())return;
+  if(mini.hidden)restoreMain=!fromMenu&&!main.hidden;
+  if(restoreMain)main.hidden=true;
+  mini.hidden=false;showPanel(false);
+  mini.innerHTML=`<div class="split"><div class="lights"><button aria-label="ミニウィンドウを閉じる" data-action="closeMini"></button><i></i><i></i></div><button class="small" data-action="main">${glyph('resize')}メインで開く</button></div><h2>${escapeHTML(active.title)}</h2>
+    <div class="split"><div class="pair"><span class="badge">録音中</span><span class="clock elapsed">${duration(elapsed())}</span></div>${action('stop')}</div>
+    ${sources}<div class="summary"><b>リアルタイム文字起こし</b><p data-speech="0"></p><p data-speech="1"></p></div><div class="memo-list">${notes(active)}</div>${note(active)}`;
+  tick();
+}
+function cancel(fromMenu) {
+  const key=fromMenu?selection:current;
+  if(active||key!=='manual')return;
+  drafts.delete('manual');
+  if(selection==='manual')selection=null;
+  if(current==='manual'){
+    showRow(previous.key);
+    $('list').scrollTop=previous.list;
+    $('content').scrollTop=previous.content;
+    if(!fromMenu)$('create').querySelector('button')?.focus({preventScroll:true});
+  }
+  renderMenu();
+  if(fromMenu)$('menuAction').firstChild.focus({preventScroll:true});
+}
+function start(fromMenu) {
+  const key=fromMenu?selection:current;
+  if(active||!key||key!=='manual'&&find(key)?.state!=='event')return;
+  const input=draft(key), row=find(key)||{id:`take${++take}`,at:clock};
+  if(key==='manual')rows.push(row);
+  Object.assign(row,{state:'live',started:clock,began:performance.now(),title:input.name.trim()||`2026-12-21-${time(clock).replace(':','-')}`,mic:input.mic,app:input.app,memo:'',notes:[]});
+  active=row;latest=row;checking=false;drafts.delete(key);selection=null;
+  if(!fromMenu||current===key){
+    current=row.id;
+    $('content').scrollTop=0;
+  }
+  toggle.classList.add('live');toggle.setAttribute('aria-label','Kikimimi — 録音中');
+  renderMenu();renderMain();tick();
+  if(!fromMenu)$('list').querySelector('.current')?.scrollIntoView({block:'nearest'});
+  (fromMenu?$('agenda'):$('content')).querySelector('.note')?.focus({preventScroll:true});
+}
+function stop() {
+  if(!active||busy())return;
+  const row=active, seconds=Math.max(1,elapsed());
+  row.detail=(seconds>=60?Math.floor(seconds/60)+'分':'')+seconds%60+'秒';
+  clock=row.ended=row.started+seconds;row.state='saving';
+  toggle.classList.remove('live');toggle.setAttribute('aria-label','Kikimimi');
+  if(restoreMain){main.hidden=false;current=row.id;restoreMain=false}
+  mini.hidden=true;mini.replaceChildren();
+  renderMenu();renderMain();
+  if(panel.inert)showPanel(false);
+  setTimeout(()=>{
+    active=null;row.state='processing';
+    renderMenu();renderMain();
+    if(panel.inert&&main.hidden)notify('録音を保存しました');
+    setTimeout(()=>{
+      row.state='past';
+      for(const el of document.querySelectorAll(`.row[data-id="${row.id}"] small`))el.innerHTML=glyph('sound',15)+status(row);
+      if(current===row.id&&!$('content').contains(document.activeElement))renderMain();
+    },5000);
+  },650);
+}
+function tick(){
+  if(!active||busy())return;
+  const seconds=elapsed(),was=time(clock);clock=active.started+seconds;
+  if(time(clock)!==was){
+    for(const marker of document.querySelectorAll('.now')){
+      marker.firstChild.textContent=time(clock);
+      const next=[...marker.parentNode.querySelectorAll('.row')].find(el=>find(el.dataset.id)?.at>clock);
+      marker.parentNode.insertBefore(marker,next?.closest('.item')||next||null);
+    }
+  }
+  for(const el of document.querySelectorAll('.elapsed'))el.textContent=duration(seconds);
+  const speech=active.id==='meeting'?['よろしくお願いします。写真を共有しますね。','冬号の特集から始めましょうか。']:['写真は、今週中にお送りします。','ありがとうございます。お待ちしています。'];
+  for(const el of document.querySelectorAll('[data-speech]')){
+    const i=Number(el.dataset.speech),offset=(active.id==='meeting'?i:1-i)?1:5;
+    if(seconds>=offset&&!el.textContent)el.innerHTML=`<time>${duration(offset)}</time>${speech[i]}`;
+  }
+}
+function editInput(e){
+  const {field,key,note:id}=e.target.dataset;
+  if(field){
+    draft(key)[field]=e.target.value;
+    for(const input of document.querySelectorAll(`[data-key="${key}"][data-field="${field}"]`))if(input!==e.target)input.value=e.target.value;
+    if(field==='mic'&&checking){checking=false;renderMain()}
+  } else if(id){
+    find(id).memo=e.target.value;
+    for(const input of document.querySelectorAll(`[data-note="${id}"]`))if(input!==e.target)input.value=e.target.value;
+  }
+}
+document.addEventListener('input',editInput);
+document.addEventListener('click',e=>{
+  const button=e.target.closest('[data-action]');if(!button)return;
+  const {action:name,id}=button.dataset, inMenu=panel.contains(button);
+  // The menu footer changes action in place. A second click must not start or stop a take.
+  if(['draft','start','stop'].includes(name)){
+    if(e.detail>1||performance.now()-lastPrimaryAction<280)return;
+    lastPrimaryAction=performance.now();
+  }
+  switch(name){
+    case 'draft': if(!active)inMenu?selectMenu('manual'):showRow('manual');break;
+    case 'choose': selectMenu(id);break;
+    case 'cancel': cancel(inMenu);break;
+    case 'select': showRow(id);break;
+    case 'openRow': openMain(id);break;
+    case 'main': openMain();break;
+    case 'browse': main.classList.add('browse');break;
+    case 'check': checking=!checking;renderMain();$('content').querySelector('[data-action="check"]').focus({preventScroll:true});if(checking)$('content').querySelector('.meter').scrollIntoView({block:'nearest'});break;
+    case 'start': start(inMenu);break;
+    case 'stop': stop();break;
+    case 'showLive': showRow(active.id);break;
+    case 'mini': openMini(inMenu);break;
+    case 'join': notify('試作のため会議には接続しません。録音は開始しません。');break;
+    case 'closeMain': main.hidden=true;checking=false;showPanel(false);break;
+    case 'closeMini': mini.hidden=true;showPanel(false);break;
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(e.isComposing)return;
+  if(e.key==='Escape'){
+    if(!panel.inert){showPanel(false);toggle.focus()}
+    else if(!main.hidden&&current==='manual')cancel(false);
+  }
+  if(e.metaKey&&e.key==='n'&&!main.hidden&&panel.inert&&!active){e.preventDefault();showRow('manual')}
+  if(e.key==='Enter'&&e.target.dataset.note){
+    const row=find(e.target.dataset.note);if(!row.memo.trim())return;
+    row.notes.push(row.memo.trim());row.memo='';
+    for(const input of document.querySelectorAll(`[data-note="${row.id}"]`))input.value='';
+    for(const el of document.querySelectorAll('.memo-list'))if(el.parentElement.querySelector(`[data-note="${row.id}"]`))el.innerHTML=notes(row);
+    notify('メモを追加しました');
+  }
+});
+document.addEventListener('pointerdown',e=>{if(!panel.inert&&!panel.contains(e.target)&&!toggle.contains(e.target))showPanel(false)});
+window.addEventListener('blur',()=>{if(checking){checking=false;renderMain()}});
+toggle.innerHTML=glyph('sound',20);
+$('openMain').insertAdjacentHTML('afterbegin',glyph('resize'));
+$('tools').innerHTML=glyph('search',19)+glyph('filter',20);
+for(const calendar of document.querySelectorAll('.calendar')){
+  calendar.innerHTML=`<div class="month">2026年12月<div class="week-nav"><span>今日</span><span>${glyph('back',14)}${glyph('next',14)}</span></div></div><div class="week">${Array.from('月火水木金土日',(d,i)=>`<div>${d}<b>${21+i}</b>${[0,1,3,4].includes(i)?'<i></i>':''}</div>`).join('')}</div>`;
+}
+const opening=setTimeout(()=>showPanel(true),430);
+toggle.onclick=()=>{clearTimeout(opening);showPanel(panel.inert)};
+document.addEventListener('pointerdown',()=>clearTimeout(opening),{once:true});
+setInterval(tick,500);
+</script>
+</body>
+</html>

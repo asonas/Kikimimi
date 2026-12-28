@@ -1,0 +1,313 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/画面/MainWindowView.elyx" as main
+import "docs/design/画面/Sheets.elyx" as sheets
+import "docs/design/画面/SessionDetailView.elyx" as detail
+import "docs/design/画面/SettingsView.elyx" as prefs
+import "docs/design/画面/MiniRecorderView.elyx" as mini
+import "docs/design/画面/MenuView.elyx" as menu
+
+mainWindow = frame {
+  left: 0px,
+  top: 0px,
+  width: 4445px,
+  layout: {stack: {direction: .column, item-gap: 64px}},
+  fill: c.colors.selected,
+  corner-radius: 36px,
+  padding: 80px,
+  children: [heading, windows],
+
+  heading = text : w.title {
+    contents: "01　メインウィンドウ　／　初期設定・予定・録音",
+    font-size: 54
+  }
+
+  windows = frame {
+    layout: {
+      grid: {
+        columns: [1335px, 1335px, 1335px],
+        column-gap: 140px,
+        row-gap: 100px
+      }
+    },
+    children: [
+      permissions,
+      setup,
+      first,
+      upcoming,
+      event,
+      scheduled,
+      records,
+      prepare,
+      live
+    ],
+
+    permissions = frame : main.permissions {}
+
+    setup = frame : main.setup {}
+
+    first = frame : main.firstRecording {}
+
+    upcoming = frame : main.upcomingList {}
+
+    event = frame : main.event {}
+
+    scheduled = frame : main.scheduled {}
+
+    records = frame : main.recordings {}
+
+    prepare = frame : main.prepare {}
+
+    live = frame : main.recording {}
+  }
+}
+
+session = frame {
+  left: 5400px,
+  top: 0px,
+  width: 4445px,
+  layout: {stack: {direction: .column, item-gap: 64px}},
+  fill: c.colors.selected,
+  corner-radius: 36px,
+  padding: 80px,
+  children: [heading, windows],
+
+  heading = text : w.title {
+    contents: "02　録音の詳細　／　文字起こし・要約・チャット",
+    font-size: 54
+  }
+
+  windows = frame {
+    layout: {
+      grid: {
+        columns: [1335px, 1335px, 1335px],
+        column-gap: 140px,
+        row-gap: 100px
+      }
+    },
+    children: [
+      saving,
+      saved,
+      attention,
+      transcript,
+      editing,
+      notes,
+      create,
+      summary,
+      chat,
+      empty,
+      chats
+    ],
+
+    saving = frame : detail.saving {}
+
+    saved = frame : detail.saved {}
+
+    attention = frame : detail.attention {}
+
+    transcript = frame : detail.transcript {}
+
+    editing = frame : detail.editing {}
+
+    notes = frame : detail.notes {}
+
+    create = frame : detail.createSummary {}
+
+    summary = frame : detail.summary {}
+
+    chat = frame : detail.chatTab {}
+
+    empty = frame : detail.emptyChat {}
+
+    chats = frame : detail.chats {}
+  }
+}
+
+compact = frame {
+  left: 0px,
+  top: 3800px,
+  width: 2860px,
+  layout: {stack: {direction: .column, item-gap: 64px}},
+  fill: c.colors.selected,
+  corner-radius: 36px,
+  padding: 80px,
+  children: [heading, first, second],
+
+  heading = text : w.title {
+    contents: "03　ミニ録音　／　録音中のチャット・論点マップ",
+    font-size: 54
+  }
+
+  first = frame {
+    layout: {stack: {item-gap: 140px}},
+    children: [rec, consent, chat],
+
+    rec = frame : mini.mini {}
+
+    consent = frame : mini.consent {}
+
+    chat = frame : mini.liveChat {}
+  }
+
+  second = frame {
+    layout: {stack: {item-gap: 140px}},
+    children: [preview, map],
+
+    preview = frame : mini.miniMap {}
+
+    map = frame : mini.issueMap {}
+  }
+}
+
+menuBar = frame {
+  left: 3440px,
+  top: 3800px,
+  width: 1190px,
+  layout: {stack: {direction: .column, item-gap: 64px}},
+  fill: c.colors.selected,
+  corner-radius: 36px,
+  padding: 60px,
+  children: [heading, windows],
+
+  heading = text : w.title {
+    contents: "04　メニューバー",
+    font-size: 54
+  }
+
+  windows = frame {
+    layout: {
+      grid: {columns: [260px, 260px, 350px], column-gap: 90px, row-gap: 90px}
+    },
+    children: [idle, setup, prompt, preparing, active, saving, progress],
+
+    idle = frame : menu.idle {}
+
+    setup = frame : menu.setup {}
+
+    prompt = frame : menu.eventPrompt {}
+
+    preparing = frame : menu.preparing {}
+
+    active = frame : menu.active {}
+
+    saving = frame : menu.saving {}
+
+    progress = frame : menu.transcribing {}
+  }
+}
+
+settings = frame {
+  left: 0px,
+  top: 6100px,
+  width: 4445px,
+  layout: {stack: {direction: .column, item-gap: 64px}},
+  fill: c.colors.selected,
+  corner-radius: 36px,
+  padding: 80px,
+  children: [heading, windows],
+
+  heading = text : w.title {
+    contents: "05　設定",
+    font-size: 54
+  }
+
+  windows = frame {
+    layout: {
+      grid: {
+        columns: [792px, 792px, 792px, 792px],
+        column-gap: 180px,
+        row-gap: 100px
+      }
+    },
+    children: [
+      recording,
+      transcription,
+      vocabulary,
+      calendar,
+      summary,
+      api,
+      notes
+    ],
+
+    recording = frame : prefs.recording {}
+
+    transcription = frame : prefs.transcription {}
+
+    vocabulary = frame : prefs.vocabulary {}
+
+    calendar = frame : prefs.calendar {}
+
+    summary = frame : prefs.summary {}
+
+    api = frame : prefs.apiKey {}
+
+    notes = frame : prefs.exportPane {}
+  }
+}
+
+dialogs = frame {
+  left: 5400px,
+  top: 5100px,
+  width: 4445px,
+  layout: {stack: {direction: .column, item-gap: 64px}},
+  fill: c.colors.selected,
+  corner-radius: 36px,
+  padding: 80px,
+  children: [heading, windows],
+
+  heading = text : w.title {
+    contents: "06　シートと確認ダイアログ",
+    font-size: 54
+  }
+
+  windows = frame {
+    layout: {
+      grid: {
+        columns: [620px, 620px, 620px, 620px],
+        column-gap: 260px,
+        row-gap: 120px
+      }
+    },
+    children: [
+      info,
+      trash,
+      clear,
+      deleteModel,
+      summary,
+      chat,
+      auto,
+      note,
+      conflict,
+      done,
+      add,
+      edit,
+      removeTerm
+    ],
+
+    info = frame : sheets.info {}
+
+    trash = frame : sheets.trash {}
+
+    clear = frame : sheets.clearChat {}
+
+    deleteModel = frame : sheets.deleteModel {}
+
+    summary = frame : sheets.sendSummary {}
+
+    chat = frame : sheets.sendQuestion {}
+
+    auto = frame : sheets.autoSend {}
+
+    note = frame : sheets.note {}
+
+    conflict = frame : sheets.conflict {}
+
+    done = frame : sheets.done {}
+
+    add = frame : sheets.addTerm {}
+
+    edit = frame : sheets.editTerm {}
+
+    removeTerm = frame : sheets.deleteTerm {}
+  }
+}

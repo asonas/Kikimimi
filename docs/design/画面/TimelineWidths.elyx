@@ -1,0 +1,39 @@
+import "docs/design/画面/TimelineView.elyx" as timeline
+
+narrow = frame : timeline.manualCheck {
+  left: 0px,
+  top: 0px,
+  width: 640px
+}
+
+medium = frame : timeline.manualCheck {
+  left: 880px,
+  top: 0px,
+  width: 800px
+}
+
+wide = frame : timeline.manualCheck {
+  left: 1920px,
+  top: 0px,
+  width: 1100px
+}
+
+live = frame : timeline.manualLive {
+  left: 0px,
+  top: 700px,
+  width: 640px
+}
+
+detail = frame : timeline.recordingDetail {
+  left: 880px,
+  top: 700px,
+  width: 640px,
+  height: 620px
+}
+
+event = frame : timeline.eventDetail {
+  left: 1920px,
+  top: 700px,
+  width: 640px,
+  height: 700px
+}

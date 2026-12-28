@@ -1,0 +1,394 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "App/Assets.xcassets/Ear.imageset/ear.png" as ear
+
+export entry = frame {
+  left: 1650px,
+  width: 272px,
+  layout: {stack: {direction: .column, item-gap: 6px}},
+  corner-radius: 8px,
+  padding: 12px,
+  children: [bar, name, date, status],
+
+  bar = frame {
+    left: 0px,
+    top: 10px,
+    bottom: 10px,
+    width: 3px,
+    display: .none,
+    ignore-stack: .true,
+    fill: c.colors.ink,
+    corner-radius: 2px
+  }
+
+  name = text : w.heading {
+    width: 100%,
+    contents: "駅前朝市の運営者インタビュー",
+    font-size: 17
+  }
+
+  date = text : w.small {
+    contents: "12月21日 10:00　 32:18"
+  }
+
+  status = text : w.small {
+    contents: "要約あり　 履歴あり"
+  }
+}
+
+export window = frame {
+  meta: {code: "App/MainWindowView.swift#MainWindowView"},
+  left: 2022px,
+  top: -43.5px,
+  width: 1335px,
+  height: 880px,
+  layout: {stack: {}},
+  fill: c.colors.surface,
+  corner-radius: 12px,
+  overflow: .clip,
+  children: [nav, list, page],
+
+  nav = frame {
+    width: 180px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 16px}},
+    fill: c.colors.paper,
+    border: {color: c.colors.line, sides: .right},
+    padding: [16px, 8px],
+    children: [lights, brand, events, records, chats, settings],
+
+    lights = frame : w.lights {
+      padding-left: 8px
+    }
+
+    brand = frame {
+      layout: {stack: {align-items: .center, item-gap: 12px}},
+      padding: [20px, 12px],
+      children: [logo, name],
+
+      logo = asset {
+        width: 32px,
+        height: 32px,
+        contents: ear
+      }
+
+      name = text : w.heading {
+        contents: "Kikimimi"
+      }
+    }
+
+    events = frame : w.tab {
+      width: 100%,
+      corner-radius: 8px,
+      padding-top: 12px,
+      padding-left: 12px,
+      padding-bottom: 12px,
+      padding-right: 12px,
+
+      caption {
+        fill[0].color: c.colors.ink,
+        contents: "これからの予定"
+      }
+    }
+
+    records = frame : w.tab {
+      width: 100%,
+      corner-radius: 8px,
+      padding-top: 12px,
+      padding-left: 12px,
+      padding-bottom: 12px,
+      padding-right: 12px,
+      border[0].color: c.colors.ink,
+      border[0].sides: .left,
+      border[0].width: 3px,
+      fill[0].color: c.colors.selected,
+
+      caption {
+        fill[0].color: c.colors.ink,
+        contents: "録音"
+      }
+    }
+
+    chats = frame : w.tab {
+      width: 100%,
+      corner-radius: 8px,
+      padding-top: 12px,
+      padding-left: 12px,
+      padding-bottom: 12px,
+      padding-right: 12px,
+
+      caption {
+        fill[0].color: c.colors.ink,
+        contents: "チャット"
+      }
+    }
+
+    settings = frame : w.row {
+      left: 20px,
+      bottom: 20px,
+      width: 140px,
+      ignore-stack: .true,
+
+      val {
+        fill[0].color: c.colors.secondary,
+        contents: "⌘,"
+      }
+
+      key {
+        contents: "設定…",
+        font-size: 14
+      }
+    }
+  }
+
+  list = frame {
+    width: 304px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 16px}},
+    fill: c.colors.paper,
+    border: {color: c.colors.line, sides: .right},
+    padding: [60px, 16px],
+    children: [head, sub, rows, empty],
+
+    head = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [name, add],
+
+      name = text : w.title {
+        contents: "録音"
+      }
+
+      add = frame : w.primary {
+        label {
+          contents: "新しい録音"
+        }
+      }
+    }
+
+    sub = frame : w.row {
+      width: 100%,
+
+      val {
+        fill[0].color: c.colors.secondary,
+        contents: "3件"
+      }
+
+      key {
+        contents: "これまでの録音",
+        font-size: 18,
+        font-style: "Bold"
+      }
+    }
+
+    rows = frame {
+      width: 100%,
+      layout: {stack: {direction: .column}},
+      children: [a, l, b, m, d, n],
+
+      a = frame : entry {
+        fill[0].color: c.colors.selected,
+
+        bar {
+          display: .visible
+        }
+      }
+
+      l = frame : w.line {
+        width: 100%
+      }
+
+      b = frame : entry {
+        name {
+          contents: "商店街の広報打ち合わせ"
+        }
+
+        date {
+          contents: "12月18日 14:30　 48:04"
+        }
+
+        status {
+          contents: "文字起こし済み"
+        }
+      }
+
+      m = frame : w.line {
+        width: 100%
+      }
+
+      d = frame : entry {
+        name {
+          contents: "冬号の編集会議"
+        }
+
+        date {
+          contents: "12月16日 11:00　 25:40"
+        }
+      }
+
+      n = frame : w.line {
+        width: 100%
+      }
+    }
+
+    empty = text : w.body {
+      display: .none,
+      contents: "録音はまだありません"
+    }
+  }
+
+  page = frame {
+    width: 851px,
+    height: 100%,
+    layout: {stack: {direction: .column, item-gap: 24px}},
+    padding: [60px, 28px, 24px]
+  }
+}
+
+export emptyWindow = frame : window {
+  left: 3457px,
+  top: 1100px,
+
+  list {
+    head {
+      add {
+        display: .none
+      }
+    }
+
+    sub {
+      val {
+        display: .none
+      }
+    }
+
+    rows {
+      display: .none
+    }
+
+    empty {
+      display: .visible
+    }
+  }
+}
+
+export upcoming = frame : window {
+  left: 4892px,
+  top: 2200px,
+
+  list {
+    rows {
+      n {
+        display: .none
+      }
+
+      d {
+        display: .none
+      }
+
+      m {
+        display: .none
+      }
+
+      b {
+        overrides: [insert(prepareNext, after = entry.status)],
+
+        status {
+          display: .none
+        }
+
+        date {
+          contents: "編集部ミーティング",
+          font-size: 14,
+          fill[0].color: c.colors.ink
+        }
+
+        name {
+          contents: "今日  15:00 – 15:30",
+          font-size: 14,
+          font-style: "Medium",
+          fill[0].color: c.colors.secondary
+        }
+      }
+
+      a {
+        overrides: [insert(prepare, after = entry.status)],
+
+        status {
+          display: .none
+        }
+
+        date {
+          contents: "駅前朝市の運営者インタビュー",
+          font-size: 14,
+          fill[0].color: c.colors.ink
+        }
+
+        name {
+          contents: "今日  10:00 – 11:00",
+          font-size: 14,
+          font-style: "Medium",
+          fill[0].color: c.colors.secondary
+        }
+      }
+    }
+
+    sub {
+      val {
+        display: .none
+      }
+
+      key {
+        contents: "これからの予定"
+      }
+    }
+
+    head {
+      display: .none
+    }
+  }
+
+  nav {
+    records {
+      fill[0]: .nil,
+      border[0]: .nil
+    }
+
+    events {
+      border[0].color: c.colors.ink,
+      fill[0].color: c.colors.selected,
+      border[0].width: 3px,
+      border[0].sides: .left
+    }
+  }
+
+  prepare = frame : w.tab {
+    corner-radius: 6px,
+    padding-top: 5px,
+    padding-left: 12px,
+    padding-bottom: 5px,
+    padding-right: 12px,
+    border[0].color: c.colors.control,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      fill[0].color: c.colors.ink,
+      contents: "録音を準備"
+    }
+  }
+
+  prepareNext = frame : w.tab {
+    corner-radius: 6px,
+    padding-top: 5px,
+    padding-left: 12px,
+    padding-bottom: 5px,
+    padding-right: 12px,
+    border[0].color: c.colors.control,
+    fill[0].color: c.colors.surface,
+
+    caption {
+      fill[0].color: c.colors.ink,
+      contents: "録音を準備"
+    }
+  }
+}

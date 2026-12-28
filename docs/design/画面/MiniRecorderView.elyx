@@ -1,0 +1,680 @@
+import "docs/design/部品/WindowControls.elyx" as w
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/部品/RecordingControls.elyx" as ui
+import "docs/design/トークン/timeline.elyx" as p
+import "docs/design/ブロック/RecordingFlow.elyx" as flow
+import "docs/design/素材/monitor.svg" as screenIcon
+import "docs/design/素材/mic.svg" as microphone
+import "docs/design/素材/mini.svg" as expand
+import "docs/design/画面/SessionDetailView.elyx" as sessions
+import "docs/design/ブロック/IssueBoard.elyx" as issues
+import "docs/design/素材/timeline/resize.svg" as restore
+import "docs/design/素材/timeline/spark.svg" as spark
+import "docs/design/素材/chat.svg" as chatIcon
+
+export mini = frame {
+  meta: {code: "App/Main/MiniRecorderView.swift#MiniRecorderView"},
+  left: 0px,
+  top: 0px,
+  width: 420px,
+  height: 680px,
+  layout: {stack: {}},
+  fill: c.colors.surface,
+  corner-radius: 12px,
+  overflow: .clip,
+  children: column,
+
+  column = frame {
+    width: 420px,
+    height: 680px,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    padding: 16px,
+    children: [lights, header, speakers, summary, timeline, memo],
+
+    lights = frame : w.lights {}
+
+    header = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      children: [state, time, open, chat, stop],
+
+      state = frame : ui.recording {}
+
+      time = text : w.heading {
+        contents: "00:12:28",
+        font-features: .tabular-figures
+      }
+
+      open = asset {
+        width: 17px,
+        height: 17px,
+        fill: c.colors.ink,
+        contents: expand
+      }
+
+      chat = text : w.label {
+        contents: "チャット",
+        connections[0].target: consent
+      }
+
+      stop = frame : ui.danger {
+        connections[0].target: sessions.saved
+      }
+    }
+
+    speakers = frame {
+      layout: {stack: {item-gap: 14px}},
+      children: [remote, me],
+
+      remote = frame : ui.ready {
+        label {
+          fill[0].color: c.colors.ink,
+          contents: "相手"
+        }
+
+        mark {
+          dot {
+            shadow[0].drop-shadow.color: c.colors.speakerRemote,
+            fill[0].color: c.colors.speakerRemote,
+            shadow[0].drop-shadow.offset: [0px, 0px],
+            shadow[0].drop-shadow.blur-radius: 6px
+          }
+        }
+      }
+
+      me = frame : ui.ready {
+        label {
+          fill[0].color: c.colors.ink,
+          contents: "自分"
+        }
+
+        mark {
+          dot {
+            fill[0].color: c.colors.speakerMe
+          }
+        }
+      }
+    }
+
+    summary = frame {
+      width: 100%,
+      height: 272px,
+      layout: {stack: {direction: .column, item-gap: 8px}},
+      fill: c.colors.paper,
+      corner-radius: 8px,
+      padding: 12px,
+      children: [title, modes, outline],
+
+      title = frame : w.row {
+        width: 100%,
+
+        val {
+          fill[0].color: c.colors.secondary,
+          contents: "10:12",
+          font-size: 13
+        }
+
+        key {
+          contents: "⌄  ここまでの要点",
+          font-size: 14
+        }
+      }
+
+      modes = frame {
+        width: 100%,
+        layout: {stack: {align-items: .center}},
+        children: [bullets, map, large],
+
+        bullets = frame : w.tab {
+          corner-radius: 6px,
+          padding-top: 4px,
+          padding-left: 12px,
+          padding-bottom: 4px,
+          padding-right: 12px,
+          border[0].color: c.colors.line,
+          fill[0].color: c.colors.surface,
+
+          caption {
+            fill[0].color: c.colors.ink,
+            contents: "箇条書き",
+            font-size: 13
+          }
+        }
+
+        map = frame : w.tab {
+          corner-radius: 6px,
+          padding-top: 4px,
+          padding-left: 12px,
+          padding-bottom: 4px,
+          padding-right: 12px,
+          connections[0].target: miniMap,
+
+          caption {
+            contents: "論点マップ",
+            font-size: 13
+          }
+        }
+
+        large = text : w.heading {
+          top: 0px,
+          right: 4px,
+          ignore-stack: .true,
+          contents: "↗",
+          connections[0].target: issueMap
+        }
+      }
+
+      outline = text : w.label {
+        width: 100%,
+        contents: "朝市の始まり\n・駅前で週末に開催。最初は農家3軒のみ。\n・現在は約15軒が出店。\n\n来場者の変化\n・パン屋が加わり、子ども連れも増えた。\n・日曜の朝が特ににぎわう。",
+        subrange[0].font-style: "Bold",
+        subrange[0].range: [0, 6]
+      }
+    }
+
+    timeline = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 6px}},
+      children: [a, b, d, e],
+
+      a = text : w.small {
+        contents: "00:12:08　相手",
+        fill[0].color: c.colors.speakerRemote
+      }
+
+      b = text : w.label {
+        width: 100%,
+        contents: "パン屋さんが出るようになって、子ども連れの方も増えました。"
+      }
+
+      d = text : w.small {
+        contents: "00:12:17　自分",
+        fill[0].color: c.colors.speakerMe
+      }
+
+      e = text : w.label {
+        width: 100%,
+        contents: "家族で来られるんですね。特に人が集まるのはいつですか？"
+      }
+    }
+
+    memo = frame : w.field {
+      left: 16px,
+      bottom: 16px,
+      width: 388px,
+      ignore-stack: .true,
+
+      value {
+        fill[0].color: c.colors.control,
+        contents: "URLかメモを入力してReturn"
+      }
+    }
+  }
+}
+
+export consent = frame : mini {
+  left: 620px,
+  top: 0px,
+  width: 840px,
+  overrides: [insert(side, after = mini.column)],
+
+  column {
+    header {
+      chat {
+        connections[0].target: mini
+      }
+    }
+  }
+
+  side = frame {
+    meta: {code: "App/Chat/LiveChatColumn.swift#LiveChatColumn"},
+    width: 420px,
+    height: 680px,
+    layout: {stack: {direction: .column, item-gap: 20px}},
+    border: {color: c.colors.line, sides: .left},
+    padding: [40px, 16px, 16px],
+    children: [head, ask],
+
+    head = frame : w.row {
+      width: 100%,
+
+      key {
+        contents: "チャット　 Claude Code · Sonnet",
+        font-size: 14
+      }
+
+      val {
+        contents: "×"
+      }
+    }
+
+    ask = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      fill: c.colors.paper,
+      corner-radius: 8px,
+      padding: 16px,
+      children: [title, notice, help, agree],
+
+      title = text : w.heading {
+        contents: "チャットを使う前に"
+      }
+
+      notice = text : w.body {
+        width: 100%,
+        contents: "入力のたびに、この録音の文字起こし、メモと質問をClaude Code経由でAnthropicへ送ります。"
+      }
+
+      help = text : w.small {
+        width: 100%,
+        contents: "メモとURLは、左の入力欄から今まで通り残せます。"
+      }
+
+      agree = frame : w.primary {
+        connections[0].target: liveChat,
+
+        label {
+          contents: "同意して使う"
+        }
+      }
+    }
+  }
+}
+
+export liveChat = frame : consent {
+  left: 1660px,
+  top: 0px,
+
+  side {
+    overrides: [
+      insert(question, after = consent.side.ask),
+      insert(answer, after = question),
+      insert(source, after = answer),
+      insert(composer, after = source)
+    ],
+
+    ask {
+      display: .none
+    }
+  }
+
+  column {
+    header {
+      chat {
+        connections[0].target: mini
+      }
+    }
+
+    memo {
+      display: .none
+    }
+  }
+
+  question = frame : w.tab {
+    width: 100%,
+    corner-radius: 10px,
+    fill[0].color: c.colors.paper,
+
+    caption {
+      fill[0].color: c.colors.ink,
+      contents: "00:12:20　出店数は何倍になった？"
+    }
+  }
+
+  answer = text : w.body {
+    width: 100%,
+    contents: "当初の3軒から約15軒へ、約5倍に増えました。"
+  }
+
+  source = text : w.small {
+    contents: "00:12:20 までの会話から"
+  }
+
+  composer = frame : w.field {
+    left: 16px,
+    bottom: 16px,
+    width: 388px,
+    ignore-stack: .true,
+
+    value {
+      fill[0].color: c.colors.control,
+      contents: "メモ、URL、質問を入力してReturn",
+      font-size: 14
+    }
+  }
+}
+
+export miniMap = frame : mini {
+  left: 0px,
+  top: 880px,
+
+  column {
+    summary {
+      overrides: [
+        insert(flow, after = mini.column.summary.outline),
+        insert(now, after = flow),
+        insert(openCount, after = now)
+      ],
+
+      modes {
+        map {
+          border[0].color: c.colors.line,
+          fill[0].color: c.colors.surface,
+          connections[0]: .nil
+        }
+
+        bullets {
+          fill[0]: .nil,
+          border[0]: .nil,
+          connections[0].target: mini
+        }
+      }
+
+      height: 302px,
+
+      outline {
+        display: .none
+      }
+    }
+  }
+
+  flow = frame : issues.flow {}
+
+  now = frame : issues.current {
+    width: 100%
+  }
+
+  openCount = text : w.small {
+    contents: "ほかの話題の未決 1件",
+    fill[0].color: c.colors.danger
+  }
+}
+
+export issueMap = frame {
+  meta: {code: "App/Main/LiveIssueMapWindow.swift#LiveIssueMapWindow"},
+  left: 620px,
+  top: 880px,
+  width: 968px,
+  height: 700px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  fill: c.colors.surface,
+  corner-radius: 12px,
+  padding: 16px,
+  children: [lights, head, flow, topics],
+
+  lights = frame : w.lights {}
+
+  head = frame : w.row {
+    width: 100%,
+
+    val {
+      fill[0].color: c.colors.secondary,
+      contents: "10:12"
+    }
+
+    key {
+      contents: "論点マップ",
+      font-size: 18,
+      font-style: "Bold"
+    }
+  }
+
+  flow = frame : issues.flow {}
+
+  topics = frame {
+    meta: {code: "App/Main/IssueBoardView.swift#IssueBoardView"},
+    layout: {stack: {item-gap: 12px}},
+    children: [one, two, three],
+
+    one = frame : issues.topic {}
+
+    two = frame : issues.topic {
+      item {
+        display: .none
+      }
+
+      title {
+        contents: "出店数"
+      }
+
+      summary {
+        contents: "毎週15軒ほどが出店し、農家のほかにパン屋も加わった。"
+      }
+
+      points {
+        contents: "発言 2件"
+      }
+    }
+
+    three = frame : issues.current {}
+  }
+}
+
+export floating = frame {
+  meta: {code: "App/Main/MiniRecorderView.swift#MiniRecorderView"},
+  left: 1820px,
+  top: 880px,
+  width: 340px,
+  min-width: 304px,
+  layout: {stack: {direction: .column, item-gap: 10px}},
+  fill: .white,
+  border: {color: rgb(80.7843%, 83.1373%, 86.6667%), position: .outside},
+  shadow: {
+    drop-shadow: {
+      color: rgb(9.4118%, 13.7255%, 22.3529%, 16.0784%),
+      offset: point(0px, 8px),
+      blur-radius: 24px
+    }
+  },
+  corner-radius: 13px,
+  padding: [10px, 12px, 12px],
+  children: [titlebar, controls, feed, note],
+
+  titlebar = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    children: [lights, title, open],
+
+    lights = frame : w.lights {
+      layout.stack.item-gap: 6px
+    }
+
+    title = text {
+      width: 100%,
+      fill: p.palette.ink,
+      contents: "冬号の取材メモ",
+      font-size: 14,
+      font-style: "Bold"
+    }
+
+    open = asset {
+      meta: {accessibilityLabel: "メインで開く"},
+      width: 18px,
+      height: 18px,
+      fill: p.palette.secondary,
+      contents: restore
+    }
+  }
+
+  controls = frame {
+    width: 100%,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [clock, actions],
+
+    clock = frame {
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [state, time],
+
+      state = frame : ui.recording {
+        padding-top: 0px,
+        padding-left: 0px,
+        padding-bottom: 0px,
+        padding-right: 0px,
+
+        label {
+          display: .none
+        }
+      }
+
+      time = text {
+        fill: p.palette.ink,
+        contents: "00:00:08",
+        font-size: 22,
+        font-style: "Bold",
+        font-features: .tabular-figures
+      }
+    }
+
+    actions = frame {
+      layout: {stack: {align-items: .center, item-gap: 14px}},
+      children: [summary, chat, stop],
+
+      summary = asset {
+        meta: {accessibilityLabel: "ここまでの要点"},
+        width: 18px,
+        height: 18px,
+        fill: p.palette.secondary,
+        contents: spark,
+        connections: {target: mini}
+      }
+
+      chat = asset {
+        meta: {accessibilityLabel: "チャット"},
+        width: 19px,
+        height: 19px,
+        fill: p.palette.secondary,
+        contents: chatIcon,
+        connections: {target: consent}
+      }
+
+      stop = frame : flow.stop {
+        height: 30px,
+        padding-top: 0px,
+        padding-left: 10px,
+        padding-bottom: 0px,
+        padding-right: 10px,
+
+        label {
+          contents: "停止",
+          font-size: 13
+        }
+      }
+    }
+  }
+
+  feed = frame {
+    width: 100%,
+    max-height: 192px,
+    layout: {stack: {direction: .column, item-gap: 7px}},
+    fill: p.palette.panel,
+    corner-radius: 8px,
+    overflow: .scroll,
+    padding: 10px,
+    children: [first, firstWords, line, second, secondWords]
+  }
+
+  note = frame : w.field {
+    width: 100%,
+    corner-radius: 6px,
+    padding-top: 6px,
+    padding-left: 9px,
+    padding-bottom: 6px,
+    padding-right: 9px,
+    border[0].color: p.palette.fieldEdge,
+    overrides: [insert(enter, after = w.field.value)],
+
+    value {
+      contents: "メモやURLを入力",
+      font-size: 13,
+      line-height: 1.5,
+      fill[0].color: p.palette.secondary
+    }
+  }
+
+  first = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 6px}},
+    children: [displayIcon, remote, stamp],
+
+    displayIcon = asset {
+      width: 16px,
+      height: 16px,
+      fill: p.palette.blue,
+      contents: screenIcon
+    }
+
+    remote = frame : flow.signal {
+      label {
+        fill[0].color: p.palette.ink,
+        contents: "相手",
+        font-size: 13
+      }
+    }
+
+    stamp = text {
+      width: 100%,
+      fill: p.palette.secondary,
+      contents: "00:00:01",
+      font-size: 12,
+      font-features: .tabular-figures,
+      align: .right
+    }
+  }
+
+  firstWords = text {
+    width: 100%,
+    fill: p.palette.ink,
+    contents: "朝市の写真は、今週中にお送りします。",
+    font-size: 14,
+    line-height: 1.45
+  }
+
+  line = frame : w.line {
+    width: 100%,
+    fill[0].color: p.palette.line
+  }
+
+  second = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 6px}},
+    children: [micIcon, me, stampMe],
+
+    micIcon = asset {
+      width: 16px,
+      height: 16px,
+      fill: p.palette.blue,
+      contents: microphone
+    }
+
+    me = frame : flow.signal {
+      label {
+        fill[0].color: p.palette.ink,
+        contents: "自分",
+        font-size: 13
+      }
+    }
+
+    stampMe = text {
+      width: 100%,
+      fill: p.palette.secondary,
+      contents: "00:00:05",
+      font-size: 12,
+      font-features: .tabular-figures,
+      align: .right
+    }
+  }
+
+  secondWords = text {
+    width: 100%,
+    fill: p.palette.ink,
+    contents: "ありがとうございます。お待ちしています。",
+    font-size: 14,
+    line-height: 1.45
+  }
+
+  enter = text {
+    fill: p.palette.secondary,
+    contents: "↵",
+    font-size: 15
+  }
+}

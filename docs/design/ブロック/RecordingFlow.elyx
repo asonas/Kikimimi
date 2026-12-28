@@ -1,0 +1,576 @@
+import "docs/design/ブロック/Timeline.elyx" as t
+import "docs/design/部品/WindowControls.elyx" as WindowControls
+import "docs/design/部品/RecordingControls.elyx" as ui
+import "docs/design/トークン/timeline.elyx" as timeline
+import "docs/design/素材/monitor.svg" as monitor
+import "docs/design/素材/mic.svg" as mic
+import "docs/design/ブロック/LiveTranscriptPane.elyx" as transcript
+import "docs/design/素材/stop.svg" as stopGlyph
+import "docs/design/素材/mini.svg" as pipGlyph
+
+export inputs = frame {
+  meta: {code: "App/Main/PrepareRecordingView.swift#RecordingInputControls"},
+  left: 0px,
+  top: 0px,
+  width: 600px,
+  layout: {stack: {item-gap: 12px, wrap: .true, line-gap: 8px}},
+  children: [micColumn, appColumn],
+
+  local = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: rgb(97.2549%, 98.0392%, 99.2157%),
+    border: timeline.palette.fieldEdge,
+    corner-radius: 7px,
+    padding: [6px, 32px, 6px, 10px],
+    children: [glyph, device, arrow],
+
+    glyph = asset {
+      width: 20px,
+      height: 20px,
+      fill: timeline.palette.blue,
+      contents: mic
+    }
+
+    device = text : WindowControls.label {
+      width: 100%,
+      contents: "MacBook Proのマイク",
+      fill[0].color: timeline.palette.ink
+    }
+
+    arrow = text : WindowControls.label {
+      top: 4px,
+      right: 12px,
+      ignore-stack: .true,
+      contents: "⌄",
+      font-style: "Bold",
+      fill[0].color: timeline.palette.ink
+    }
+  }
+
+  remote = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: 12px}},
+    fill: rgb(97.2549%, 98.0392%, 99.2157%),
+    border: timeline.palette.fieldEdge,
+    corner-radius: 7px,
+    padding: [6px, 32px, 6px, 10px],
+    children: [glyph, device, arrow],
+
+    glyph = asset {
+      width: 20px,
+      height: 20px,
+      fill: timeline.palette.blue,
+      contents: monitor
+    }
+
+    device = text : WindowControls.label {
+      width: 100%,
+      contents: "Google Chrome",
+      fill[0].color: timeline.palette.ink
+    }
+
+    arrow = text : WindowControls.label {
+      top: 4px,
+      right: 12px,
+      ignore-stack: .true,
+      contents: "⌄",
+      font-style: "Bold",
+      fill[0].color: timeline.palette.ink
+    }
+  }
+
+  micColumn = frame {
+    width: 100%,
+    min-width: 234px,
+    layout: {stack: {direction: .column, item-gap: 5px}},
+    children: [caption, local],
+
+    caption = text : WindowControls.label {
+      display: .none,
+      contents: "自分のマイク",
+      font-style: "Bold",
+      fill[0].color: timeline.palette.ink
+    }
+  }
+
+  appColumn = frame {
+    width: 100%,
+    min-width: 234px,
+    layout: {stack: {direction: .column, item-gap: 5px}},
+    children: [captionApp, remote],
+
+    captionApp = text : WindowControls.label {
+      display: .none,
+      contents: "相手の音声を録音するアプリ",
+      font-style: "Bold",
+      fill[0].color: timeline.palette.ink
+    }
+  }
+}
+
+export controls = frame {
+  meta: {code: "App/MenuView.swift#MenuLive"},
+  left: 960px,
+  top: 0px,
+  width: 308px,
+  layout: {stack: {direction: .column, item-gap: 8px}},
+  fill: timeline.menu.surface,
+  padding: [10px, 8px],
+  children: [head, field],
+
+  status = text {
+    fill: timeline.menu.ink,
+    subrange: [
+      {range: [0, 1], fill: rgb(13.3333%, 51.7647%, 36.4706%)},
+      {range: [9, 10], fill: rgb(13.3333%, 51.7647%, 36.4706%)}
+    ],
+    contents: "● 相手の音声　　● 自分の音声",
+    font-size: 13
+  }
+
+  field = frame : WindowControls.field {
+    meta: {code: "App/Main/SessionNoteField.swift#SessionNoteField"},
+    width: 100%,
+    padding-top: 6px,
+    padding-left: 8px,
+    padding-bottom: 6px,
+    padding-right: 8px,
+    border[0].color: rgb(80.3922%, 78.4314%, 86.6667%),
+    fill[0].color: .white,
+
+    value {
+      fill[0].color: timeline.menu.secondary,
+      contents: "メモやURLを入力",
+      font-size: 14
+    }
+  }
+
+  pip = asset {
+    width: 16px,
+    height: 16px,
+    fill: timeline.menu.accent,
+    contents: pipGlyph
+  }
+
+  head = frame {
+    width: 100%,
+    height: 27px,
+    layout: {stack: {justify-content: .space-between, align-items: .center}},
+    children: [status, mini],
+
+    mini = frame {
+      layout: {stack: {align-items: .center, item-gap: 5px}},
+      children: [pip, label],
+
+      label = text : WindowControls.small {
+        contents: "小さく表示",
+        font-size: 12,
+        fill[0].color: timeline.menu.accent
+      }
+    }
+  }
+}
+
+export stop = frame : t.newRecording {
+  meta: {code: "App/MainWindowView.swift#MainWindowView"},
+  left: 960px,
+  top: 240px,
+  fill[0].color: timeline.menu.stop,
+
+  glyph {
+    width: 14px,
+    height: 14px,
+    contents: stopGlyph
+  }
+
+  label {
+    contents: "録音を停止"
+  }
+}
+
+export liveEntry = frame : t.entry {
+  left: 960px,
+  top: 390px,
+  fill[0].color: timeline.menu.live,
+
+  detail {
+    metaLine {
+      desc {
+        fill[0].color: timeline.menu.record,
+        contents: "録音中  ·  00:00:08"
+      }
+    }
+
+    title {
+      contents: "冬号の取材メモ"
+    }
+  }
+
+  time {
+    contents: "13:28"
+  }
+}
+
+export capture = frame {
+  meta: {code: "App/Main/RecordingSessionView.swift#RecordingSessionView"},
+  left: 0px,
+  top: 180px,
+  width: 600px,
+  layout: {stack: {direction: .column, item-gap: 10px}},
+  fill: .white,
+  children: [timer, live, memo],
+
+  timer = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        justify-content: .space-between,
+        align-items: .center,
+        wrap: .true,
+        line-gap: 4px
+      }
+    },
+    children: [timerGroup, mini],
+
+    timerGroup = frame {
+      layout: {stack: {align-items: .center, item-gap: 6px}},
+      children: [state, elapsed],
+
+      state = frame : ui.recording {
+        corner-radius: 16px,
+        padding-top: 3px,
+        padding-left: 8px,
+        padding-bottom: 3px,
+        padding-right: 8px,
+        fill[0].color: rgb(99.2157%, 92.549%, 90.9804%)
+      }
+
+      elapsed = text {
+        fill: timeline.palette.ink,
+        contents: "00:00:08",
+        font-size: 25,
+        font-style: "Bold",
+        font-features: .tabular-figures
+      }
+    }
+
+    mini = frame : t.newDraft {
+      glyph {
+        contents: pipGlyph
+      }
+
+      label {
+        contents: "小さく表示"
+      }
+    }
+  }
+
+  live = frame : transcript.pane {
+    width: 100%,
+    layout.stack.item-gap: 6px,
+
+    lanes {
+      me {
+        fill[0].color: timeline.palette.panel,
+        height: .auto,
+        min-width: 292px,
+        min-height: 112px,
+
+        f {
+          display: .none
+        }
+
+        e {
+          display: .none
+        }
+
+        d {
+          display: .none
+        }
+
+        b {
+          display: .none
+        }
+
+        layout.stack.item-gap: 8px,
+        corner-radius: 8px,
+
+        a {
+          words {
+            contents: "冬号の特集から始めましょうか。"
+          }
+
+          time {
+            contents: "00:00:01"
+          }
+        }
+
+        padding-top: 10px,
+        padding-left: 10px,
+        padding-bottom: 10px,
+        padding-right: 10px,
+
+        input {
+          overrides: [
+            insert(localSignal, after = transcript.audio.source.device)
+          ],
+
+          device {
+            width: 100%
+          }
+
+          layout.stack.item-gap: 6px,
+
+          who {
+            font-size: 15
+          }
+
+          padding-right: 70px,
+
+          lamp {
+            glow {
+              left: 2px,
+              top: 2px,
+              width: 20px,
+              height: 20px
+            }
+
+            width: 24px,
+            height: 24px
+          }
+        }
+      }
+
+      layout: {stack: {item-gap: 10px, wrap: .true, line-gap: 8px}},
+
+      remote {
+        fill[0].color: timeline.palette.panel,
+        height: .auto,
+        min-width: 292px,
+        min-height: 112px,
+
+        f {
+          display: .none
+        }
+
+        e {
+          display: .none
+        }
+
+        d {
+          display: .none
+        }
+
+        b {
+          display: .none
+        }
+
+        layout.stack.item-gap: 8px,
+        corner-radius: 8px,
+
+        a {
+          words {
+            contents: "よろしくお願いします。写真を共有しますね。"
+          }
+
+          time {
+            contents: "00:00:06"
+          }
+        }
+
+        padding-top: 10px,
+        padding-left: 10px,
+        padding-bottom: 10px,
+        padding-right: 10px,
+
+        input {
+          overrides: [
+            insert(remoteSignal, after = transcript.audio.source.device)
+          ],
+
+          device {
+            width: 100%,
+            contents: "Google Chrome"
+          }
+
+          layout.stack.item-gap: 6px,
+
+          who {
+            font-size: 15
+          }
+
+          padding-right: 70px,
+
+          lamp {
+            glow {
+              left: 2px,
+              top: 2px,
+              width: 20px,
+              height: 20px
+            }
+
+            width: 24px,
+            height: 24px
+          }
+        }
+      }
+    }
+
+    header {
+      label {
+        font-size: 17,
+        fill[0].color: timeline.palette.ink
+      }
+    }
+  }
+
+  memo = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 6px}},
+    children: [input, help],
+
+    input = frame : WindowControls.field {
+      meta: {code: "App/Main/SessionNoteField.swift#SessionNoteField"},
+      width: 100%,
+      corner-radius: 7px,
+      padding-top: 5px,
+      padding-left: 10px,
+      padding-bottom: 5px,
+      padding-right: 10px,
+      border[0].color: timeline.palette.fieldEdge,
+
+      value {
+        width: 100%,
+        contents: "メモやURLを入力してReturnで保存",
+        font-size: 14,
+        fill[0].color: timeline.palette.secondary
+      }
+    }
+
+    help = text : WindowControls.small {
+      contents: "ウィンドウを閉じても録音は続きます。",
+      fill[0].color: timeline.palette.secondary
+    }
+  }
+
+  localSignal = frame : signal {
+    top: 2px,
+    right: 0px,
+    ignore-stack: .true,
+
+    label {
+      contents: "入力あり"
+    }
+  }
+
+  remoteSignal = frame : signal {
+    top: 2px,
+    right: 0px,
+    ignore-stack: .true,
+
+    label {
+      contents: "入力あり"
+    }
+  }
+}
+
+export processing = frame {
+  left: 0px,
+  top: 930px,
+  width: 600px,
+  layout: {stack: {direction: .column, item-gap: 12px}},
+  fill: timeline.palette.panel,
+  corner-radius: 8px,
+  padding: 16px,
+  children: [saved, line, progress, track, hint],
+
+  saved = frame : ui.ready {
+    label {
+      contents: "録音を保存しました"
+    }
+  }
+
+  line = frame : WindowControls.line {
+    width: 100%,
+    fill[0].color: timeline.palette.line
+  }
+
+  progress = frame : WindowControls.row {
+    width: 100%,
+
+    val {
+      contents: "32%",
+      font-size: 16,
+      font-style: "Bold",
+      fill[0].color: timeline.palette.blue
+    }
+
+    key {
+      contents: "文字起こし中",
+      font-size: 18,
+      font-style: "Bold",
+      fill[0].color: timeline.palette.ink
+    }
+  }
+
+  track = frame {
+    width: 100%,
+    height: 5px,
+    fill: rgb(87.0588%, 87.0588%, 89.8039%),
+    corner-radius: 3px,
+    children: amount,
+
+    amount = frame {
+      left: 0px,
+      top: 0px,
+      width: 32%,
+      height: 5px,
+      fill: timeline.palette.blue,
+      corner-radius: 3px
+    }
+  }
+
+  hint = text : WindowControls.small {
+    width: 100%,
+    contents: "ウィンドウを閉じても処理は続きます。",
+    fill[0].color: timeline.palette.secondary
+  }
+}
+
+export micCheck = frame : t.newDraft {
+  meta: {code: "App/Main/PrepareRecordingView.swift#MicrophonePreview"},
+  left: 960px,
+  top: 540px,
+
+  glyph {
+    width: 16px,
+    height: 16px,
+    contents: mic
+  }
+
+  label {
+    contents: "マイクの入力を確認"
+  }
+}
+
+export signal = frame : ui.ready {
+  left: 960px,
+  top: 640px,
+  layout.stack.item-gap: 4px,
+
+  label {
+    contents: "音声を検出",
+    font-size: 12,
+    font-style: "Bold",
+    fill[0].color: timeline.palette.positive
+  }
+
+  mark {
+    dot {
+      fill[0].color: rgb(7.451%, 51.3726%, 32.9412%),
+      width: 8px,
+      height: 8px
+    }
+  }
+}

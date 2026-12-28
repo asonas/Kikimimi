@@ -1,0 +1,242 @@
+import "docs/design/トークン/colors.elyx" as c
+import "docs/design/トークン/typography.elyx" as t
+import "docs/design/部品/RecordingControls.elyx" as ui
+import "docs/design/部品/AudioInput.elyx" as audio
+import "docs/design/ブロック/LiveTranscriptPane.elyx" as transcript
+import "docs/design/素材/stop.svg" as stopGlyph
+import "docs/design/素材/mini.svg" as miniGlyph
+
+export bothLive = frame {
+  meta: {code: "App/SessionDetailView.swift#SessionDetailView"},
+  left: 0px,
+  top: 0px,
+  width: 851px,
+  layout: {stack: {direction: .column, item-gap: 24px}},
+  fill: c.colors.surface,
+  padding: [24px, 28px],
+  children: [header, session],
+
+  header = frame {
+    width: 100%,
+    layout: {
+      stack: {
+        justify-content: .space-between,
+        align-items: .center,
+        item-gap: 4px
+      }
+    },
+    children: [title, date],
+
+    title = text {
+      fill: c.colors.ink,
+      contents: "駅前朝市の運営者インタビュー",
+      font-size: t.fontSize.title,
+      font-style: t.fontStyle.title,
+      line-height: t.lineRatio.title
+    }
+
+    date = text {
+      fill: c.colors.secondary,
+      contents: "2026年12月21日",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small,
+      font-features: .tabular-figures
+    }
+  }
+
+  session = frame {
+    meta: {code: "App/Main/RecordingSessionView.swift#RecordingSessionView"},
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 24px}},
+    children: [controls, live, memo, divider, hint],
+
+    controls = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      border: {color: c.colors.line, sides: .bottom},
+      padding: [0px, 0px, 20px],
+      children: [elapsed, actions],
+
+      elapsed = frame {
+        layout: {stack: {align-items: .center, item-gap: 14px}},
+        children: [status, time],
+
+        status = frame : ui.recording {
+          corner-radius: 16px,
+          padding-top: 5px,
+          padding-left: 12px,
+          padding-bottom: 5px,
+          padding-right: 12px,
+          fill[0].color: c.colors.dangerBg,
+
+          mark {
+            dot {
+              shadow[0].drop-shadow.color: c.colors.meterRed,
+              shadow[0].drop-shadow.offset: [0px, 0px],
+              shadow[0].drop-shadow.blur-radius: 5px,
+              shadow[0].drop-shadow.spread: 2px
+            }
+          }
+        }
+
+        time = text {
+          fill: c.colors.ink,
+          contents: "00:12:28",
+          font-size: 34,
+          font-style: t.fontStyle.label,
+          line-height: t.lineRatio.time,
+          font-features: .tabular-figures
+        }
+      }
+
+      actions = frame {
+        layout: {stack: {item-gap: 12px}},
+        children: [mini, stopButton],
+
+        mini = frame : ui.secondary {
+          border[0].color: c.colors.line,
+          layout.stack.item-gap: 8px,
+          overrides: [insert(glyph, after = .nil)]
+        }
+
+        stopButton = frame : ui.danger {
+          layout.stack.item-gap: 6px,
+          overrides: [insert(stopMark, after = .nil)]
+        }
+      }
+    }
+
+    live = frame : transcript.pane {
+      width: 100%
+    }
+
+    field = frame {
+      meta: {code: "App/Main/SessionNoteField.swift#SessionNoteField"},
+      width: 100%,
+      height: 44px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      fill: c.colors.surface,
+      border: c.colors.line,
+      corner-radius: 8px,
+      padding: [0px, 12px],
+      children: [placeholder, shortcut],
+
+      placeholder = text {
+        fill: c.colors.control,
+        contents: "メモやURLを入力",
+        font-size: t.fontSize.label
+      }
+    }
+
+    notes = frame {
+      meta: {code: "App/Main/SessionNoteField.swift#RecordingNotesList"},
+      width: 100%,
+      max-height: 180px,
+      layout: {stack: {item-gap: 12px}},
+      children: [stamp, content],
+
+      stamp = frame {
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: time,
+
+        time = text {
+          fill: c.colors.secondary,
+          contents: "00:12:01",
+          font-size: t.fontSize.small,
+          line-height: t.lineRatio.small,
+          font-features: .tabular-figures
+        }
+      }
+
+      content = text {
+        fill: c.colors.ink,
+        contents: "出店数は当初の3軒から約15軒に。初回の写真を借りられるか確認する。",
+        font-size: t.fontSize.label,
+        line-height: t.lineRatio.small
+      }
+    }
+
+    divider = frame {
+      width: 100%,
+      height: 1px,
+      fill: c.colors.line
+    }
+
+    hint = text {
+      fill: c.colors.secondary,
+      contents: "ウィンドウを閉じても録音は続きます",
+      font-size: t.fontSize.small,
+      line-height: t.lineRatio.small
+    }
+  }
+
+  glyph = asset {
+    width: 17px,
+    height: 17px,
+    fill: c.colors.ink,
+    contents: miniGlyph
+  }
+
+  stopMark = asset {
+    width: 16px,
+    height: 16px,
+    fill: .white,
+    contents: stopGlyph
+  }
+
+  memo = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [heading, session.field, session.notes],
+
+    heading = text {
+      fill: c.colors.ink,
+      contents: "メモ",
+      font-size: t.fontSize.heading,
+      font-style: t.fontStyle.heading,
+      line-height: t.lineRatio.heading
+    }
+  }
+
+  shortcut = text {
+    fill: c.colors.secondary,
+    contents: "Return で追加",
+    font-size: t.fontSize.small
+  }
+}
+
+remoteFailed = frame : bothLive {
+  left: 1030px,
+  top: 0px,
+
+  session {
+    overrides: [insert(alert, after = bothLive.session.controls)],
+
+    hint {
+      display: .none
+    }
+
+    divider {
+      display: .none
+    }
+
+    live {
+      lanes {
+        remote {
+          @with-variant(audio.interrupted)
+          input {}
+        }
+      }
+    }
+  }
+
+  alert = frame : ui.warning {
+    width: 100%,
+
+    copyBlock {
+      title {
+        contents: "相手の音声が途切れました。自分の録音は続いています。"
+      }
+    }
+  }
+}
