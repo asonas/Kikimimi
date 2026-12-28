@@ -415,13 +415,7 @@ export eventDetail = frame : t.window {
 
     footer = frame {
       width: 100%,
-      layout: {
-        stack: {
-          justify-content: .space-between,
-          align-items: .center,
-          item-gap: 10px
-        }
-      },
+      layout: {stack: {align-items: .center, item-gap: 10px}},
       children: [hint, start],
 
       hint = text : w.small {
