@@ -792,6 +792,13 @@ public actor SessionStore {
         try atomicWrite(markdown, ref.folder.transcript)
     }
 
+    /// Used from the next transcription onward; 0 means automatic detection.
+    public func saveRemoteSpeakers(_ ref: SessionRef, _ count: Int) throws {
+        var meta = try writableMeta(ref)
+        meta.remoteSpeakers = count
+        try writeMeta(meta, to: ref.folder)
+    }
+
     private func writableMeta(_ ref: SessionRef) throws -> SessionMeta {
         guard !CaptureLease.isHeld(ref.folder.lock) else { throw CocoaError(.fileWriteNoPermission) }
         return try meta(of: ref)

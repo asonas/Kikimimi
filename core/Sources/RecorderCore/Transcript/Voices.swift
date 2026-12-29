@@ -20,6 +20,8 @@ public struct VoiceSeparatorIdentity: Sendable, Equatable, Codable {
 
 public struct VoiceSeparation: Sendable, Equatable, Codable {
     public var separator: VoiceSeparatorIdentity
+    /// The count passed to separation; nil for automatic detection.
+    public var speakers: Int?
     public var failure: String?
     public init(separator: VoiceSeparatorIdentity, failure: String? = nil) {
         self.separator = separator; self.failure = failure
@@ -31,7 +33,8 @@ public protocol SpeakerSeparator: Sendable {
     nonisolated var size: ModelSize { get }
     func status() async -> ModelStatus
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws
-    func turns(in audio: URL) async throws -> [SpeakerTurn]
+    /// nil speakers lets the separation find out the count.
+    func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn]
 }
 
 @MainActor @Observable public final class SpeakerSeparation {

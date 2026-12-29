@@ -468,7 +468,7 @@ public final class TranscriptionService {
             var turns: [SpeakerTurn] = []
             let separateFirst = separate && engine.cutsAtVoices && audio.remote != nil
             if separateFirst, let remote = audio.remote {
-                (separation, turns) = try await separateVoices(in: remote)
+                (separation, turns) = try await separateVoices(in: remote, speakers: meta.remoteSpeakerCount)
                 request.remoteTurns = turns
             }
             try Task.checkCancellation()
@@ -487,7 +487,7 @@ public final class TranscriptionService {
                 statuses[track] = .transcribed
             }
             if separate, let remote = normalized.remote, !remote.isEmpty, let audio = audio.remote {
-                if !separateFirst { (separation, turns) = try await separateVoices(in: audio) }
+                if !separateFirst { (separation, turns) = try await separateVoices(in: audio, speakers: meta.remoteSpeakerCount) }
                 let assigned = VoiceAssignment.assign(turns, to: remote)
                 normalized.remote = zip(remote, assigned).map { segment, voice in
                     var segment = segment; segment.voice = voice; return segment
@@ -511,13 +511,14 @@ public final class TranscriptionService {
         }
     }
 
-    private func separateVoices(in audio: URL) async throws -> (VoiceSeparation?, [SpeakerTurn]) {
+    private func separateVoices(in audio: URL, speakers: Int?) async throws -> (VoiceSeparation?, [SpeakerTurn]) {
         guard let voices else { return (nil, []) }
         var separation = VoiceSeparation(separator: voices.separator.identity)
         do {
             try Task.checkCancellation()
             guard await voices.separator.status() == .ready else { throw TranscriberError.engine("声のモデルは未導入です") }
-            let turns = try await voices.separator.turns(in: audio)
+            separation.speakers = speakers
+            let turns = try await voices.separator.turns(in: audio, speakers: speakers)
             try Task.checkCancellation()
             return (separation, turns)
         } catch {

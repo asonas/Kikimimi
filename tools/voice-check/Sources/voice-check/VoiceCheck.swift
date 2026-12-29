@@ -115,7 +115,7 @@ func segments(_ path: String) throws -> [EngineSegment] {
             guard await separator.status() == .ready else { throw CheckError("Separator is not ready; install explicitly") }
             let clock = ContinuousClock()
             let start = clock.now
-            let turns = try await separator.turns(in: audio)
+            let turns = try await separator.turns(in: audio, speakers: nil)
             let elapsed = start.duration(to: clock.now).components
             let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
             try write(Separation(turns: turns.map { Turn(start: $0.start, end: $0.end, voice: $0.voice) },

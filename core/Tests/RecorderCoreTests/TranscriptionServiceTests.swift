@@ -215,6 +215,7 @@ private actor FakeSpeakerSeparator: SpeakerSeparator {
     nonisolated let identity = VoiceSeparatorIdentity(engine: "fake", engineVersion: nil, model: "voices")
     nonisolated let size = ModelSize(downloadBytes: 1, diskBytes: 1)
     var statusCalls = 0, turnCalls = 0, installs = 0
+    var speakerCounts: [Int?] = []
     var ready: Bool
     let failure: Bool
     let blocks: Bool
@@ -230,8 +231,9 @@ private actor FakeSpeakerSeparator: SpeakerSeparator {
         if failure { throw TranscriberError.engine("install failure") }
         ready = true
     }
-    func turns(in audio: URL) async throws -> [SpeakerTurn] {
+    func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn] {
         turnCalls += 1
+        speakerCounts.append(speakers)
         if blocks { await withCheckedContinuation { gate = $0 } }
         if failure { throw TranscriberError.engine("separation failure") }
         return [.init(start: 0, end: 2, voice: 9)]
@@ -274,6 +276,60 @@ private actor FakeSpeakerSeparator: SpeakerSeparator {
     let request = try #require(await engine.session.requests.first)
     #expect(request.remoteTurns == (cuts && outcome == "ready" ? [.init(start: 0, end: 2, voice: 9)] : []))
     #expect(file.transcriber == engine.identity(for: request))
+}
+
+@Test(arguments: [false, true], [false, true])
+@MainActor func remoteSpeakerCountIsPassedAndCanBeReplacedOnRerun(_ cuts: Bool, _ hasEvent: Bool) async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), separator = FakeSpeakerSeparator()
+    let ref = try await finalizedSession(store)
+    if hasEvent {
+        try await store.update(ref) { meta in
+            meta.event = SessionEvent(title: "面談", start: transcriptDate, end: transcriptDate,
+                meetingURL: nil, calendarTitle: "仕事", attendees: ["本人", "相手"])
+        }
+    }
+    let voices = SpeakerSeparation(separator: separator, enabled: { true })
+    let engine = FakeEngine(session: FakeSessionTranscriber(), models: FakeModels(), cutsAtVoices: cuts)
+    let service = TranscriptionService(store: store, engines: .init { _ in engine }, liveModel: { .off },
+        afterModel: { .whisperTurbo }, language: { "ja" }, voices: voices)
+    var expectedCounts: [Int?] = []
+    for selected in [nil, 3, 0] as [Int?] {
+        if let selected { try await store.saveRemoteSpeakers(ref, selected) }
+        let expected: Int? = selected == 0 ? nil : (selected ?? (hasEvent ? 1 : nil))
+        expectedCounts.append(expected)
+        service.enqueue(ref)
+        await waitFor { jobState(service, ref) == .done }
+        let file = try #require(try await store.segments(of: ref))
+        #expect(file.voices?.speakers == expected)
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: ref.folder.segments)) as? [String: Any])
+        let savedVoices = try #require(json["voices"] as? [String: Any])
+        if let expected { #expect(savedVoices["speakers"] as? Int == expected) }
+        else { #expect(savedVoices["speakers"] == nil) }
+        #expect(await separator.speakerCounts == expectedCounts)
+    }
+}
+
+@Test(arguments: [false, true], [false, true])
+@MainActor func speakerCountProvenanceRequiresAnAttempt(_ cuts: Bool, _ missing: Bool) async throws {
+    let root = try transcriptionRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = SessionStore(root: root), separator = FakeSpeakerSeparator(ready: !missing, failure: !missing)
+    let ref = try await finalizedSession(store)
+    try await store.saveRemoteSpeakers(ref, 3)
+    let voices = SpeakerSeparation(separator: separator, enabled: { true })
+    let engine = FakeEngine(session: FakeSessionTranscriber(), models: FakeModels(), cutsAtVoices: cuts)
+    let service = TranscriptionService(store: store, engines: .init { _ in engine }, liveModel: { .off },
+        afterModel: { .whisperTurbo }, language: { "ja" }, voices: voices)
+    service.enqueue(ref)
+    await waitFor { jobState(service, ref) == .done }
+    let file = try #require(try await store.segments(of: ref))
+    #expect(file.voices?.failure != nil)
+    #expect(file.voices?.speakers == (missing ? nil : 3))
+    #expect(await separator.speakerCounts == (missing ? [] : [3]))
+    let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: ref.folder.segments)) as? [String: Any])
+    let savedVoices = try #require(json["voices"] as? [String: Any])
+    if missing { #expect(savedVoices["speakers"] == nil) }
+    else { #expect(savedVoices["speakers"] as? Int == 3) }
 }
 
 @Test(arguments: [false, true]) @MainActor func emptyRemoteOutputDoesNotRecordVoices(_ cuts: Bool) async throws {

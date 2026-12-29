@@ -5,11 +5,13 @@ import Testing
 
 private actor FakeSpeakerSession: SpeakerSession {
     var unloaded = false
+    var speakerCounts: [Int?] = []
     let fail: Bool
     let block: Bool
     var gate: CheckedContinuation<Void, Never>?
     init(fail: Bool = false, block: Bool = false) { self.fail = fail; self.block = block }
-    func turns(in audio: URL) async throws -> [SpeakerTurn] {
+    func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn] {
+        speakerCounts.append(speakers)
         if block { await withCheckedContinuation { gate = $0 } }
         if fail { throw TranscriberError.engine("inference failed") }
         return [.init(start: 0, end: 1, voice: 0)]
@@ -54,7 +56,7 @@ private actor SpeakerDownloadAttempt {
     #expect(await session.unloaded)
     try FileManager.default.removeItem(at: SpeakerModelSpec.root(base).appendingPathComponent(SpeakerModelSpec.weights[0]))
     #expect(await separator.status() == .notInstalled)
-    await #expect(throws: TranscriberError.modelNotInstalled) { try await separator.turns(in: base) }
+    await #expect(throws: TranscriberError.modelNotInstalled) { try await separator.turns(in: base, speakers: nil) }
 }
 
 @Test(arguments: [false, true]) func speakerTurnsReleaseSlotOnSuccessAndFailure(_ failure: Bool) async throws {
@@ -64,12 +66,23 @@ private actor SpeakerDownloadAttempt {
     let separator = SpeakerKitSeparator(base: base, slot: slot, download: { base, _ in try fakeSpeakerDownload(base) }, loader: { _ in session })
     try await separator.install { _ in }
     do {
-        let turns = try await separator.turns(in: base)
+        let turns = try await separator.turns(in: base, speakers: nil)
         #expect(!failure && turns.count == 1)
     } catch { #expect(failure) }
     try await slot.acquire()
     #expect(await session.unloaded)
     await slot.release()
+}
+
+@Test(arguments: [nil, 3] as [Int?]) func speakerCountReachesSession(_ speakers: Int?) async throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: base) }
+    let session = FakeSpeakerSession()
+    let separator = SpeakerKitSeparator(base: base, slot: ModelSlot(),
+        download: { base, _ in try fakeSpeakerDownload(base) }, loader: { _ in session })
+    try await separator.install { _ in }
+    _ = try await separator.turns(in: base, speakers: speakers)
+    #expect(await session.speakerCounts == [speakers])
 }
 
 @Test func speakerCancellationReturnsBeforeSDKButHoldsSlotUntilUnload() async throws {
@@ -78,7 +91,7 @@ private actor SpeakerDownloadAttempt {
     let slot = ModelSlot(), session = FakeSpeakerSession(block: true)
     let separator = SpeakerKitSeparator(base: base, slot: slot, download: { base, _ in try fakeSpeakerDownload(base) }, loader: { _ in session })
     try await separator.install { _ in }
-    let task = Task { try await separator.turns(in: base) }
+    let task = Task { try await separator.turns(in: base, speakers: nil) }
     for _ in 0..<20000 { if await session.gate != nil { break }; await Task.yield() }
     #expect(await session.gate != nil)
     task.cancel()
@@ -101,7 +114,11 @@ struct SpeakerKitIntegrationTests {
         let separator = LiveWhisper.voiceSeparator(base: base, slot: ModelSlot())
         let start = ContinuousClock.now
         try await separator.install { print("Speaker install: \($0)") }
-        let turns = try await separator.turns(in: audio)
+        let speakers = try environment["IR_SPEAKER_COUNT"].map { value in
+            try #require(Int(value))
+        }
+        let turns = try await separator.turns(in: audio, speakers: speakers)
+        if let speakers { #expect(Set(turns.map(\.voice)).count <= speakers) }
         for voice in Set(turns.map(\.voice)).sorted() {
             print("Voice \(voice): \(turns.filter { $0.voice == voice }.map { "\($0.start)-\($0.end)" }.joined(separator: ", "))")
         }

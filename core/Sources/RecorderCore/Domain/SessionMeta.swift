@@ -17,6 +17,9 @@ public struct SessionMeta: Sendable, Equatable, Codable {
     public var export: SessionExport?
     /// The earlier recording whose summary went into this recording's summary. nil when none was sent.
     public var summaryEarlier: EarlierMeeting?
+    /// The number of people on the remote side as the user chose it; 0 lets the separation find out.
+    /// nil when the user has not chosen (ADR-0027).
+    public var remoteSpeakers: Int?
     /// IANA identifier at capture time, so local date and folder name are re-derivable.
     public var timeZone: String
     public var startedAt: Date
@@ -34,6 +37,19 @@ public struct SessionMeta: Sendable, Equatable, Codable {
         self.clock = "mach-host-seconds"; self.tracks = tracks
         self.event = event
         self.export = nil
+    }
+
+    public static let remoteSpeakerRange = 1...10
+
+    /// What the voice separation is told, nil to let it find out. Without a choice, an event with exactly two
+    /// attendees is the user and one other. Three or more give no number: not everyone invited comes,
+    /// and a wrong number separates worse than none.
+    public var remoteSpeakerCount: Int? {
+        if let remoteSpeakers {
+            if remoteSpeakers == 0 { return nil }
+            if Self.remoteSpeakerRange.contains(remoteSpeakers) { return remoteSpeakers }
+        }
+        return event?.attendees?.count == 2 ? 1 : nil
     }
 }
 
@@ -181,7 +197,7 @@ extension TrackSource: Codable {
 
 extension SessionMeta {
     private enum Keys: String, CodingKey {
-        case schemaVersion, id, company, title, event, export, summaryEarlier, timeZone, startedAt, endedAt, endReason, app, clock, tracks
+        case schemaVersion, id, company, title, event, export, summaryEarlier, remoteSpeakers, timeZone, startedAt, endedAt, endReason, app, clock, tracks
     }
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -195,6 +211,7 @@ extension SessionMeta {
         event = try c.decodeIfPresent(SessionEvent.self, forKey: .event)
         export = try c.decodeIfPresent(SessionExport.self, forKey: .export)
         summaryEarlier = try c.decodeIfPresent(EarlierMeeting.self, forKey: .summaryEarlier)
+        remoteSpeakers = try c.decodeIfPresent(Int.self, forKey: .remoteSpeakers)
         timeZone = try c.decode(String.self, forKey: .timeZone)
         startedAt = try c.decode(Date.self, forKey: .startedAt)
         let endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
@@ -215,6 +232,7 @@ extension SessionMeta {
         try c.encodeIfPresent(event, forKey: .event)
         try c.encodeIfPresent(export, forKey: .export)
         try c.encodeIfPresent(summaryEarlier, forKey: .summaryEarlier)
+        try c.encodeIfPresent(remoteSpeakers, forKey: .remoteSpeakers)
         try c.encode(timeZone, forKey: .timeZone); try c.encode(startedAt, forKey: .startedAt)
         if case let .finished(endedAt, reason) = capture {
             try c.encode(endedAt, forKey: .endedAt); try c.encode(reason, forKey: .endReason)

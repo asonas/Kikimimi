@@ -26,6 +26,23 @@ private func meta() -> SessionMeta {
                 app: app, tracks: .init(me: .init(source: mic), remote: .init(source: .allSystemAudio)))
 }
 
+@Test func saveRemoteSpeakersPreservesOtherMetadataAndRejectsCaptureLease() async throws {
+    let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+    let store = store(root)
+    let (ref, lease) = try await create(store)
+    defer { lease.release() }
+    let before = try await store.meta(of: ref)
+    await #expect(throws: (any Error).self) { try await store.saveRemoteSpeakers(ref, 3) }
+    #expect(try await store.meta(of: ref) == before)
+    lease.release()
+    var expected = before
+    for count in [3, 0] {
+        try await store.saveRemoteSpeakers(ref, count)
+        expected.remoteSpeakers = count
+        #expect(try await store.meta(of: ref) == expected)
+    }
+}
+
 @Test func listingThroughASymlinkKeepsTheLiveRecordingAndItsMemoKey() async throws {
     let root = try temporaryRoot()
     defer { try? FileManager.default.removeItem(at: root) }

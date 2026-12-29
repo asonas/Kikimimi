@@ -29,5 +29,5 @@ struct FakeSeparator: SpeakerSeparator {
     var size: ModelSize { .init(downloadBytes: 0, diskBytes: 0) }
     func status() async -> ModelStatus { .notInstalled }
     func install(progress: @escaping @Sendable (ModelStatus) -> Void) async throws {}
-    func turns(in audio: URL) async throws -> [SpeakerTurn] { [] }
+    func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn] { [] }
 }

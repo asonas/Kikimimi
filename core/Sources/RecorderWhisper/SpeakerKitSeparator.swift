@@ -10,7 +10,7 @@ extension LiveWhisper {
 }
 
 protocol SpeakerSession: Sendable {
-    func turns(in audio: URL) async throws -> [SpeakerTurn]
+    func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn]
     func unload() async
 }
 
@@ -93,7 +93,7 @@ public actor SpeakerKitSeparator: SpeakerSeparator {
         progress(.ready)
     }
 
-    public func turns(in audio: URL) async throws -> [SpeakerTurn] {
+    public func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn] {
         try Task.checkCancellation()
         guard await status() == .ready else { throw TranscriberError.modelNotInstalled }
         guard !running, installation == nil else { throw TranscriberError.modelInUse }
@@ -112,7 +112,7 @@ public actor SpeakerKitSeparator: SpeakerSeparator {
                             let session = try await loader(SpeakerModelSpec.root(base))
                             do {
                                 try result.checkCancellation()
-                                let turns = try await session.turns(in: audio)
+                                let turns = try await session.turns(in: audio, speakers: speakers)
                                 await session.unload()
                                 await slot.release()
                                 running = false
@@ -173,9 +173,9 @@ private actor LocalSpeakerSession: SpeakerSession {
         do { try await kit.ensureModelsLoaded(); return LocalSpeakerSession(kit) }
         catch { await kit.unloadModels(); throw error }
     }
-    func turns(in audio: URL) async throws -> [SpeakerTurn] {
+    func turns(in audio: URL, speakers: Int?) async throws -> [SpeakerTurn] {
         let samples = try AudioProcessor.loadAudioAsFloatArray(fromPath: audio.path)
-        let result = try await kit.diarize(audioArray: samples)
+        let result = try await kit.diarize(audioArray: samples, options: speakers.map { PyannoteDiarizationOptions(numberOfSpeakers: $0) })
         return result.segments.compactMap { segment in
             guard let voice = segment.speaker.speakerId else { return nil }
             return SpeakerTurn(start: Double(segment.startTime), end: Double(segment.endTime), voice: voice)

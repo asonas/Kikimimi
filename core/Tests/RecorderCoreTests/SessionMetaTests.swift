@@ -23,6 +23,38 @@ private func object(_ data: Data) throws -> [String: Any] {
     try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
 }
 
+@Test func remoteSpeakersRoundTripWithoutSchemaChange() throws {
+    var meta = try decoder().decode(SessionMeta.self, from: fixture("session-finished"))
+    #expect(meta.remoteSpeakers == nil)
+    #expect(try object(encoder().encode(meta))["remoteSpeakers"] == nil)
+    for count in [0, 3] {
+        meta.remoteSpeakers = count
+        let data = try encoder().encode(meta)
+        #expect(try object(data)["remoteSpeakers"] as? Int == count)
+        #expect(try decoder().decode(SessionMeta.self, from: data) == meta)
+        #expect(try object(data)["schemaVersion"] as? Int == 1)
+    }
+}
+
+@Test func remoteSpeakerCountUsesOnlyTwoAttendeesUnlessExplicitlySelected() throws {
+    var meta = try decoder().decode(SessionMeta.self, from: fixture("session-finished"))
+    #expect(meta.remoteSpeakerCount == nil)
+    let cases: [(Int?, Int?, Int?)] = [
+        (nil, nil, nil), (nil, 1, nil), (nil, 3, nil), (nil, 2, 1),
+        (0, 2, nil), (3, 2, 3), (-1, 2, 1), (11, 2, 1)
+    ]
+    for (selected, attendees, expected) in cases {
+        meta.remoteSpeakers = selected
+        meta.event = SessionEvent(title: "予定", start: meta.startedAt, end: meta.startedAt,
+            meetingURL: nil, calendarTitle: "仕事", attendees: attendees.map { Array(repeating: "参加者", count: $0) })
+        #expect(meta.remoteSpeakerCount == expected)
+    }
+    for count in SessionMeta.remoteSpeakerRange {
+        meta.remoteSpeakers = count
+        #expect(meta.remoteSpeakerCount == count)
+    }
+}
+
 @Test func sessionGoldenFixturesRoundTrip() throws {
     for name in ["session-in-progress", "session-finished"] {
         let data = try fixture(name)
